@@ -44,10 +44,23 @@ def emit(message, **values):
 def atomic_json(path, value):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent, delete=False) as f:
-        json.dump(value, f, ensure_ascii=False, indent=2, allow_nan=False)
-        temp = f.name
-    os.replace(temp, path)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile('w', encoding='utf-8', dir=path.parent, delete=False) as f:
+            temp = Path(f.name)
+            json.dump(value, f, ensure_ascii=False, indent=2, allow_nan=False)
+        # Windows readers can briefly hold the destination without delete sharing.
+        for attempt in range(6):
+            try:
+                os.replace(temp, path)
+                return
+            except PermissionError:
+                if attempt == 5:
+                    raise
+                time.sleep(0.05 * (attempt + 1))
+    finally:
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 def config_path():

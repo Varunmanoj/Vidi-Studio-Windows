@@ -3216,3 +3216,7 @@ Regression coverage uses the native password field with simulated Google respons
 The final installed ARM64 package passed GallerySettingsOnly in the local Windows 11 VM, including a model list with no positive key verdict. The machine reported one healthy 1.0.469.0 registration. Windows used simulated Google responses.
 
 The separate packaged DialogsOnly suite passed on the same final installation.
+
+## 2026-11-30 — Project save recovery, 1.0.470
+
+A project save now retries an atomic replacement when a reader briefly locks the destination. A persistent lock returns an error, preserves the previous save and cleans up the temporary file. The existing transient reader-lock regression failed on 1.0.469. With the corrected Windows engine source, both the transient-lock and persistent-lock regressions passed on the Mac host. Native signed package results are recorded separately.

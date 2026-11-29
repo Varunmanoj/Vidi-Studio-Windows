@@ -1372,6 +1372,16 @@ class Validation(unittest.TestCase):
                 engine.atomic_json(target, {'ok': True})
             self.assertEqual(len(attempts), 3)
             self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'ok': True})
+    def test_atomic_json_preserves_previous_save_on_persistent_lock(self):
+        with tempfile.TemporaryDirectory() as temp:
+            target = Path(temp) / 'project.json'
+            engine.atomic_json(target, {'revision': 1})
+            with patch.object(engine.os, 'replace', side_effect=PermissionError('locked')), patch.object(engine.time, 'sleep'):
+                with self.assertRaises(PermissionError):
+                    engine.atomic_json(target, {'revision': 2})
+            self.assertEqual(json.loads(target.read_text(encoding='utf-8')), {'revision': 1})
+            self.assertEqual(list(target.parent.iterdir()), [target])
+
     def test_pipeline(self):
         with tempfile.TemporaryDirectory(prefix='vidistudio-test-') as temp:
             root=Path(temp); source=root/'sample video.mp4'

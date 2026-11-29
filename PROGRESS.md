@@ -3220,3 +3220,7 @@ The separate packaged DialogsOnly suite passed on the same final installation.
 ## 2026-11-30 — Project save recovery, 1.0.470
 
 A project save now retries an atomic replacement when a reader briefly locks the destination. A persistent lock returns an error, preserves the previous save and cleans up the temporary file. The existing transient reader-lock regression failed on 1.0.469. With the corrected Windows engine source, both the transient-lock and persistent-lock regressions passed on the Mac host. Native signed package results are recorded separately.
+
+## 2026-11-30 — Desktop release 1.0.471
+
+The Windows 1.0.471.0 media worker checks the cancellation written by the editor before spawning FFmpeg, during progress polling, and before committing file or directory exports. Tests cover cancellation before encoding, cancellation during encoding, and retention of existing output and project records. This build also includes the transient project-save retry from 1.0.470.0.

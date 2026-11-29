@@ -22,6 +22,39 @@ class ExportProgress(unittest.TestCase):
                                    '-vn', self.root/'cancelled.wav'], 2, timeout=5)
 
 
+    def test_cancel_during_encoding_stops_worker(self):
+        marker = self.root / 'cancel'
+        def cancel_on_progress(message, **values):
+            if values['exportProgress'] > 0.02:
+                marker.touch()
+        with patch.dict(os.environ, {'VIDISTUDIO_CANCEL_FILE': str(marker)}), \
+                patch.object(engine, 'emit', side_effect=cancel_on_progress), \
+                self.assertRaisesRegex(RuntimeError, 'Processing cancelled'):
+            engine.run_export([engine.tool('ffmpeg'), '-v', 'error', '-re', '-i',
+                               self.root / 'source/video.mp4', '-vn', self.root / 'cancelled.wav'], 2)
+
+    def test_cancellation_preserves_previous_file_and_directory_exports(self):
+        marker = self.root / 'cancel'
+        marker.touch()
+        project = {'exports': ['original']}
+        for folder in (False, True):
+            with self.subTest(folder=folder):
+                output = self.root / ('previous-folder' if folder else 'previous.txt')
+                temporary = self.root / ('next-folder' if folder else 'next.txt')
+                if folder:
+                    output.mkdir()
+                    temporary.mkdir()
+                original = output / 'index.m3u8' if folder else output
+                staged = temporary / 'index.m3u8' if folder else temporary
+                original.write_bytes(b'original')
+                staged.write_bytes(b'replacement')
+                commit = engine.commit_directory_export if folder else engine.commit_export
+                with patch.dict(os.environ, {'VIDISTUDIO_CANCEL_FILE': str(marker)}), \
+                        self.assertRaisesRegex(RuntimeError, 'Processing cancelled'):
+                    commit(project, 'new', output, temporary)
+                self.assertEqual(original.read_bytes(), b'original')
+                self.assertEqual(project, {'exports': ['original']})
+
     def test_encoding_emits_intermediate_media_time_and_drains_verbose_errors(self):
         events = []
         with patch.object(engine, 'emit', side_effect=lambda message, **values: events.append(values)):

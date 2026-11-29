@@ -131,6 +131,7 @@ def tool(name):
 
 def run(args, timeout=3600, export_progress=None, progress_key="exportProgress"):
     if export_progress:
+        youtube_audio.check_cancelled()
         args = [args[0], '-progress', 'pipe:1', '-nostats', '-stats_period', '0.25', *args[1:]]
     process = subprocess.Popen([str(x) for x in args], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, start_new_session=os.name != 'nt')
@@ -171,6 +172,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
             last_fraction = start
             emit(message, **{progress_key: start})
             while len(closed) < 2:
+                youtube_audio.check_cancelled()
                 if time.monotonic() >= deadline:
                     raise subprocess.TimeoutExpired(args, timeout)
                 try:
@@ -193,6 +195,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
                             emit(message, **{progress_key: fraction})
                             last_fraction = fraction
             process.wait(timeout=max(0.001, deadline - time.monotonic()))
+            youtube_audio.check_cancelled()
             if process.returncode:
                 raise ValueError(stderr or f'Command failed: {Path(args[0]).name}')
             emit(message, **{progress_key: end})
@@ -1897,6 +1900,7 @@ def commit_export(project, relative, output, temporary, video_processing=None, *
             [stream.get('tags', {}).get('language') or 'und' for stream in audio],
             [stream.get('tags', {}).get('language') or 'und' for stream in subtitles])
     media_information = export_media_information(temporary, video_processing) if video_processing else None
+    youtube_audio.check_cancelled()
     os.replace(temporary, output)
     if project.get('_exportView'): project['_lastCreatedExport'] = relative
     project['exports'] = [path for path in project.get('exports', []) if path != relative]
@@ -1911,6 +1915,7 @@ def commit_export(project, relative, output, temporary, video_processing=None, *
 
 def commit_directory_export(project, relative, output, temporary):
     """Replace one generated export folder without exposing a partial package."""
+    youtube_audio.check_cancelled()
     backup = output.with_name(f'.{output.name}.replaced-{uuid.uuid4().hex}')
     try:
         if output.exists():

@@ -241,15 +241,37 @@ public sealed partial class ExportDialog : ContentDialog
         group.Children.Add(Card(buttons)); page.Children.Add(group);
     }
 
+    private static string OriginalVideoExtension(StudioProject? project)
+    {
+        var source = project?.IsYouTube == true ? project.YouTubePlaybackVideo?.Path : project?.Source;
+        var extension = System.IO.Path.GetExtension(source)?.TrimStart('.').ToLowerInvariant();
+        return string.IsNullOrEmpty(extension) ? "mp4" : extension;
+    }
+
     private void BuildVideo()
     {
-        AddFormat("Video file format", new[] { "mkv", "mp4", "mov", "m4v" }, videoFormat, value => videoFormat = value);
+        var formats = new[] { "mkv", "mp4", "mov", "m4v" };
+        var formatPicker = AddFormat("Video file format", formats, videoFormat, value =>
+        {
+            if (videoAudio != 0 || videoCaptions != 0) videoFormat = value;
+        });
+        void RefreshFormat()
+        {
+            bool original = videoAudio == 0 && videoCaptions == 0;
+            var extension = OriginalVideoExtension(ExportProject);
+            var selected = original ? extension : videoFormat;
+            formatPicker.ItemsSource = original ? new[] { extension } : formats;
+            formatPicker.SelectedItem = selected;
+            formatPicker.IsEnabled = !original;
+            AttachExportMenus(formatPicker);
+        }
+        RefreshFormat();
         AddChoices("Audio", "Audio included in the video",
             new[] { "Original audio only", "Closed Audio Description", "Open Audio Description" },
-            videoAudio, index => videoAudio = index, CanUseVideoAudio);
+            videoAudio, index => { videoAudio = index; RefreshFormat(); }, CanUseVideoAudio);
         AddAdSource();
         AddChoices("Transcript and captions", "Transcript included in the video", CaptionLabels,
-            videoCaptions, index => videoCaptions = index, CanUseCaptions);
+            videoCaptions, index => { videoCaptions = index; RefreshFormat(); }, CanUseCaptions);
     }
 
     private void BuildAudio()
@@ -296,12 +318,13 @@ public sealed partial class ExportDialog : ContentDialog
             webCaptions, index => webCaptions = index, CanUseCaptions);
     }
 
-    private void AddFormat(string title, string[] formats, string selected, Action<string> changed)
+    private ComboBox AddFormat(string title, string[] formats, string selected, Action<string> changed)
     {
         var picker = new ComboBox { Header = title, ItemsSource = formats, SelectedItem = selected,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         picker.SelectionChanged += (_, _) => { if (picker.SelectedItem is string value) { changed(value); UpdatePreview(); } };
         page.Children.Add(Card(picker));
+        return picker;
     }
 
     private bool CanUseVideoAudio(int choice) => ExportProject is { HasVideoExportSource: true } project &&
@@ -352,7 +375,7 @@ public sealed partial class ExportDialog : ContentDialog
     private void ConnectivityChanged(object? sender, EventArgs e) => UpdatePreview();
     private bool CanSave() => !awaitingReplacementConfirmation && ConnectionReady() && model.Idle && ExportProject != null && (SelectingTracks ? TrackSelectionValid : (sidebar.SelectedIndex switch
     {
-        0 => CanUseVideoAudio(videoAudio) && CanUseCaptions(videoCaptions) && (videoAudio != 0 || videoCaptions != 0),
+        0 => CanUseVideoAudio(videoAudio) && CanUseCaptions(videoCaptions),
         1 => CanUseAudio(audioChoice),
         2 => ExportProject.CanExportText(TextIds[textContent]),
         3 => CanUseVideoAudio(webAudio) && CanUseCaptions(webCaptions),
@@ -443,7 +466,7 @@ public sealed partial class ExportDialog : ContentDialog
             2 => TextLabels[textContent],
             _ => "Web Playback - " + (audio switch { 0 => "Original Audio", 1 => "Closed Audio Description", _ => "Open Audio Description" }) + captionSuffix
         };
-        var extension = section switch { 0 => videoFormat, 1 => audioFormat, 2 => textContent == 1 ? "md" : new[] { "srt", "vtt", "txt", "json" }[textFormat], _ => "" };
+        var extension = section switch { 0 when audio == 0 && captions == 0 => OriginalVideoExtension(project), 0 => videoFormat, 1 => audioFormat, 2 => textContent == 1 ? "md" : new[] { "srt", "vtt", "txt", "json" }[textFormat], _ => "" };
         return $"exports/{project.SelectedLanguage}/{name} - {type}" + (extension.Length == 0 ? "" : "." + extension);
     }
 }

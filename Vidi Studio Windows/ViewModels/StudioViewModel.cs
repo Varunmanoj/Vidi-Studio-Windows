@@ -124,14 +124,23 @@ public sealed class StudioViewModel : INotifyPropertyChanged
         if (Settings.GetBool("vertexConnected")) yield return AiConnection.GoogleSignIn;
         if (CredentialStore.Vertex.ContainsValue()) yield return AiConnection.Express;
     }
+    private bool VertexProjectRestricted
+    {
+        get
+        {
+            var project = Settings.Get("vertexProject");
+            return (project.Length == 0 && Settings.GetBool("vertexConnected")) || VertexProjectAvailability.Blocks(project);
+        }
+    }
     private IEnumerable<AiConnection> ReadyAIConnections() =>
-        ConfiguredAIConnections().Where(connection => AiIssueMessage == null || connection != ActiveAIConnection);
+        ConfiguredAIConnections().Where(connection =>
+            OnlineRequirements.Usable(connection, ActiveAIConnection, VertexProjectRestricted, AiIssueMessage != null));
     public bool HasApiKey => ConfiguredAIConnections().Any();
     public bool IsApiKeyInvalid => !HasApiKey && Settings.DeveloperKeyInvalid;
     public string? AiIssueTitle { get; private set; }
     public string? AiIssueMessage { get; private set; }
     public string? AiIssueKind { get; private set; }
-    public bool AiProcessingBlocked => AiIssueMessage != null && !ReadyAIConnections().Any();
+    public bool AiProcessingBlocked => (VertexProjectRestricted || AiIssueMessage != null) && !ReadyAIConnections().Any();
     public bool ConnectionFailure { get; private set; }
     public event Func<string, Task>? ConnectivityNotification;
     private async Task NotifyConnectivityAsync(string reason)

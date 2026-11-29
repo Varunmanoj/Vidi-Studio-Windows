@@ -1,5 +1,7 @@
 """Inspect an unsigned or signed MSIX without installing it."""
 import argparse
+import hashlib
+import json
 import struct
 import re
 import urllib.parse
@@ -7,10 +9,13 @@ import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 
+from prepare_windows_media import FILES as FFMPEG_FILES
+
 parser = argparse.ArgumentParser()
 parser.add_argument("package")
 parser.add_argument("--platform", choices=["arm64", "x64"], required=True)
 parser.add_argument("--release", action="store_true", help="Require a self-contained frozen engine and bundled media tools")
+parser.add_argument("--speech-publish", type=Path, help="Compare packaged files with the self-contained speech publish output")
 args = parser.parse_args()
 with zipfile.ZipFile(args.package) as package:
     names = {urllib.parse.unquote(name).replace("\\", "/"): name for name in package.namelist()}
@@ -44,9 +49,10 @@ with zipfile.ZipFile(args.package) as package:
         assert data[offset:offset+4] == b"PE\0\0", "Invalid PE header"
         return struct.unpack_from("<H", data, offset+4)[0]
     assert machine(app.attrib["Executable"]) == expected, "Wrong UI architecture"
-    assert machine("speech/VidiStudio.SpeechHost.exe") == expected, "Wrong speech helper architecture"
+    speech = "VidiStudio.SpeechHost" if "VidiStudio.SpeechHost.exe" in names else "speech/VidiStudio.SpeechHost"
+    assert machine(speech + ".exe") == expected, "Wrong speech helper architecture"
     assert machine("VidiStudio.ShellExtension.dll") == expected, "Wrong shell extension architecture"
-    for file in ["Assets/sarvam-voices.json", "engine/sarvam_tts.py", "engine/sarvam-voices.json", "speech/VidiStudio.SpeechHost.runtimeconfig.json", "engine/vidistudio_engine.py", "engine/windows_speech.py", "engine/mov_accessibility.py", "engine/youtube_audio.py", "engine/ai-defaults.json", "Assets/youtube.html", "Assets/piper-voices.json", "Assets/Sounds/descend.wav", "Assets/Sounds/Boink3.wav", "Assets/Sounds/ascend.wav", "Assets/Sounds/Buzzer1.wav", "piper/piper.exe", "piper/onnxruntime.dll", "piper/espeak-ng-data/en_dict"]:
+    for file in ["Assets/sarvam-voices.json", "engine/sarvam_tts.py", "engine/sarvam-voices.json", speech + ".runtimeconfig.json", "engine/vidistudio_engine.py", "engine/windows_speech.py", "engine/mov_accessibility.py", "engine/youtube_audio.py", "engine/ai-defaults.json", "Assets/youtube.html", "Assets/piper-voices.json", "Assets/Sounds/descend.wav", "Assets/Sounds/Boink3.wav", "Assets/Sounds/ascend.wav", "Assets/Sounds/Buzzer1.wav", "piper/piper.exe", "piper/onnxruntime.dll", "piper/espeak-ng-data/en_dict"]:
         read(file)
     read("Assets/FFmpeg-GPLv3.txt")
     read("engine-bin/licenses/THIRD-PARTY-LICENSES.txt")
@@ -66,10 +72,30 @@ with zipfile.ZipFile(args.package) as package:
     # Windows 11 ARM64 x64 emulation.
     assert machine("piper/piper.exe") == 0x8664, "The bundled Piper engine must be the Windows x64 build"
     if args.release:
-        assert machine("coreclr.dll") == expected, "Release must include the matching .NET runtime"
+        assert speech == "VidiStudio.SpeechHost" and not any(n.startswith("speech/") for n in names), "Duplicate or misplaced speech runtime"
+        for dll in ("hostfxr.dll", "hostpolicy.dll", "coreclr.dll"):
+            assert [n for n in names if n.rsplit("/", 1)[-1].lower() == dll] == [dll], f"Expected one packaged {dll}"
+            assert machine(dll) == expected, f"Wrong runtime architecture for {dll}"
+        app_name = Path(app.attrib["Executable"]).stem
+        def frameworks(program):
+            return json.loads(read(program + ".runtimeconfig.json"))["runtimeOptions"]["includedFrameworks"]
+        assert frameworks(speech) == frameworks(app_name), "Mismatch between app and speech runtime versions"
+        deps = json.loads(read(speech + ".deps.json"))
+        target = deps["targets"][deps["runtimeTarget"]["name"]]
+        for library in target.values():
+            for group in ("runtime", "native"):
+                for filename in library.get(group, {}):
+                    assert filename in names, f"Missing speech dependency {filename}"
+        if args.speech_publish:
+            assert (args.speech_publish / (speech + ".exe")).is_file(), "Missing speech publish output"
+            for source in args.speech_publish.rglob("*"):
+                if source.is_file() and source.suffix.lower() != ".pdb":
+                    name = source.relative_to(args.speech_publish).as_posix()
+                    with source.open("rb") as original:
+                        assert hashlib.sha256(read(name)).digest() == hashlib.file_digest(original, "sha256").digest(), f"Speech publish differs at {name}"
         read("engine-bin/vidistudio-engine.exe")
-        for media_tool in ("ffmpeg", "ffprobe"):
-            assert machine(f"engine-bin/media/{media_tool}.exe") in (expected, 0x8664), "Media tool is incompatible with target"
+        for filename, digest in FFMPEG_FILES.items():
+            assert hashlib.sha256(read("engine-bin/media/" + filename)).hexdigest() == digest, f"Missing or mismatched shared FFmpeg component {filename}"
     if "engine-bin/vidistudio-engine.exe" in names:
         engine_machine = machine("engine-bin/vidistudio-engine.exe")
         assert engine_machine in (expected, 0x8664), "Engine is incompatible with target"

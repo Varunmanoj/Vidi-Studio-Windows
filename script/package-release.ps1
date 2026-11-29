@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory)][ValidateSet('ARM64','x64')][string]$Platform,
-    [Parameter(Mandatory)][string]$FfmpegDirectory,
+    [string]$FfmpegDirectory,
     [string]$CertificateThumbprint,
     [switch]$CreateTestCertificate,
     [string]$Python
@@ -44,10 +44,9 @@ $engine = Join-Path $root 'runtime\engine\vidistudio-engine.exe'
 if (!(Test-Path $engine)) { throw 'Run setup-windows.ps1 -FreezeEngine with Python for this CPU architecture first.' }
 # The engine resolves these tools beside its executable. They must not depend on
 # the publisher's PATH or a media-tool installation on the customer's computer.
-$media = Join-Path $root 'runtime\engine\media'
-New-Item -ItemType Directory -Force $media | Out-Null
-foreach ($name in @('ffmpeg.exe','ffprobe.exe')) {
-    Copy-Item -LiteralPath (Join-Path $FfmpegDirectory $name) -Destination (Join-Path $media $name) -Force
+if ($FfmpegDirectory) {
+    & $Python (Join-Path $PSScriptRoot 'prepare_windows_media.py') --source $FfmpegDirectory
+    if ($LASTEXITCODE -ne 0) { throw 'The specified FFmpeg distribution does not match the shared release build.' }
 }
 # MSBuild must see the same ReadyToRun/RID values during restore and publish.
 $previousSelfContained = $env:SelfContained
@@ -72,15 +71,11 @@ try {
     $buildExit = $LASTEXITCODE
     $ErrorActionPreference = $oldPreference
     if ($buildExit -ne 0) { throw 'Release build failed.' }
-    # The normal build may refresh a stale frozen engine. Check after that build.
-    foreach ($name in @('ffmpeg.exe','ffprobe.exe')) {
-        if (!(Test-Path (Join-Path $media $name))) { throw 'Engine was refreshed. Rerun packaging to include FFmpeg in the next build.' }
-    }
     $package = Get-ChildItem 'Vidi Studio Windows\AppPackages' -Filter *.msix -Recurse |
         Where-Object { $_.Name -like "*$version*" -and $_.Name -notmatch 'Debug' -and $_.Directory.Name -match "(?i)_$Platform(?:_|$)" } |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     if (!$package) { throw 'No matching Release MSIX was generated.' }
-    & $Python (Join-Path $PSScriptRoot 'verify-windows-package.py') $package.FullName --platform $Platform.ToLowerInvariant() --release
+    & $Python (Join-Path $PSScriptRoot 'verify-windows-package.py') $package.FullName --platform $Platform.ToLowerInvariant() --release --speech-publish (Join-Path $root "runtime\speech\$Platform")
     if ($LASTEXITCODE -ne 0) { throw 'Package inspection failed.' }
     $suffix = if ($CreateTestCertificate) { '-SELF-SIGNED' } else { '' }
     $name = "VidiStudio-$version-windows-$($Platform.ToLowerInvariant())$suffix"

@@ -80,6 +80,9 @@ def config():
 
 
 def safe_error(exc):
+    disabled = vertex_ai.disabled_api_message(exc)
+    if disabled:
+        return disabled
     details = getattr(exc, 'details', None)
     if details:
         for d in details:
@@ -1214,18 +1217,11 @@ def preview_tts(output, text):
     if not text or len(text) > 500: raise ValueError('Use a sample between 1 and 500 characters.')
     cfg = config()
     mode = cfg.get('ttsMode')
-    if mode not in ('gemini', 'piper'):
-        raise ValueError('Choose Gemini Voices or Piper Voices for a voice preview.')
-    output.parent.mkdir(parents=True, exist_ok=True)
-    if mode == 'piper':
-        raw = output.with_name(output.stem + '-raw.wav')
-        try:
-            piper_speech(raw, text, cfg)
-            finish_system_speech(raw, output, cfg)
-        finally:
-            raw.unlink(missing_ok=True)
-    else:
+    if mode == 'gemini':
+        output.parent.mkdir(parents=True, exist_ok=True)
         gemini_speech(output, text, {})
+    else:
+        local_speech(output, text, cfg)
     emit('Voice sample ready', audio=str(output))
 
 
@@ -1233,17 +1229,24 @@ def synthesize_speech(output, text):
     """Synthesizes arbitrary-length local speech, used for live preview and summary read-aloud."""
     if not output: raise ValueError('Speech requires --output.')
     if not text or not text.strip(): raise ValueError('Speech requires text.')
-    cfg = config()
-    if cfg.get('ttsMode') != 'piper':
-        raise ValueError('This speech command supports Piper Voices.')
+    local_speech(output, text, config())
+    emit('Speech ready', audio=str(output))
+
+
+def local_speech(output, text, cfg):
     output.parent.mkdir(parents=True, exist_ok=True)
     raw = output.with_name(output.stem + '-raw.wav')
     try:
-        piper_speech(raw, text, cfg)
+        if os.name == 'nt':
+            import windows_speech
+            windows_speech.request(cfg, 'synthesize', text=text, output=str(raw), rate=speech_controls(cfg)[0])
+        elif cfg.get('ttsMode') == 'piper':
+            piper_speech(raw, text, cfg)
+        else:
+            raise ValueError('Choose a local speech engine for this voice preview.')
         finish_system_speech(raw, output, cfg)
     finally:
         raw.unlink(missing_ok=True)
-    emit('Speech ready', audio=str(output))
 
 
 def speech_controls(cfg):
@@ -1337,11 +1340,8 @@ def system_voice_signature(cfg):
 
 def narration_engine(cfg):
     mode = str(cfg.get('ttsMode', 'system') or 'system').strip() or 'system'
-    # Azure Voices was removed from the Mac app; its legacy choice falls back to
-    # Apple Voices while saved labels stay readable in reports. Piper now runs
-    # in-process with the bundled Python engine.
-    if mode not in ('gemini', 'sarvam', 'elevenlabs', 'system', 'piper'):
-        mode = 'system'
+    if mode == 'windows-natural':
+        return 'sapi5'
     if os.name == 'nt' and mode == 'system':
         return 'windows-core'
     return mode
@@ -1374,7 +1374,7 @@ def narration_signature(cfg, project=None):
     rate, pitch, volume = speech_controls(cfg)
     if cfg.get('ttsMode') == 'piper':
         return f"piper|{narration_voice(cfg)}|{rate:.3f}|{pitch:.3f}|{volume:.3f}"
-    return f"system|{system_voice_signature(cfg)}|{rate:.3f}|{pitch:.3f}|{volume:.3f}"
+    return f"{cfg.get('ttsMode', 'system')}|{system_voice_signature(cfg)}|{rate:.3f}|{pitch:.3f}|{volume:.3f}"
 
 
 _PIPER_VOICES = {}
@@ -1599,16 +1599,14 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             text_stream.write(c['text'])
             textfile = Path(text_stream.name)
         try:
-            if cfg.get('ttsMode','system') == 'piper':
-                raw = output.with_name(output.stem + '-raw.wav')
-                piper_speech(raw, c['text'], cfg)
-                finish_system_speech(raw, output, cfg)
-            elif cfg.get('ttsMode','system') == 'elevenlabs':
+            if cfg.get('ttsMode','system') == 'elevenlabs':
                 elevenlabs_tts.synthesize(output, c['text'], cfg, run, tool('ffmpeg'), emit)
             elif cfg.get('ttsMode','system') == 'sarvam':
                 sarvam_tts.synthesize(output, c['text'], cfg, run, tool('ffmpeg'), emit)
             elif cfg.get('ttsMode','system') == 'gemini':
                 gemini_speech(output, c['text'], p)
+            elif os.name == 'nt' or cfg.get('ttsMode') == 'piper':
+                local_speech(output, c['text'], cfg)
             elif sys.platform == 'darwin':
                 raw = output.with_suffix('.aiff')
                 args = ['/usr/bin/say', '-f', textfile, '-o', raw]
@@ -1616,14 +1614,6 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
                 args += ['-r', str(round(180 * rate))]
                 if voice := effective_system_voice(cfg): args += ['-v', voice]
                 run(args)
-                finish_system_speech(raw, output, cfg)
-            elif os.name == 'nt':
-                raw = output.with_name(output.stem + '-raw.wav')
-                rate, _, volume = speech_controls(cfg)
-                script = "$ErrorActionPreference='Stop'; Add-Type -AssemblyName System.Speech; $s=New-Object System.Speech.Synthesis.SpeechSynthesizer; if ($env:VDS_VOICE) { $s.SelectVoice($env:VDS_VOICE) }; $s.Rate=[int]$env:VDS_RATE; $s.Volume=[int]$env:VDS_VOLUME; $s.SetOutputToWaveFile($env:VDS_OUT); $s.Speak([IO.File]::ReadAllText($env:VDS_TEXT)); $s.Dispose()"
-                env = os.environ | {'VDS_OUT':str(raw),'VDS_TEXT':str(textfile),'VDS_VOICE':cfg.get('systemVoice',''),'VDS_RATE':str(round((rate-1.0)*10)),'VDS_VOLUME':str(round(volume*100))}
-                result = subprocess.run(['powershell','-NoProfile','-NonInteractive','-Command',script],env=env,capture_output=True,text=True)
-                if result.returncode: raise ValueError('Windows system speech failed: '+result.stderr[-500:])
                 finish_system_speech(raw, output, cfg)
             else: raise ValueError('System voices are supported on macOS and Windows.')
             actual = float(probe(output)['format'].get('duration', 0))
@@ -1872,10 +1862,10 @@ def validate_rendered_video(source, output):
         raise ValueError('Open-caption rendering reduced the source video bit depth.')
 
 
-def commit_export(project, relative, output, temporary, video_processing=None):
+def commit_export(project, relative, output, temporary, video_processing=None, *, preserve_bytes=False):
     """Atomically replace the configured export and keep one project-list entry."""
     emit('Checking exported file', exportProgress=0.96)
-    if output.suffix.lower() in ('.mov', '.mp4', '.m4v', '.m4a'):
+    if not preserve_bytes and output.suffix.lower() in ('.mov', '.mp4', '.m4v', '.m4a'):
         streams = probe(temporary).get('streams', [])
         def selected_tracks(kind):
             return [stream for stream in streams if stream.get('codec_type') == kind]
@@ -3093,11 +3083,28 @@ def validate_analysis_prerequisites(command, root, project):
     if command == 'generate-ad-cues' and not project['summary'].strip():
         raise ValueError('Generate the summary first.')
 
+def export_original_video(root, project, replace_existing=False):
+    """Save the local source video unchanged when no captions or AD are selected."""
+    if project.get('sourceType') == 'youtube' or not project.get('source'):
+        raise ValueError('Original video export requires a local source video.')
+    source = local(root, project['source'])
+    extension = source.suffix.lstrip('.').lower() or 'mp4'
+    relative, output, temporary = prepare_export_target(
+        root, project, 'Original Video', extension, replace_existing
+    )
+    try:
+        shutil.copyfile(source, temporary)
+        validate_video_stream_copy(source, temporary)
+        commit_export(project, relative, output, temporary, 'copied', preserve_bytes=True)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
 def dispatch_project(args, root, p):
     if args.command in ('cloud-upload','cloud-remove','cloud-rename'):
         return cloud_video.update(args, root, p, config(), SimpleNamespace(**globals()))
     core = SimpleNamespace(**globals())
-    local_exports = {'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
+    local_exports = {'export-original-video', 'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
                      'export-youtube-described-audio', 'combine-imported-audio'}
     if args.command in youtube_playback.VIDEO_EXPORTS or args.command in local_exports:
         view = youtube_playback.for_video_export(root, p, core)
@@ -3155,6 +3162,7 @@ def dispatch_project(args, root, p):
     elif args.command=='export-closed-caption-video': export_captioned_video(root,p,content=args.content,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-dual-closed-caption-video': export_captioned_video(root,p,dual_closed=True,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-open-caption-video': export_captioned_video(root,p,open_captions=True,content=args.content,replace_existing=args.replace_existing,media_format=args.media_format)
+    elif args.command=='export-original-video': export_original_video(root, p, args.replace_existing)
     elif args.command=='export-original-audio': export_program_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-described-audio': export_program_audio(root,p,described=True,allow_incomplete=args.allow_incomplete_narration,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-youtube-described-audio': export_youtube_described_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format,ad_source=args.ad_source)
@@ -3405,7 +3413,7 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-audio','export-described-audio','export-youtube-described-audio','export-youtube-original-audio','download-youtube-audio','export-hls','save-cues','save-segments','save-summary','doctor','read-youtube-metadata','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-youtube-described-audio','export-youtube-original-audio','download-youtube-audio','export-hls','save-cues','save-segments','save-summary','doctor','read-youtube-metadata','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')

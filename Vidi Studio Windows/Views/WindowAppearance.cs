@@ -334,11 +334,23 @@ internal static class WindowedDialog
     internal static event Action<ContentDialog, Window>? ReadyToShow;
 #endif
 
+    internal static async Task<bool> ConfirmVoiceDeletionAsync(Window? owner, string name)
+    {
+        if (owner == null) return false;
+        var review = new ContentDialog {
+            Title = "Delete downloaded voice?", Content = name,
+            PrimaryButtonText = "Delete Voice", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
+        };
+        return await ShowAsync(review, owner, 480, 260) == ContentDialogResult.Primary;
+    }
+
     internal static async Task<ContentDialogResult> ShowAsync(ContentDialog dialog, Window owner, int width = 680, int height = 460,
         string? announcement = null)
     {
         CompactDialogLayout.PrepareDialog(dialog);
         var window = new Window { Title = dialog.Title?.ToString() ?? "Vidi Studio" };
+        if (dialog is PiperVoicesDialog catalog) catalog.CompanionWindow = window;
+        if (dialog is PiperDeleteVoicesDialog downloaded) downloaded.CompanionWindow = window;
         var newProject = dialog as NewProjectDialog;
         if (newProject != null) newProject.CompanionWindow = window;
         var importAssets = dialog as ImportAssetsDialog;

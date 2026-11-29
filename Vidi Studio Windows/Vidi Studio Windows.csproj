@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\script\windows-ffmpeg.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.22000.0</TargetFramework>
@@ -12,7 +13,7 @@
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <Version>1.0.457</Version>
+    <Version>1.0.468</Version>
     <Product>Vidi Studio</Product>
     <AssemblyTitle>Vidi Studio</AssemblyTitle>
     <PublishProfile>win-$(Platform).pubxml</PublishProfile>
@@ -121,6 +122,7 @@
 
   <!-- Publish Properties -->
   <PropertyGroup>
+    <SelfContained Condition="'$(Configuration)' == 'Release'">true</SelfContained>
     <PublishReadyToRun Condition="'$(Configuration)' == 'Debug'">False</PublishReadyToRun>
     <PublishReadyToRun Condition="'$(Configuration)' != 'Debug'">True</PublishReadyToRun>
     <PublishTrimmed Condition="'$(Configuration)' == 'Debug'">False</PublishTrimmed>
@@ -140,10 +142,21 @@
     <Content Include="Assets\Sounds\descend.wav" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Sounds\Boink3.wav" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="Assets\Sounds\ascend.wav" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\runtime\speech\$(Platform)\**\*" Link="speech\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <Content Include="..\runtime\engine\**\*" Link="engine-bin\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Condition="'$(Configuration)' != 'Release'" Include="..\runtime\speech\$(Platform)\**\*" Link="speech\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- A self-contained apphost probes its own directory for hostfxr, CoreCLR and assemblies.
+         Both Release processes use the app's runtime. Only their entry points and manifests differ. -->
+    <Content Condition="'$(Configuration)' == 'Release'" Include="..\runtime\speech\$(Platform)\VidiStudio.SpeechHost.exe;..\runtime\speech\$(Platform)\VidiStudio.SpeechHost.dll;..\runtime\speech\$(Platform)\VidiStudio.SpeechHost.deps.json;..\runtime\speech\$(Platform)\VidiStudio.SpeechHost.runtimeconfig.json" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Condition="'$(Configuration)' == 'Release' or Exists('..\runtime\engine\vidistudio-engine.exe')" Include="@(VidiFFmpegFile)" Link="engine-bin\media\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\runtime\engine\**\*" Exclude="..\runtime\engine\media\ffmpeg.exe;..\runtime\engine\media\ffprobe.exe;..\runtime\engine\media\*.dll" Link="engine-bin\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     <Content Include="..\runtime\piper\**\*" Link="piper\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <Target Name="PrepareSharedFFmpeg" BeforeTargets="PrepareForBuild" Condition="'$(DesignTimeBuild)' != 'true' and ('$(Configuration)' == 'Release' or Exists('..\runtime\engine\vidistudio-engine.exe'))">
+    <PropertyGroup>
+      <MediaBuildPython Condition="Exists('..\.venv-windows\Scripts\python.exe')">$(MSBuildThisFileDirectory)..\.venv-windows\Scripts\python.exe</MediaBuildPython>
+      <MediaBuildPython Condition="'$(MediaBuildPython)' == ''">python</MediaBuildPython>
+    </PropertyGroup>
+    <Exec Command="&quot;$(MediaBuildPython)&quot; &quot;$(MSBuildThisFileDirectory)..\script\prepare_windows_media.py&quot;" />
+  </Target>
   <!-- The bundled speech helper is published into runtime\speech by setup-windows.ps1. Republish it
        whenever its sources change, so a Visual Studio build never packages a stale helper. -->
   <PropertyGroup>
@@ -174,7 +187,8 @@
     <Warning Condition="'$(SpeechHostExitCode)' != '0'"
              Text="The $(Platform) speech helper could not be rebuilt (exit code $(SpeechHostExitCode)); the copy in runtime\speech\$(Platform) is used. Run script\setup-windows.ps1, then build again." />
     <!-- On the very first build the folder was empty when items were evaluated, so add the files now. -->
-    <ItemGroup Condition="'$(SpeechHostWasMissing)' == 'true'">
+    <Error Condition="'$(Configuration)' == 'Release' and '$(SpeechHostExitCode)' != '0'" Text="Release requires the current speech helper for $(Platform)." />
+    <ItemGroup Condition="'$(SpeechHostWasMissing)' == 'true' and '$(Configuration)' != 'Release'">
       <Content Include="$(SpeechHostPublishDir)\**\*" Link="speech\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>

@@ -32,6 +32,11 @@ public partial class App : Application
         ActiveTheme = theme is "light" or "dark" ? theme : "system";
         ThemeChanged?.Invoke(ActiveTheme);
     }
+    internal static void RefreshAIAvailability()
+    {
+        foreach (var window in Windows.ToArray()) window.RefreshAIAvailability();
+    }
+
     internal static void ApplySettingsChanges(IReadOnlyCollection<string> changed)
     {
         foreach (var window in Windows.ToArray()) window.ApplySettingsChanges(changed);
@@ -134,6 +139,7 @@ public partial class App : Application
         if (folder != null) ProjectLibrary();
         var window = new MainWindow(folder);
         Windows.Add(window);
+        if (Windows.Count == 1) _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
         System.ComponentModel.PropertyChangedEventHandler changed = (_, args) => { if (args.PropertyName == "Project") OpenProjectsChanged?.Invoke(); };
         window.Model.PropertyChanged += changed;
         window.Closed += (_, _) => { window.Model.PropertyChanged -= changed; Windows.Remove(window); OpenProjectsChanged?.Invoke(); };

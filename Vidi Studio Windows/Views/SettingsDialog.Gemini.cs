@@ -76,7 +76,12 @@ public sealed partial class SettingsDialog
     private string detectedPlan = "free";
     private DispatcherTimer? checkDebounceTimer;
     private long apiKeyCheckRevision;
+    private long? verifiedDeveloperCatalogRevision;
+    private Button? latestModelsButton;
+    private bool CanChooseDeveloperModels => verifiedDeveloperCatalogRevision == apiKeyCheckRevision &&
+        SettingsStore.GetBool(draft["apiKeyValid"], false) && !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"]));
     private bool checkingApiKey;
+    private Func<Task<List<EngineEvent>>>? developerCheckForSmokeTest;
 
 #if DEBUG
     internal void BringGeminiIntoViewForSmokeTest(bool models)
@@ -84,14 +89,33 @@ public sealed partial class SettingsDialog
         if (models) modelSelectorRows.First().Selector.StartBringIntoView(new BringIntoViewOptions { VerticalAlignmentRatio = 0 });
         else sectionHost.ChangeView(null,0,null,true);
     }
-    internal async Task VerifyVertexConnectionForSmokeTestAsync(Func<Task> capture)
+    internal async Task VerifyVertexConnectionForSmokeTestAsync(Func<Task> capture, Action<bool> assertEditor)
     {
         var previousProvider = draft["aiProvider"]?.DeepClone();
         var previousAuth = draft["vertexAuth"]?.DeepClone();
+        var readGoogleSignIn = model.Settings.ReadGoogleSignIn;
+        var previousProject = draft["vertexProject"]?.DeepClone();
+        var previousBucket = draft["vertexBucket"]?.DeepClone();
         var previousCatalog = draft["vertexCatalog"]?.DeepClone();
         var previousModels = draft["vertexModels"]?.DeepClone();
         try {
             draft["aiProvider"] = "vertex";
+            const string disabledMessage = "The Vertex AI API is not enabled for Google Cloud project 123456789. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI.";
+            var failure = new ProcessingException(disabledMessage, command: "vertex-check", connection: AiConnection.GoogleSignIn);
+            var catalog = new[] { "gemini-3.5-transcribe", "gemini-3.5-transcribe-preview", "gemini-3.5-transcribe-live",
+                "gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-3.1-flash-image", "gemini-4-neon" };
+            var slowProject = new TaskCompletionSource<string[]>();
+            model.Settings.ReadGoogleSignIn = () => true;
+            draft["vertexProject"] = "project-enabled";
+            projectApiCheckForSmokeTest = id => id switch {
+                "project-a" => slowProject.Task,
+                "project-b" => Task.FromException<string[]>(failure),
+                _ => Task.FromResult(catalog)
+            };
+            cloudChoicesForSmokeTest = project => Task.FromResult(project switch {
+                null => new[] { "project-a", "project-b", "project-enabled" }, "project-a" => new[] { "bucket-a" },
+                "project-b" => new[] { "bucket-b" }, _ => Array.Empty<string>()
+            });
             draft["vertexAuth"] = "signin";
             draft["vertexCatalog"] = new JsonArray("gemini-3.5-transcribe", "gemini-3.5-transcribe-preview", "gemini-3.5-transcribe-live",
                 "gemini-3.8-flash", "gemini-3.8-flash-tts", "gemini-3.1-flash-image", "gemini-4-neon");
@@ -103,6 +127,18 @@ public sealed partial class SettingsDialog
             var panel = currentSectionPanel!;
             ComboBox Stage(string stage) => SpeechItems<ComboBox>(panel).Single(c =>
                 Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(c) == "vertex-model-" + stage);
+            void CheckModelControls(bool allow) {
+                var selectors = SpeechItems<ComboBox>(panel).Where(c =>
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(c).StartsWith("vertex-model-")).ToList();
+                if (selectors.Count == 0) throw new InvalidOperationException("Missing Vertex model selectors.");
+                foreach (var selector in selectors) {
+                    var entries = ((MenuFlyout)selector.ContextFlyout).Items.OfType<ToggleMenuFlyoutItem>().ToList();
+                    var expected = allow && entries.Count > 0;
+                    if (selector.IsEnabled != expected || entries.Any(item => item.IsEnabled != expected))
+                        throw new InvalidOperationException("Incorrect Vertex model picker or menu availability.");
+                }
+            }
+            CheckModelControls(true);
             var transcript = Stage("transcript");
             var speechIds = new[] { "gemini-3.5-transcribe", "gemini-3.5-transcribe-preview" };
             if (!transcript.Items.OfType<ComboBoxItem>().Where(c => c.IsEnabled).Select(c => c.Tag as string).SequenceEqual(speechIds)
@@ -139,31 +175,111 @@ public sealed partial class SettingsDialog
                 }
             }
             var account = SpeechItems<TextBlock>(panel).Single(t => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(t) == "vertex-signin-status");
-            bool connected = CredentialStore.HasGoogleSignIn;
+            bool connected = model.Settings.ReadGoogleSignIn();
             if (account.Text != (connected ? "Google account connected" : "Signed out"))
                 throw new InvalidOperationException("OAuth badge does not match the saved Windows connection.");
             if (connected && account.Parent is StackPanel badge && !badge.Children.OfType<FontIcon>().Any(f => f.Glyph == "\uE73E"))
                 throw new InvalidOperationException("Connected OAuth account must show a check.");
-            foreach (var label in new[] { "Google Cloud project ID", "Cloud Storage bucket" }) {
-                var field = SpeechItems<TextBox>(panel).Single(f => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(f) == label);
-                var parent = (Grid)field.Parent;
-                var buttons = parent.Children.OfType<Button>().ToArray();
-                var names = buttons.Select(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b)).ToArray();
-                if (!names.SequenceEqual(new[] {"Copy " + label, "Clear " + label}) || buttons.Any(b => b.IsEnabled != (field.Text.Length > 0)))
-                    throw new InvalidOperationException("Cloud field actions or availability differ: " + label);
-                if (Grid.GetColumn(buttons[0]) != 1 || Grid.GetColumn(buttons[1]) != 2 || parent.ContextFlyout is not MenuFlyout menu || menu.Items.Count != 2)
-                    throw new InvalidOperationException("Cloud field actions need adjacent buttons and keyboard menus.");
+            ComboBox Picker(string label) => SpeechItems<ComboBox>(panel).Single(f =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(f) == label);
+            void CheckTest(bool expected) {
+                var button = SpeechItems<Button>(panel).Single(b => b.Content as string == "Test Connection");
+                if (button.IsEnabled != expected || button.ContextFlyout is not MenuFlyout menu ||
+                    menu.Items.Single() is not MenuFlyoutItem entry || entry.IsEnabled != expected)
+                    throw new InvalidOperationException("Test Connection must require sign-in, a project and a bucket.");
             }
             FontIcon TestBadge() => SpeechItems<FontIcon>(panel).Single(icon =>
                 Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(icon) == "vertex-test-status");
             if (TestBadge().Visibility != Visibility.Collapsed) throw new InvalidOperationException("Untested Vertex connection shows a success icon");
-            RebuildAiPage(panel, vertexVerified: true);
+            model.Settings.ReadGoogleSignIn = () => true;
+            draft["vertexProject"] = "";
+            draft["vertexBucket"] = "";
+            RebuildAiPage(panel);
+            await Task.Delay(150);
+            var projectPicker = Picker("Google Cloud project ID");
+            var bucketPicker = Picker("Cloud Storage bucket");
+            foreach (var field in new[] { projectPicker, bucketPicker }) {
+                var label = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(field);
+                var parent = (Grid)field.Parent;
+                var buttons = parent.Children.OfType<Button>().ToArray();
+                if (field.IsEditable || field.ContextFlyout is not MenuFlyout || parent.ContextFlyout is not MenuFlyout actions ||
+                    actions.Items.Count != 3 || !buttons.Select(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b))
+                        .SequenceEqual(new[] { "Copy " + label, "Clear " + label, "Refresh " + label }) ||
+                    buttons[0].IsEnabled || buttons[1].IsEnabled || Grid.GetColumn(buttons[0]) != 1 || Grid.GetColumn(buttons[1]) != 2)
+                    throw new InvalidOperationException("Cloud picker actions, menus or layout differ: " + label);
+            }
+            CheckTest(false);
+            CheckModelControls(false);
+            if (bucketPicker.IsEnabled) throw new InvalidOperationException("Bucket selection needs a project.");
+            projectPicker.SelectedItem = "project-a";
+            CheckModelControls(false);
+            CheckTest(false);
+            bucketPicker.SelectedItem = "bucket-a";
+            CheckTest(true);
+            var clearProject = ((Grid)projectPicker.Parent).Children.OfType<Button>().Single(b =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(b) == "Clear Google Cloud project ID");
+            var clearPeer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(clearProject);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)clearPeer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
             await Task.Delay(100);
+            if (bucketPicker.IsEnabled || bucketPicker.SelectedItem != null || bucketPicker.Items.Count != 0 ||
+                SettingsStore.GetString(draft["vertexBucket"]) != "" || !ApplyPreferences() || model.Settings.Get("vertexBucket") != "")
+                throw new InvalidOperationException("Clearing the project must remove its selected bucket from Settings and saved preferences.");
+            CheckModelControls(false);
+            projectPicker.SelectedItem = "project-b";
+            CheckTest(false);
+            if (bucketPicker.Items.Contains("bucket-a") || bucketPicker.SelectedItem != null)
+                throw new InvalidOperationException("Changing project retained the old bucket.");
+            var apiStatus = SpeechItems<InfoBar>(panel).Single(bar =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(bar) == "vertex-project-api-status");
+            slowProject.SetResult(catalog);
+            await Task.Delay(100);
+            if (!apiStatus.IsOpen || apiStatus.Severity != InfoBarSeverity.Warning || apiStatus.Message != disabledMessage ||
+                !bucketPicker.IsEnabled || !bucketPicker.Items.Contains("bucket-b"))
+                throw new InvalidOperationException("Project API failure must be visible before bucket selection and survive a stale response.");
+            CheckModelControls(false);
+            bucketPicker.SelectedItem = "bucket-b";
+            CheckTest(true);
+            if (!ApplyPreferences() || !VertexProjectAvailability.Blocks("project-b") ||
+                model.CanUseTextAI || model.CanUseAI || !model.AiProcessingBlocked)
+                throw new InvalidOperationException("A disabled selected Vertex project must block editor AI commands.");
+            assertEditor(false);
+            foreach (bool signedIn in new[] { false, true }) {
+                model.Settings.ReadGoogleSignIn = () => signedIn;
+                RebuildAiPage(panel);
+                CheckTest(signedIn);
+                CheckModelControls(false);
+            }
+            vertexCheckForSmokeTest = () => Task.FromException<List<EngineEvent>>(failure);
+            var test = SpeechItems<Button>(panel).Single(b => b.Content as string == "Test Connection");
+            var testPeer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(test);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)testPeer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+            await Task.Delay(150);
+            if (closed || sectionList?.SelectedIndex != 3 || !ReferenceEquals(panel, currentSectionPanel) ||
+                !test.IsEnabled || !test.IsLoaded || TestBadge().Visibility != Visibility.Collapsed ||
+                !SpeechItems<InfoBar>(panel).Any(bar => bar.IsOpen && bar.Title == "Vertex AI API Not Enabled" && bar.Message == disabledMessage) ||
+                Picker("Google Cloud project ID").SelectedItem as string != "project-b" ||
+                Picker("Cloud Storage bucket").SelectedItem as string != "bucket-b")
+                throw new InvalidOperationException("The disabled API warning must stay in AI Settings with both selections and Retry available.");
+            vertexCheckForSmokeTest = () => Task.FromResult(new List<EngineEvent> {
+                new EngineEvent("Verified", null, JsonSerializer.SerializeToElement(new { vertexModels = new[] { new { name = "gemini-3.8-flash" } } }))
+            });
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)testPeer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+            await Task.Delay(250);
+            if (VertexProjectAvailability.Blocks("project-b") || model.AiProcessingBlocked)
+                throw new InvalidOperationException("A successful Vertex retry must release the editor block.");
+            CheckModelControls(true);
+            assertEditor(model.CanUseAI);
             var verified = TestBadge();
             if (verified.Visibility != Visibility.Visible || verified.Glyph != "\uE73E" ||
                 Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(verified) != "Vertex AI connection verified" ||
                 verified.Parent is not StackPanel testRow || !testRow.Children.OfType<Button>().Any(button => button.Content as string == "Test Connection"))
                 throw new InvalidOperationException("Vertex success needs a named checkmark next to Test Connection");
+            var successBar = SpeechItems<InfoBar>(panel).Single(bar =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(bar) == "vertex-project-api-status");
+            if (successBar.Severity != InfoBarSeverity.Success || successBar.IconSource is not FontIconSource successIcon ||
+                successIcon.Glyph != verified.Glyph || successIcon.Foreground is not SolidColorBrush iconBrush ||
+                verified.Foreground is not SolidColorBrush verifiedBrush || !iconBrush.Color.Equals(verifiedBrush.Color))
+                throw new InvalidOperationException("The enabled-project icon must match the verified connection checkmark and success brush.");
             await capture();
             draft["vertexAuth"] = "express";
             RebuildAiPage(panel);
@@ -179,6 +295,12 @@ public sealed partial class SettingsDialog
                 throw new InvalidOperationException("Express key and explicit Google sign-in backup must be available.");
         }
         finally {
+            cloudChoicesForSmokeTest = null;
+            vertexCheckForSmokeTest = null;
+            projectApiCheckForSmokeTest = null;
+            draft["vertexProject"] = previousProject;
+            draft["vertexBucket"] = previousBucket;
+            model.Settings.ReadGoogleSignIn = readGoogleSignIn;
             draft["vertexCatalog"] = previousCatalog;
             draft["vertexModels"] = previousModels;
             draft["aiProvider"] = previousProvider;
@@ -315,7 +437,7 @@ public sealed partial class SettingsDialog
         AddGeminiRow(group,"Default Language for New Projects",field);
     }
 
-    private void BuildGemini(StackPanel panel, bool vertexVerified = false)
+    private void BuildGemini(StackPanel panel, bool vertexVerified = false, string vertexMessage = "")
     {
         // These display-only controls belong to the newly constructed page.
         // Unloaded WinUI controls can no longer expose Parent for detachment.
@@ -338,7 +460,7 @@ public sealed partial class SettingsDialog
             RebuildAiPage(panel);
         };
         BuildOutputLanguages(panel);
-        if (provider.SelectedIndex == 1) { BuildVertex(panel, vertexVerified); return; }
+        if (provider.SelectedIndex == 1) { BuildVertex(panel, vertexVerified, vertexMessage); return; }
 
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 
@@ -552,6 +674,8 @@ public sealed partial class SettingsDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(processing,"gemini-video-processing");
         AddGeminiRow(advanced,"Video processing",processing);
         var latest = new Button { Content = "Use latest available models" };
+        latestModelsButton = latest;
+        latest.IsEnabled = false;
         latest.Click += (_, _) => SelectLatestModels();
         latest.Padding = new Thickness(12,6,12,6);
         advanced.Children.Add(GeminiRowDivider()); advanced.Children.Add(latest);
@@ -583,7 +707,7 @@ public sealed partial class SettingsDialog
         }
     }
 
-    private void RebuildAiPage(StackPanel panel, bool vertexVerified = false)
+    private void RebuildAiPage(StackPanel panel, bool vertexVerified = false, string vertexMessage = "")
     {
         if (!ApplyPreferences()) return;
         checkDebounceTimer?.Stop();
@@ -593,7 +717,7 @@ public sealed partial class SettingsDialog
         modelSelectorRows.Clear();
         panel.Children.Clear();
         panel.Children.Add(new ConnectivityNotice());
-        BuildGemini(panel, vertexVerified);
+        BuildGemini(panel, vertexVerified, vertexMessage);
         panel.DispatcherQueue.TryEnqueue(() => sectionHost.ChangeView(null, 0, null, true));
     }
 
@@ -612,57 +736,184 @@ public sealed partial class SettingsDialog
         selector.ContextFlyout = menu;
     }
 
-    private void AddCloudField(StackPanel rows, string label, string setting, Action changed)
+    private Func<string?, Task<string[]>>? cloudChoicesForSmokeTest;
+    private Func<Task<List<EngineEvent>>>? vertexCheckForSmokeTest;
+
+    private Func<string, Task<string[]>>? projectApiCheckForSmokeTest;
+
+    private async Task<string[]> LoadCloudChoicesAsync(string? project)
     {
-        var field = new TextBox { Text = SettingsStore.GetString(draft[setting]) };
+        if (cloudChoicesForSmokeTest != null) return await cloudChoicesForSmokeTest(project);
+        var arguments = project == null ? new[] { "cloud-projects" } : new[] { "cloud-browse", "--source-project", project };
+        var events = await model.Engine.RunCloudSettingsQueryAsync(arguments, project);
+        foreach (var entry in events) {
+            if (entry.Data.TryGetProperty(project == null ? "cloudProjects" : "cloudBuckets", out var list))
+                return list.EnumerateArray().Select(item => (project == null ? item.GetProperty("id") : item).GetString()!).ToArray();
+        }
+        throw new InvalidOperationException(project == null ? "Could not load Cloud projects." : "Could not load buckets.");
+    }
+
+    private Action AddCloudPicker(StackPanel rows, string label, string setting, Action changed)
+    {
+        bool projects = setting == "vertexProject";
+        string Selected() => SettingsStore.GetString(draft[setting]);
+        var field = new ComboBox { PlaceholderText = projects ? "Choose a project" : "Choose a bucket",
+            HorizontalAlignment = HorizontalAlignment.Stretch };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(field, label);
+        AddChoiceMenu(field);
         var row = new Grid { ColumnSpacing = 6 };
         row.ColumnDefinitions.Add(new ColumnDefinition());
         row.Children.Add(field);
         var menu = MenuAccessKeys.Create();
-        void AddAction(string name, Symbol symbol, System.Action execute)
-        {
+        Button AddAction(string name, Symbol symbol, System.Action execute) {
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var button = new Button { Content = new SymbolIcon(symbol), IsEnabled = field.Text.Length > 0 };
+            var button = new Button { Content = new SymbolIcon(symbol) };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, name);
             ToolTipService.SetToolTip(button, name);
-            var item = new MenuFlyoutItem { Text = name, IsEnabled = button.IsEnabled, Icon = new SymbolIcon(symbol) };
+            var item = new MenuFlyoutItem { Text = name, Icon = new SymbolIcon(symbol) };
+            item.SetBinding(MenuFlyoutItem.IsEnabledProperty, new Microsoft.UI.Xaml.Data.Binding {
+                Source = button, Path = new PropertyPath(nameof(button.IsEnabled)), Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+            });
             button.Click += (_, _) => execute();
-            item.Click += (_, _) => execute();
-            field.TextChanged += (_, _) => item.IsEnabled = button.IsEnabled = field.Text.Length > 0;
+            item.Click += (_, _) => { if (button.IsEnabled) execute(); };
             Grid.SetColumn(button, row.ColumnDefinitions.Count - 1);
             row.Children.Add(button);
             menu.Items.Add(item);
+            return button;
         }
-        field.TextChanged += (_, _) => { draft[setting] = field.Text; changed(); };
-        AddAction("Copy " + label, Symbol.Copy, () => {
+        var copy = AddAction("Copy " + label, Symbol.Copy, () => {
             var data = new Windows.ApplicationModel.DataTransfer.DataPackage();
-            data.SetText(field.Text);
+            data.SetText(Selected());
             Windows.ApplicationModel.DataTransfer.Clipboard.SetContent(data);
         });
-        AddAction("Clear " + label, Symbol.Delete, () => field.Text = "");
+        Action? reload = null;
+        var clear = AddAction("Clear " + label, Symbol.Delete, () => {
+            draft[setting] = "";
+            field.SelectedItem = null;
+            reload?.Invoke();
+            changed();
+        });
+        var refresh = AddAction("Refresh " + label, Symbol.Refresh, () => reload?.Invoke());
+        var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(message, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        void Status(string text) {
+            message.Text = text;
+            message.Visibility = text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        bool populating = false;
+        int revision = 0;
+        void Populate(string[] values) {
+            populating = true;
+            var saved = Selected();
+            field.ItemsSource = saved.Length > 0 && !values.Contains(saved) ? values.Prepend(saved).ToArray() : values;
+            field.SelectedItem = saved.Length == 0 ? null : saved;
+            copy.IsEnabled = clear.IsEnabled = saved.Length > 0;
+            populating = false;
+        }
+        async Task LoadAsync() {
+            var request = ++revision;
+            string? project = projects ? null : SettingsStore.GetString(draft["vertexProject"]);
+            field.IsEnabled = refresh.IsEnabled = model.Settings.ReadGoogleSignIn() && project != "";
+            Populate(Array.Empty<string>());
+            Status("");
+            if (!field.IsEnabled || !row.IsLoaded) return;
+            Status(projects ? "Loading projects…" : "Loading buckets…");
+            try {
+                var values = await LoadCloudChoicesAsync(project);
+                if (closed || request != revision || !row.IsLoaded) return;
+                Populate(values);
+                Status(values.Length > 0 ? "" : projects ? "No accessible Cloud projects." : "No buckets in this project.");
+            } catch (Exception ex) {
+                if (!closed && request == revision && row.IsLoaded) Status(ex.Message);
+            }
+        }
+        field.SelectionChanged += (_, _) => {
+            if (populating) return;
+            var value = field.SelectedItem as string ?? "";
+            if (value == Selected()) return;
+            draft[setting] = value;
+            copy.IsEnabled = clear.IsEnabled = value.Length > 0;
+            changed();
+        };
         row.ContextFlyout = menu;
         AddGeminiRow(rows, label, row, true);
+        rows.Children.Add(message);
+        reload = () => _ = LoadAsync();
+        row.Loaded += (_, _) => reload();
+        row.Unloaded += (_, _) => revision++;
+        reload();
+        return reload;
     }
 
-    private void BuildVertex(StackPanel panel, bool verified)
+    private void BuildVertex(StackPanel panel, bool verified, string vertexMessage)
     {
         var rows = AddGeminiGroup(panel, "Vertex AI");
         bool express = SettingsStore.GetString(draft["vertexAuth"]) == "express";
+        bool CanTestConnection() => express ? CredentialStore.Vertex.ContainsValue() : model.Settings.ReadGoogleSignIn() &&
+            !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexProject"])) &&
+            !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexBucket"]));
+        var test = new Button { Content = "Test Connection", IsEnabled = CanTestConnection() };
         var auth = new ComboBox { ItemsSource = new[] { "Google sign-in", "Express API key" }, SelectedIndex = express ? 1 : 0 };
         AddChoiceMenu(auth);
         AddGeminiRow(rows, "Authentication", auth, true);
         auth.SelectionChanged += (_, _) => { draft["vertexAuth"] = auth.SelectedIndex == 1 ? "express" : "signin"; RebuildAiPage(panel); };
         const string verifiedLabel = "Vertex AI connection verified";
         var check = (FontIcon)Microsoft.UI.Xaml.Markup.XamlReader.Load("<FontIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Glyph='&#xE73E;' FontSize='18' Foreground='{ThemeResource SystemFillColorSuccessBrush}'/>");
-        check.Visibility = verified ? Visibility.Visible : Visibility.Collapsed;
+        check.Visibility = verified && test.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(check, "vertex-test-status");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(check, verifiedLabel);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(check, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Control);
         ToolTipService.SetToolTip(check, verifiedLabel);
-        void ClearCheck() => check.Visibility = Visibility.Collapsed;
+        var projectSuccessIcon = (FontIconSource)Microsoft.UI.Xaml.Markup.XamlReader.Load("<FontIconSource xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Glyph='&#xE73E;' Foreground='{ThemeResource SystemFillColorSuccessBrush}'/>");
+        var projectStatus = new InfoBar { IsClosable = false, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(projectStatus, "vertex-project-api-status");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(projectStatus, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
+        var policy = VertexPolicy.Value;
+
+        string modelKey = express ? "vertexExpressModels" : "vertexModels";
+        draft[modelKey] ??= new JsonObject();
+        string? verifiedProject = null;
+        bool CanSelectVertexModels() => express || (verifiedProject != null && model.Settings.ReadGoogleSignIn() &&
+            verifiedProject == SettingsStore.GetString(draft["vertexProject"]));
+        var modelGroups = new StackPanel { Spacing = panel.Spacing };
+        string[]? renderedCatalog = null;
+        var modelControls = new List<(ComboBox Control, bool HasOptions)>();
+        CancellationTokenSource? projectCheck = null;
+        void ShowProjectStatus(string title, string message, InfoBarSeverity severity) {
+            projectStatus.IconSource = severity == InfoBarSeverity.Success ? projectSuccessIcon : null;
+            projectStatus.Severity = severity;
+            projectStatus.Title = title;
+            projectStatus.Message = message;
+            projectStatus.IsOpen = true;
+        }
+        void ShowProjectFailure(Exception ex) => ShowProjectStatus(
+            (ex as ProcessingException)?.IssueTitle ?? "Couldn’t check the Vertex AI API", ex.Message, InfoBarSeverity.Warning);
+        async Task CheckProjectApiAsync() {
+            projectCheck?.Cancel();
+            string id = SettingsStore.GetString(draft["vertexProject"]);
+            verifiedProject = null;
+            RefreshModelGroups();
+            if (id.Length == 0 || !model.Settings.ReadGoogleSignIn()) { projectStatus.IsOpen = false; return; }
+            using var request = new CancellationTokenSource();
+            projectCheck = request;
+            ShowProjectStatus("Checking Vertex AI API…", "", InfoBarSeverity.Informational);
+            try {
+                var names = await VertexProjectAvailability.CheckAsync(model.Settings, id, projectApiCheckForSmokeTest);
+                if (!request.IsCancellationRequested && !closed && id == SettingsStore.GetString(draft["vertexProject"])) {
+                    draft["vertexCatalog"] = JsonSerializer.SerializeToNode(names);
+                    verifiedProject = id;
+                    RefreshModelGroups();
+                    ShowProjectStatus("Vertex AI API enabled", "", InfoBarSeverity.Success);
+                }
+            } catch (Exception ex) {
+                if (!request.IsCancellationRequested && !closed) ShowProjectFailure(ex);
+            } finally { if (ReferenceEquals(request, projectCheck)) projectCheck = null; }
+        }
         var actions = new CompactActionsPanel();
-        var result = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var result = new TextBlock { Text = vertexMessage, TextWrapping = TextWrapping.Wrap };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(result, "vertex-connection-result");
+        if (vertexMessage.Length > 0) result.Loaded += (_, _) => result.StartBringIntoView();
+        void ClearCheck() { check.Visibility = Visibility.Collapsed; result.Text = ""; }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(result, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         Button Action(string label, Action run) {
             var button = new Button { Content = label };
@@ -676,22 +927,31 @@ public sealed partial class SettingsDialog
             return button;
         }
         async Task Run(string command) {
+            if (command == "vertex-check" && (!test.IsEnabled || !CanTestConnection())) return;
             ClearCheck();
             result.Text = "";
             if (!ApplyPreferences()) return;
             var enabled = SpeechItems<Control>(panel).Where(control => control.IsEnabled).ToArray();
             foreach (var control in enabled) control.IsEnabled = false;
+            projectCheck?.Cancel();
+            string project = SettingsStore.GetString(draft["vertexProject"]);
+            Guid? projectCheckID = !express && command == "vertex-check" ? VertexProjectAvailability.Begin(project) : null;
+            bool? apiEnabled = null;
+            verifiedProject = null;
+            if (!express) RefreshModelAvailability();
             try {
                 if (command is "vertex-connect" or "vertex-disconnect")
                 {
                     if (command == "vertex-connect") await YouTubeService.Shared.SignInToCloudAsync(CancellationToken.None);
                     else await YouTubeService.Shared.DisconnectCloudAccountAsync();
-                    draft["vertexConnected"] = CredentialStore.HasGoogleSignIn;
+                    draft["vertexConnected"] = model.Settings.ReadGoogleSignIn();
                     RebuildAiPage(panel);
                     return;
                 }
-                var events = await model.Engine.RunAsync(new[] { command });
+                var events = command == "vertex-check" && vertexCheckForSmokeTest != null
+                    ? await vertexCheckForSmokeTest() : await model.Engine.RunAsync(new[] { command });
                 bool passed = command == "vertex-check" && events.Any(e => e.Data.TryGetProperty("vertexModels", out _));
+                if (passed) apiEnabled = true;
                 foreach (var entry in events) {
                     result.Text = passed ? "" : entry.Message;
                     if (entry.Data.TryGetProperty("vertexConnected", out var connected)) draft["vertexConnected"] = connected.GetBoolean();
@@ -705,8 +965,24 @@ public sealed partial class SettingsDialog
                     RebuildAiPage(panel, passed);
                     status.Text = result.Text;
                 }
-            } catch (Exception ex) { result.Text = ex.Message; }
-            finally { foreach (var control in enabled) control.IsEnabled = true; }
+            } catch (Exception ex) {
+                if (ex is ProcessingException error && ProcessingException.IsVertexApiDisabled(error.Diagnostic)) apiEnabled = false;
+                if (closed) return;
+                var warning = ex is ProcessingException { IssueTitle: { } title } ? title + "\n" + ex.Message : ex.Message;
+                if (!express && command == "vertex-check") ShowProjectFailure(ex);
+                else {
+                    result.Text = warning;
+                    result.StartBringIntoView();
+                    Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(result)
+                        ?.RaiseNotificationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.Other,
+                            Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.MostRecent, warning, "vertex-connection");
+                }
+            }
+            finally {
+                if (projectCheckID is Guid id) VertexProjectAvailability.Finish(project, id, apiEnabled);
+                foreach (var control in enabled) control.IsEnabled = true;
+                RefreshModelAvailability();
+            }
         }
         if (express) {
             var key = new PasswordBox();
@@ -714,26 +990,43 @@ public sealed partial class SettingsDialog
             var remove = new Button();
             var save = Action("Save Key", () => {
                 if (string.IsNullOrWhiteSpace(key.Password)) return;
-                if (CredentialStore.Vertex.Write(key.Password)) { ClearCheck(); key.Password = ""; result.Text = "Express key saved"; remove.IsEnabled = true; model.RefreshConnectivity(); }
+                if (CredentialStore.Vertex.Write(key.Password)) { ClearCheck(); key.Password = ""; result.Text = "Express key saved"; test.IsEnabled = remove.IsEnabled = true; model.RefreshConnectivity(); }
                 else result.Text = "Could not save the key";
             });
             save.IsEnabled = false;
             key.PasswordChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(key.Password);
             remove = Action("Remove Key", () => {
-                if (CredentialStore.Vertex.Write("")) { ClearCheck(); result.Text = "Key removed"; remove.IsEnabled = false; model.RefreshConnectivity(); }
+                if (CredentialStore.Vertex.Write("")) { ClearCheck(); result.Text = "Key removed"; test.IsEnabled = remove.IsEnabled = false; model.RefreshConnectivity(); }
                 else result.Text = "Could not remove the key";
             });
             remove.IsEnabled = CredentialStore.Vertex.ContainsValue();
             if (remove.IsEnabled) result.Text = "Express key saved";
             Action("Use Google sign-in", () => auth.SelectedIndex = 0);
         } else {
-            AddCloudField(rows, "Google Cloud project ID", "vertexProject", ClearCheck);
-            AddCloudField(rows, "Cloud Storage bucket", "vertexBucket", ClearCheck);
-            bool connected = CredentialStore.HasGoogleSignIn;
+            void SelectionChanged() { ClearCheck(); test.IsEnabled = CanTestConnection(); }
+            Action? reloadBuckets = null;
+            AddCloudPicker(rows, "Google Cloud project ID", "vertexProject", () => {
+                draft["vertexBucket"] = "";
+                SelectionChanged();
+                reloadBuckets?.Invoke();
+                _ = CheckProjectApiAsync();
+            });
+            rows.Children.Add(projectStatus);
+            projectStatus.Loaded += (_, _) => {
+                if (verified && model.Settings.ReadGoogleSignIn() && SettingsStore.GetString(draft["vertexProject"]).Length > 0) {
+                    verifiedProject = SettingsStore.GetString(draft["vertexProject"]);
+                    RefreshModelGroups();
+                    ShowProjectStatus("Vertex AI API enabled", "", InfoBarSeverity.Success);
+                }
+                else _ = CheckProjectApiAsync();
+            };
+            projectStatus.Unloaded += (_, _) => projectCheck?.Cancel();
+            reloadBuckets = AddCloudPicker(rows, "Cloud Storage bucket", "vertexBucket", SelectionChanged);
+            bool connected = model.Settings.ReadGoogleSignIn();
             draft["vertexConnected"] = connected;
             var account = new TextBlock { Text = connected ? "Google account connected" : "Signed out" };
             var badge = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            if (connected) badge.Children.Add(new FontIcon { Glyph = "\uE73E", Foreground = new SolidColorBrush(Color.FromArgb(255, 16, 150, 75)) });
+            if (connected) badge.Children.Add(new FontIcon { Glyph = "\uE73E", Foreground = check.Foreground });
             badge.Children.Add(account);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(account, "vertex-signin-status");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(account, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
@@ -745,10 +1038,12 @@ public sealed partial class SettingsDialog
             }).IsEnabled = connected;
         }
         rows.Children.Add(actions);
-        var test = new Button { Content = "Test Connection" };
         test.Click += async (_, _) => await Run("vertex-check");
         var testMenu = MenuAccessKeys.Create();
         var testItem = new MenuFlyoutItem { Text = "Test Connection", Icon = new FontIcon { Glyph = "\uE73E" } };
+        testItem.SetBinding(MenuFlyoutItem.IsEnabledProperty, new Microsoft.UI.Xaml.Data.Binding {
+            Source = test, Path = new PropertyPath(nameof(test.IsEnabled)), Mode = Microsoft.UI.Xaml.Data.BindingMode.OneWay
+        });
         testItem.Click += async (_, _) => await Run("vertex-check");
         testMenu.Items.Add(testItem);
         test.ContextFlyout = testMenu;
@@ -757,12 +1052,8 @@ public sealed partial class SettingsDialog
         testRow.Children.Add(check);
         rows.Children.Add(testRow);
         rows.Children.Add(result);
-        var policy = VertexPolicy.Value;
-        var catalog = express ? policy.ExpressModels : (draft["vertexCatalog"] as JsonArray)?
-            .Select(row => SettingsStore.GetString(row is JsonObject ? row["name"] : row)).ToArray() ?? Array.Empty<string>();
-        string modelKey = express ? "vertexExpressModels" : "vertexModels";
-        draft[modelKey] ??= new JsonObject();
-        void AddVertexModelRow(StackPanel groupRows, VertexModelRow row)
+
+        void AddVertexModelRow(StackPanel groupRows, VertexModelRow row, string[] catalog)
         {
             var capability = policy.Stages[row.Stage];
             var selector = new ComboBox { PlaceholderText = express ? "Unavailable in express mode" : "No compatible models" };
@@ -778,7 +1069,10 @@ public sealed partial class SettingsDialog
                     selector.Items.Add(choice);
                     items.Add(id, choice);
                     var entry = new ToggleMenuFlyoutItem { Text = id, Icon = new FontIcon { Glyph = "\uE945" } };
-                    entry.Click += (_, _) => selector.SelectedItem = choice;
+                    entry.SetBinding(MenuFlyoutItemBase.IsEnabledProperty, new Microsoft.UI.Xaml.Data.Binding {
+                        Source = selector, Path = new PropertyPath(nameof(selector.IsEnabled))
+                    });
+                    entry.Click += (_, _) => { if (selector.IsEnabled && CanSelectVertexModels()) selector.SelectedItem = choice; };
                     menu.Opening += (_, _) => entry.IsChecked = Equals(selector.SelectedItem, choice);
                     menu.Items.Add(entry);
                 }
@@ -787,9 +1081,10 @@ public sealed partial class SettingsDialog
                                 SettingsStore.GetString(draft[modelKey]?[row.Fallback ?? row.Stage]) };
             var selected = saved.Concat(policy.Preferred[capability]).FirstOrDefault(items.ContainsKey) ?? items.Keys.FirstOrDefault();
             if (selected != null) selector.SelectedItem = items[selected];
-            selector.IsEnabled = items.Count > 0;
+            selector.IsEnabled = CanSelectVertexModels() && items.Count > 0;
+            modelControls.Add((selector, items.Count > 0));
             selector.SelectionChanged += (_, change) => {
-                if (selector.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+                if (!selector.IsEnabled || !CanSelectVertexModels() || selector.SelectedItem is not ComboBoxItem { Tag: string id }) return;
                 var preferences = draft[modelKey]!;
                 // Keep inherited choices stable when their previous default is edited.
                 if (change.RemovedItems.FirstOrDefault() is ComboBoxItem { Tag: string previous })
@@ -801,12 +1096,24 @@ public sealed partial class SettingsDialog
             selector.ContextFlyout = menu;
             AddGeminiRow(groupRows, row.Label, selector, true);
         }
-        foreach (var group in policy.ProjectModelGroups.Where(group => !express || !group.SignInOnly))
-        {
-            var modelRows = AddGeminiGroup(panel, group.Title);
-            foreach (var row in group.Rows.Where(row => !express || !row.SignInOnly))
-                AddVertexModelRow(modelRows, row);
+        void RefreshModelAvailability() {
+            foreach (var (control, hasOptions) in modelControls) control.IsEnabled = CanSelectVertexModels() && hasOptions;
         }
+        void RefreshModelGroups() {
+            var catalog = express ? policy.ExpressModels : (draft["vertexCatalog"] as JsonArray)?
+                .Select(row => SettingsStore.GetString(row is JsonObject ? row["name"] : row)).ToArray() ?? Array.Empty<string>();
+            if (renderedCatalog != null && renderedCatalog.SequenceEqual(catalog)) { RefreshModelAvailability(); return; }
+            renderedCatalog = catalog;
+            modelControls.Clear();
+            modelGroups.Children.Clear();
+            foreach (var group in policy.ProjectModelGroups.Where(group => !express || !group.SignInOnly)) {
+                var modelRows = AddGeminiGroup(modelGroups, group.Title);
+                foreach (var row in group.Rows.Where(row => !express || !row.SignInOnly))
+                    AddVertexModelRow(modelRows, row, catalog);
+            }
+        }
+        panel.Children.Add(modelGroups);
+        RefreshModelGroups();
     }
 
     private sealed record VertexModelGroup(string Title, string Capability, string Pattern);
@@ -879,6 +1186,7 @@ public sealed partial class SettingsDialog
         if (closed) return;
         checkDebounceTimer?.Stop();
         var revision = ++apiKeyCheckRevision;
+        ApplyGeminiModelChoices();
         var enteredKey = SettingsStore.GetString(draft["apiKey"]).Trim();
         if (string.IsNullOrWhiteSpace(enteredKey))
         {
@@ -889,7 +1197,7 @@ public sealed partial class SettingsDialog
             ConnectivityChanged(null, EventArgs.Empty);
             return;
         }
-        if (!ConnectivityService.Shared.Available(OnlineService.Gemini))
+        if (developerCheckForSmokeTest == null && !ConnectivityService.Shared.Available(OnlineService.Gemini))
         {
             var reason = "The key could not be checked because Gemini is unavailable. Reconnect and try again. Previous verification and models have been kept.";
             status.Text = reason;
@@ -904,7 +1212,7 @@ public sealed partial class SettingsDialog
             UpdatePlanDisplay(null, "", 0, checking: true);
             status.Text = "Checking Gemini API key and verifying plan with Google…";
 
-            var events = await QueryGeminiCatalogAsync("check-api-key", lifetime.Token);
+            var events = developerCheckForSmokeTest != null ? await developerCheckForSmokeTest() : await QueryGeminiCatalogAsync("check-api-key", lifetime.Token);
             if (closed || revision != apiKeyCheckRevision || enteredKey != SettingsStore.GetString(draft["apiKey"]).Trim()) return;
             var found = events.LastOrDefault(item => item.Data.TryGetProperty("models", out _) || item.Data.TryGetProperty("keyValid", out _));
             if (found == null) throw new InvalidDataException("Gemini returned no response for this key.");
@@ -945,6 +1253,7 @@ public sealed partial class SettingsDialog
             else
                 detectedPlan = hasPro ? "paid" : "free";
 
+            verifiedDeveloperCatalogRevision = revision;
             draft["apiKeyValid"] = true;
             draft["apiPlan"] = detectedPlan;
             model.ClearAiIssue();
@@ -1065,11 +1374,13 @@ public sealed partial class SettingsDialog
 
     private void ApplyGeminiModelChoices()
     {
+        if (latestModelsButton != null) latestModelsButton.IsEnabled = CanChooseDeveloperModels && availableModels.Count > 0;
         foreach (var (row, selector) in modelSelectorRows)
         {
             var current = SettingsStore.GetString(draft["models"]?[row.Id]);
             var inherited = SettingsStore.GetString(draft["models"]?[row.Fallback ?? row.Stage]);
             var choices = availableModels.Where(option => SupportsModelStage(row.Stage, option.Id)).ToList();
+            selector.IsEnabled = CanChooseDeveloperModels && choices.Count > 0;
             selector.Items.Clear();
             var groups = choices.ToLookup(option => DeveloperModelGroup(option.Id));
             var menu = MenuAccessKeys.Create();
@@ -1078,7 +1389,8 @@ public sealed partial class SettingsDialog
                 foreach (var option in groups[title].OrderBy(m => m.Label, StringComparer.CurrentCultureIgnoreCase)) {
                     selector.Items.Add(option);
                     var entry = new ToggleMenuFlyoutItem { Text = option.Label, Icon = new FontIcon { Glyph = "\uE945" } };
-                    entry.Click += (_, _) => selector.SelectedItem = option;
+                    entry.IsEnabled = selector.IsEnabled;
+                    entry.Click += (_, _) => { if (selector.IsEnabled && CanChooseDeveloperModels) selector.SelectedItem = option; };
                     menu.Opening += (_, _) => entry.IsChecked = Equals(selector.SelectedItem, option);
                     menu.Items.Add(entry);
                 }
@@ -1096,18 +1408,18 @@ public sealed partial class SettingsDialog
                     .Select(id => choices.FirstOrDefault(option => option.Id == id)).FirstOrDefault(option => option != null)
                 ?? choices.FirstOrDefault();
             selector.PlaceholderText = choices.Count == 0 ? "No suitable models available" : "Choose a model";
-            selector.IsEnabled = choices.Count > 0;
+
         }
     }
 
     private void AddModelSelector(StackPanel panel, VertexModelRow row)
     {
-        var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0 };
+        var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, IsEnabled = false };
         modelSelectors.Add(row.Id, selector);
         modelSelectorRows.Add((row, selector));
         selector.SelectionChanged += (_, _) =>
         {
-            if (selector.SelectedItem is GeminiModelOption chosen && chosen.Id.Length > 0 && SupportsModelStage(row.Stage, chosen.Id))
+            if (selector.IsEnabled && CanChooseDeveloperModels && selector.SelectedItem is GeminiModelOption chosen && chosen.Id.Length > 0 && SupportsModelStage(row.Stage, chosen.Id))
                 draft["models"]!.AsObject()[row.Id] = chosen.Id;
         };
         AddGeminiRow(panel, row.Label, selector, true);
@@ -1117,7 +1429,7 @@ public sealed partial class SettingsDialog
 
     private void SelectLatestModels()
     {
-        if (availableModels.Count == 0) { status.Text = "Load the Gemini catalog first."; return; }
+        if (!CanChooseDeveloperModels || availableModels.Count == 0) return;
         static (int Major, int Minor, int Patch, int Alias) Rank(string id)
         {
             var version = Regex.Match(id, @"gemini-(\d+)(?:\.(\d+))?(?:\.(\d+))?");
@@ -1136,17 +1448,58 @@ public sealed partial class SettingsDialog
     }
 
 #if DEBUG
-    internal void VerifyGeminiModelFiltering()
+    internal async Task VerifyGeminiModelFilteringAsync()
     {
         var originalModels = draft["models"]!.DeepClone();
         var originalCatalog = availableModels.ToList();
         var originalStatus = status.Text;
+        var originalDraft = draft.DeepClone().AsObject();
+        var originalVerified = verifiedDeveloperCatalogRevision;
         try
         {
             NavigateForSmokeTest(3);
-            availableModels.Clear();
-            foreach (var id in new[] { "gemini-3.8-flash", "gemini-3.5-transcribe", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" })
-                availableModels.Add(new GeminiModelOption(id, CleanModelName(id, id)));
+            var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+            async Task EnterKeyAsync(string value) {
+                key.Password = value;
+                for (var attempt = 0; attempt < 100 && SettingsStore.GetString(draft["apiKey"]) != value; attempt++)
+                    await Task.Delay(10);
+                if (SettingsStore.GetString(draft["apiKey"]) != value)
+                    throw new InvalidOperationException("The Settings key field did not update the draft.");
+                checkDebounceTimer?.Stop();
+            }
+            void CheckControls(bool allow) {
+                if (modelSelectorRows.Count == 0 || CanChooseDeveloperModels != allow)
+                    throw new InvalidOperationException($"Developer picker policy: expected {allow}, verified revision {verifiedDeveloperCatalogRevision}, current {apiKeyCheckRevision}, models {availableModels.Count}, status {status.Text}");
+                foreach (var (row, selector) in modelSelectorRows) {
+                    var entries = (selector.ContextFlyout as MenuFlyout)?.Items.OfType<ToggleMenuFlyoutItem>().ToList();
+                    bool expected = allow && entries?.Count > 0;
+                    if (selector.IsEnabled != expected || entries?.Any(item => item.IsEnabled != expected) == true)
+                        throw new InvalidOperationException("Developer model availability differs for " + row.Id);
+                }
+                if (latestModelsButton?.IsEnabled != allow) throw new InvalidOperationException("Latest models ignored key verification.");
+            }
+            await EnterKeyAsync("");
+            await CheckApiKeyAndPlanAsync();
+            CheckControls(false);
+            await EnterKeyAsync("settings-test-first");
+            var pending = new TaskCompletionSource<List<EngineEvent>>();
+            developerCheckForSmokeTest = () => pending.Task;
+            var oldCheck = CheckApiKeyAndPlanAsync();
+            CheckControls(false);
+            await EnterKeyAsync("settings-test-second");
+            var ids = new[] { "gemini-3.8-flash", "gemini-3.5-transcribe", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" };
+            var success = new List<EngineEvent> { new("Verified", null, JsonSerializer.SerializeToElement(new {
+                keyValid = true, models = ids.Select(id => new { name = id, displayName = id }) })) };
+            pending.SetResult(success);
+            await oldCheck;
+            CheckControls(false);
+            developerCheckForSmokeTest = () => Task.FromResult(new List<EngineEvent> {
+                new("Rejected", null, JsonSerializer.SerializeToElement(new { keyValid = false, error = "Invalid key" })) });
+            await CheckApiKeyAndPlanAsync();
+            CheckControls(false);
+            developerCheckForSmokeTest = () => Task.FromResult(success);
+            await CheckApiKeyAndPlanAsync();
+            CheckControls(true);
             draft["models"]!["transcript"] = "gemini-3.8-flash";
             draft["models"]!["summary"] = "gemini-image";
             ApplyGeminiModelChoices();
@@ -1192,6 +1545,11 @@ public sealed partial class SettingsDialog
         {
             availableModels.Clear();
             availableModels.AddRange(originalCatalog);
+            developerCheckForSmokeTest = null;
+            checkDebounceTimer?.Stop();
+            draft.Clear();
+            foreach (var item in originalDraft) draft[item.Key] = item.Value?.DeepClone();
+            verifiedDeveloperCatalogRevision = originalVerified;
             draft["models"] = originalModels;
             ApplyGeminiModelChoices();
             status.Text = originalStatus;

@@ -9,10 +9,22 @@ namespace Vidi_Studio_Windows.Services {
 namespace Vidi_Studio_Windows.Models {
     public sealed class AudioSourceSettings { public string Export = "youtube"; }
     public sealed class ImportedAudioDescription { public string Mode = "narration"; }
-    public sealed class StudioProject { public bool IsYouTube; public double Duration = 10; public AudioSourceSettings? AudioSources; public ImportedAudioDescription? ImportedAudioDescription; }
+    public sealed class StudioProject { public bool IsYouTube; public string? LocalYouTubePlaybackPath { get; set; } public bool UsesStandaloneYouTubeAudio => IsYouTube && LocalYouTubePlaybackPath == null; public double Duration = 10; public AudioSourceSettings? AudioSources; public ImportedAudioDescription? ImportedAudioDescription; }
 }
 class Program {
  static void Main() {
+    var configured = new[] { AiConnection.Developer, AiConnection.GoogleSignIn, AiConnection.Express };
+    bool Ready(AiConnection candidate, AiConnection active) => OnlineRequirements.Usable(candidate, active, true, false);
+    if (Array.Exists(configured, c => Ready(c, AiConnection.GoogleSignIn))) throw new Exception("Disabled Vertex must block all fallback credentials");
+    if (Ready(AiConnection.GoogleSignIn, AiConnection.Developer) || Ready(AiConnection.Express, AiConnection.Developer))
+        throw new Exception("Switching to Developer without a usable key must keep AI disabled");
+    if (!Ready(AiConnection.Developer, AiConnection.Developer) || OnlineRequirements.Supports(AiConnection.Developer, true, false))
+        throw new Exception("Developer key restores supported sources only");
+    if (!OnlineRequirements.Usable(AiConnection.GoogleSignIn, AiConnection.GoogleSignIn, false, false))
+        throw new Exception("Re-enabled Vertex must restore AI");
+    foreach (var local in new[] { "play", "prepare-video", "copy-results", "save-summary", "export-audio", "synthesize-tts" })
+        if (OnlineRequirements.RequiresAIConnection(local, false)) throw new Exception("Local action gated: " + local);
+
     if (!OnlineRequirements.AcceptsHost("m.youtube.com",OnlineService.YouTube) || !OnlineRequirements.AcceptsHost("www.youtube.com",OnlineService.YouTube)
         || OnlineRequirements.AcceptsHost("youtube.com.portal.example",OnlineService.YouTube) || OnlineRequirements.AcceptsHost("login.example",OnlineService.YouTube)) throw new Exception("Service redirects");
     var settings = new SettingsStore();var project = new StudioProject();

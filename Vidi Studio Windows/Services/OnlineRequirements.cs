@@ -26,6 +26,11 @@ public static class OnlineRequirements
         AiConnection.Express => "Vertex AI Express API key",
         _ => "Gemini Developer API"
     };
+    internal static bool Usable(AiConnection connection, AiConnection active, bool restrictedVertexProject, bool activeServiceFailed)
+    {
+        if (restrictedVertexProject && (connection == AiConnection.GoogleSignIn || connection != active)) return false;
+        return !activeServiceFailed || connection != active;
+    }
     internal static bool Supports(AiConnection connection, bool existingBucketVideo, bool narration) =>
         existingBucketVideo ? connection == AiConnection.GoogleSignIn : !narration || connection != AiConnection.Express;
     internal static bool VideoAICommand(string command) => command is "analyze" or "regenerate-all" or "analyze-video" or

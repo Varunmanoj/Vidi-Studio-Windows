@@ -99,7 +99,7 @@ class NativeConnectivity(unittest.TestCase):
             source=Path(directory)/'ConnectivityService.swift'
             source.write_text((mac/'VidiStudio/ConnectivityService.swift').read_text().replace('static let shared = ConnectivityService()', 'static let shared = ConnectivityService(monitoring: false)'))
             executable=Path(directory)/'connectivity-harness'
-            compiled=subprocess.run(['xcrun','swiftc','-parse-as-library',str(source),str(mac/'VidiStudio/OnlineRequirements.swift'),str(mac/'tests/connectivity_harness.swift'),'-module-cache-path',str(Path(directory)/'modules'),'-o',str(executable)],capture_output=True,text=True)
+            compiled=subprocess.run(['xcrun','swiftc','-parse-as-library',str(source),str(mac/'VidiStudio/OnlineRequirements.swift'),str(mac/'VidiStudio/VertexProjectAvailability.swift'),str(mac/'tests/connectivity_harness.swift'),'-module-cache-path',str(Path(directory)/'modules'),'-o',str(executable)],capture_output=True,text=True)
             self.assertEqual(compiled.returncode,0,compiled.stdout+compiled.stderr)
             completed=subprocess.run([str(executable)],check=True,capture_output=True,text=True,timeout=10)
             self.assertIn('PASS: online requirements',completed.stdout)

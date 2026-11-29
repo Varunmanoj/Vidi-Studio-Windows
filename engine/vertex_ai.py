@@ -185,6 +185,31 @@ class YouTubeAnalysisDenied(Exception):
         self.failure_kind = 'private-youtube-video' if private else 'youtube-video-access'
 
 
+def disabled_api_message(error):
+    """Report the affected consumer only when Google identifies the Vertex service."""
+    seen = set()
+    while error is not None and id(error) not in seen:
+        seen.add(id(error))
+        payload = getattr(error, 'details', None)
+        if isinstance(payload, dict):
+            payload = payload.get('error', payload)
+        details = payload.get('details', []) if isinstance(payload, dict) else payload
+        if isinstance(details, list):
+            for entry in details:
+                if not isinstance(entry, dict) or entry.get('reason') != 'SERVICE_DISABLED':
+                    continue
+                meta = entry.get('metadata') or {}
+                if (entry.get('domain') != 'googleapis.com' or not isinstance(meta, dict)
+                        or meta.get('service') != 'aiplatform.googleapis.com'):
+                    continue
+                consumer = str(meta.get('consumer', ''))
+                project = re.fullmatch(r'projects/([a-zA-Z0-9][a-zA-Z0-9.:-]{0,127})', consumer)
+                target = 'Google Cloud project ' + project[1] if project else 'the selected Google Cloud project'
+                return f'The Vertex AI API is not enabled for {target}. Enable aiplatform.googleapis.com in that project in Google Cloud Console, wait a few minutes, then use Test Connection in Settings > AI.'
+        error = error.__cause__ or error.__context__
+    return None
+
+
 def error_metadata(error):
     while error is not None:
         if isinstance(error, YouTubeAnalysisDenied):

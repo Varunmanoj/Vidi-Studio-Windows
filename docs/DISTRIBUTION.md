@@ -98,6 +98,8 @@ The x64 app requires Windows 10 version 1809 (17763) or later; ARM64 requires Wi
 
 The ARM64 package still uses x64 Piper and, with the current media setup, x64 FFmpeg/FFprobe under **Windows 11 ARM64 emulation**. This is an ARM64 native UI and shell extension, not a claim that every helper is native ARM64. Python and media runtime versions should be pinned and recorded for public reproducibility.
 
+Release builds stage the pinned Gyan 9.0.1 full shared FFmpeg tools and seven private DLLs. On an offline build machine, run `python script/prepare_windows_media.py --source <shared-build.zip>` using the archive in `script/windows-ffmpeg.props`. Every build checks the files against that lock. Customers can import and export with the bundled tools from the first launch. The architecture-matched speech helper runs in its own process beside the app and loads the same self-contained .NET runtime. Standalone optional legacy SAPI helpers keep their own runtime directory.
+
 ### Create a self-signed certificate for evaluation
 
 The current manifest Publisher is exactly **CN=personal**. This is a development publisher label; select the real long-term publisher before the first public release. A trusted certificate's Subject must match Publisher exactly. Changing Publisher later changes package identity and needs an upgrade/data migration plan.
@@ -106,11 +108,11 @@ The new packaging script can create/reuse a self-signed certificate in the curre
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\script\package-release.ps1 `
-  -Platform ARM64 -FfmpegDirectory 'C:\path\to\ffmpeg\bin' -CreateTestCertificate
+  -Platform ARM64 -CreateTestCertificate
 
 # Run in the independently prepared x64 checkout/environment:
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\script\package-release.ps1 `
-  -Platform x64 -FfmpegDirectory 'C:\path\to\ffmpeg\bin' -CreateTestCertificate
+  -Platform x64 -CreateTestCertificate
 ```
 
 The execution-policy option applies to this process only. The script bundles FFmpeg/FFprobe beside the frozen engine, restores/publishes with an explicit CPU and ReadyToRun, includes the .NET runtime with SelfContained=true, publishes the matching speech helper before MSBuild evaluates content, runs Release packaging, validates package contents/CPU, signs the MSIX, exports the public certificate and copies Windows App SDK dependency packages. Output is under `dist/release/<four-part-version>/`; upload the per-CPU ZIPs so dependency files remain together.
@@ -137,7 +139,7 @@ Set the manifest Publisher to the exact verified certificate Subject before buil
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\script\package-release.ps1 `
-  -Platform x64 -FfmpegDirectory 'C:\path\to\ffmpeg\bin' `
+  -Platform x64 `
   -CertificateThumbprint 'REPLACE_WITH_CERTIFICATE_THUMBPRINT'
 ```
 

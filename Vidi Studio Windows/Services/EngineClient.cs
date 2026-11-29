@@ -16,7 +16,28 @@ public sealed class EngineClient
     private readonly SettingsStore settings;
     private readonly SemaphoreSlim gate = new(1, 1);
     public EngineClient(SettingsStore settings) => this.settings = settings;
-    public string SpeechHost => Path.Combine(AppContext.BaseDirectory, "speech", "VidiStudio.SpeechHost.exe");
+    public string SpeechHost
+    {
+        get
+        {
+            const string executable = "VidiStudio.SpeechHost.exe";
+            var sharedRuntimeHost = Path.Combine(AppContext.BaseDirectory, executable);
+            return File.Exists(sharedRuntimeHost) ? sharedRuntimeHost : Path.Combine(AppContext.BaseDirectory, "speech", executable);
+        }
+    }
+
+    internal async Task<List<EngineEvent>> RunCloudSettingsQueryAsync(string[] arguments, string? project,
+        CancellationToken cancellation = default)
+    {
+        string? config = null;
+        try {
+            if (project != null) {
+                config = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+                File.WriteAllText(config, JsonSerializer.Serialize(new { aiProvider = "vertex", vertexAuth = "signin", vertexProject = project }));
+            }
+            return await RunAsync(arguments, cancellation: cancellation, configPath: config);
+        } finally { if (config != null) File.Delete(config); }
+    }
 
     public async Task<List<EngineEvent>> RunAsync(IEnumerable<string> arguments, IProgress<EngineEvent>? progress = null,
         CancellationToken cancellation = default, string? configPath = null, string? apiKey = null, string? secretInput = null)

@@ -559,6 +559,7 @@ public sealed partial class MainWindow
             await VerifyTimingValidationNavigationForSmokeTestAsync();
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY") == "1")
             {
+                await VerifyDeletionChooserForSmokeTestAsync(report);
                 await VerifyCompanionDialogsForSmokeTestAsync(report);
                 await VerifyDuplicateProjectDialogForSmokeTestAsync(report);
                 await VerifyRegenerationConfirmationsForSmokeTestAsync();
@@ -1120,7 +1121,7 @@ public sealed partial class MainWindow
             await settings.VerifyWindowThemeAsync();
             await settings.VerifyExportSoundForSmokeTestAsync();
             await settings.VerifySummaryHighlightAppearanceForSmokeTestAsync();
-            settings.VerifyGeminiModelFiltering();
+            await settings.VerifyGeminiModelFilteringAsync();
             await Task.Delay(100);
             await CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-gemini.png"));
             settings.NavigateForSmokeTest(1);
@@ -1256,7 +1257,8 @@ public sealed partial class MainWindow
                     Path.Combine(Path.GetDirectoryName(report)!, $"export-{section}.png"));
             }
             var originalVideo = export.RequestForSmokeTest(0, 0, 0);
-            if (originalVideo.Command != "export-original-video") throw new InvalidOperationException("Original video export is misrouted.");
+            if (originalVideo.Command != "export-original-video" || !export.CanSaveForSmokeTest)
+                throw new InvalidOperationException("Original video export must be available for a local video.");
             var dualCaptions = export.RequestForSmokeTest(0, 0, 5);
             if (dualCaptions.Command != "export-dual-closed-caption-video") throw new InvalidOperationException("Dual-caption video export is misrouted.");
             var describedCaptions = export.RequestForSmokeTest(0, 2, 4);
@@ -2360,10 +2362,11 @@ public sealed partial class MainWindow
     {
         ShowGallery_Click(this, new RoutedEventArgs());
         // Run the File actions through their normal command dispatcher and inspect the opened dialog.
-        var originalConnection = Model.Settings.Data["vertexConnected"]?.DeepClone();
+        var readGoogleSignIn = Model.Settings.ReadGoogleSignIn;
         try {
             foreach (var connected in new[] { false, true }) {
-                Model.Settings.Data["vertexConnected"] = connected;
+                Model.Settings.ReadGoogleSignIn = () => connected;
+                Model.Settings.Reload();
                 UpdateDesktopMenuStates();
                 var file = MainMenu.Items.Single(menu => menu.Title == "File");
                 var expected = new[] { "new-project", "new-youtube-project", "new-cloud-project" };
@@ -2403,8 +2406,6 @@ public sealed partial class MainWindow
                     }
                 }
                 foreach (var id in expected) {
-                    // Closing each companion window can reload the real connection state.
-                    Model.Settings.Data["vertexConnected"] = connected;
                     if (id == "new-cloud-project" && !connected) {
                         if (CanRunDesktopCommand(id))
                             throw new InvalidOperationException("A signed-out File command must be disabled: " + id);
@@ -2435,7 +2436,8 @@ public sealed partial class MainWindow
                 }
             }
         } finally {
-            Model.Settings.Data["vertexConnected"] = originalConnection;
+            Model.Settings.ReadGoogleSignIn = readGoogleSignIn;
+            Model.Settings.Reload();
             UpdateDesktopMenuStates();
         }
         var browserSettings = new SettingsStore();
@@ -2534,9 +2536,15 @@ public sealed partial class MainWindow
                 }
                 PreviewTheme(originalTheme);
             });
-            settings.VerifyGeminiModelFiltering();
-            await settings.VerifyVertexConnectionForSmokeTestAsync(() => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-vertex-signin.png")));
+            await settings.VerifyGeminiModelFilteringAsync();
             ShowEditor();
+            await settings.VerifyVertexConnectionForSmokeTestAsync(
+                () => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-vertex-signin.png")),
+                allowed => {
+                    foreach (var action in new[] { InspectorRewriteButton, OcrFrameButton, PrepareAnalysisButton, RefreshAnalysisButton })
+                        if (action.IsEnabled != allowed) throw new InvalidOperationException("Wrong editor AI availability: " + action.Name);
+                    if (!InspectorExportButton.IsEnabled) throw new InvalidOperationException("Local export must remain enabled.");
+                });
             try {
                 await settings.VerifyCompactPagesForSmokeTestAsync((section, theme) =>
                     CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, $"settings-compact-{section}-{theme}.png")));

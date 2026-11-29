@@ -2378,15 +2378,15 @@ public sealed partial class MainWindow : Window
         }
         AddAction("Open file", "file", isFile);
         AddAction("Open folder", "folder", isFile || isFolder);
-        AddAction("Delete file", "delete", isFile || isFolder);
+        AddAction("Choose What to Delete…", "delete", isFile || isFolder);
         await ShowDialogAsync(dialog, 580, 480);
         if (!ReferenceEquals(Model.Project, project) || !project.Exports.Contains(relative)) return;
         if (selected == "file")
             await Launcher.LaunchFileAsync(await Windows.Storage.StorageFile.GetFileFromPathAsync(full));
         else if (selected == "folder")
             await Launcher.LaunchFolderPathAsync(isFolder ? full : Path.GetDirectoryName(full)!);
-        else if (selected == "delete" && await Confirm("Delete export", $"Permanently remove {Path.GetFileName(relative)}?", "Delete"))
-            await Model.RunAsync("delete-export", new[] { "--name", relative });
+        else if (selected == "delete")
+            await ShowLanguageDeletionAsync(initialExportPath: relative);
     }
     private void TogglePreview_Click(object sender, RoutedEventArgs e)
     {
@@ -2654,7 +2654,9 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { await ShowError(ex); }
     }
 
-    private void ConnectivityChanged(object? sender, EventArgs e)
+    private void ConnectivityChanged(object? sender, EventArgs e) => RefreshAIAvailability();
+
+    internal void RefreshAIAvailability()
     {
         Model.RefreshConnectivity();
         if (!ready) return;
@@ -2719,7 +2721,7 @@ public sealed partial class MainWindow : Window
 
         if (AiWarningBar != null)
         {
-            AiWarningBar.IsOpen = Model.AiProcessingBlocked && !privateYouTube;
+            AiWarningBar.IsOpen = Model.AiIssueMessage != null && Model.AiProcessingBlocked && !privateYouTube;
             AiWarningBar.Title = Model.AiIssueTitle ?? "Gemini AI Processing Paused";
             AiWarningBar.Message = (Model.AiIssueMessage ?? "Gemini AI processing is paused.") +
                 " Existing transcripts, descriptions, narration, and exports are unchanged.";

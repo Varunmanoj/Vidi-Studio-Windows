@@ -79,7 +79,7 @@ out-of-date source partial class.
 
 ## Engine distribution and CPU architecture
 
-The WinUI process and default speech helper use the selected platform. Python and FFmpeg are separate processes: x64 builds can run under Windows ARM64 emulation without loading x64 DLLs into the ARM64 UI. For an entirely native ARM64 distribution, use ARM64 Python and ARM64 media tools and verify dependency wheels on that machine.
+The WinUI process and default speech helper use the selected platform. In Release they run as separate processes and share one app-local .NET runtime. The packaged FFmpeg and FFprobe executables share seven DLLs under `engine-bin/media`. Release builds include those files for offline use from the first launch. The current Windows ARM64 package runs the x64 media tools, Python engine and Piper runtime under Windows 11 emulation. See the [desktop release guide](docs/DISTRIBUTION.md) for build inputs and offline staging.
 
 For a frozen Python engine, run setup with `-FreezeEngine`. The engine is built using the architecture of the Python executable supplied, then copied into `runtime/engine`. Build the WinUI app after setup so the engine and speech helper files are included. Frozen builds take precedence over source Python in the app. Validate this mode with `.\script\test-windows-ui.ps1 -Platform ARM64 -FrozenEngine`; the test deliberately disables the external Python path. Do not mix stale frozen engine files with newer engine source.
 

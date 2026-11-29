@@ -403,7 +403,7 @@ public sealed partial class MainWindow
             targetLanguage = ((OutputLanguage)target.SelectedItem).Id, kinds, resultIDs = results, segmentIDs = segments });
     }
 
-    private async Task ShowLanguageDeletionAsync(string? component = null)
+    private async Task ShowLanguageDeletionAsync(string? component = null, string? initialExportPath = null)
     {
         if (Model.Project is not { } project || Model.Busy) return;
         var panel = new StackPanel { Spacing = 10 };
@@ -449,6 +449,7 @@ public sealed partial class MainWindow
         }
         var rows = new StackPanel { Spacing = 5 }; panel.Children.Add(rows);
         var selected = new HashSet<string>(); var exports = new HashSet<string>();
+        if (initialExportPath != null && project.Exports.Contains(initialExportPath)) exports.Add(initialExportPath);
         if (component != null) {
             var rid = project.ActiveResultID(component is "narration" or "history" ? "descriptions" : component);
             if (!string.IsNullOrEmpty(rid)) selected.Add(rid);
@@ -472,7 +473,9 @@ public sealed partial class MainWindow
                 box.Checked += (_, _) => selected.Add(result.Id); box.Unchecked += (_, _) => selected.Remove(result.Id); rows.Children.Add(box);
             }
             rows.Children.Add(new TextBlock { Text = "Optional exports" });
-            foreach (var path in project.Exports.Where(path => code == "all" || (project.ExportResults.TryGetValue(path, out var provenance) ? provenance.Matches(code) : code == "auto"))) {
+            var visibleExports = project.Exports.Where(path => code == "all" || (project.ExportResults.TryGetValue(path, out var provenance) ? provenance.Matches(code) : code == "auto")).ToList();
+            exports.IntersectWith(visibleExports);
+            foreach (var path in visibleExports) {
                 var box = new CheckBox { Content = Path.GetFileName(path), IsChecked = exports.Contains(path) };
                 box.Checked += (_, _) => exports.Add(path); box.Unchecked += (_, _) => exports.Remove(path); rows.Children.Add(box);
             }

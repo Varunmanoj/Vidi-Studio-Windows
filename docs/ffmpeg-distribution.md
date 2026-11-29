@@ -34,6 +34,8 @@ Windows FFmpeg/FFprobe byte-match the original `GyanD/codexffmpeg` 9.0.1 full-bu
 
 ### Repeat the collection
 
+The Windows 1.0.458 candidate uses the Gyan 9.0.1 full shared ZIP. Its SHA-256 is `6fd54b3b4f49117a307877b570f5e1659090f178973298658b41f5c559b5b5ab`. The package contains FFmpeg, FFprobe and their seven private FFmpeg DLLs. The exact upstream download and individual file hashes are in `script/windows-ffmpeg.props`. The earlier static-build source review does not establish source closure for these shared binaries.
+
 From the Mac checkout with the exact installed Homebrew versions available:
 
 ```sh

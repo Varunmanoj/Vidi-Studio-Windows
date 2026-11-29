@@ -19,6 +19,7 @@ namespace Vidi_Studio_Windows.Views;
 /// <summary>Downloads and removes the Piper voice models used by the bundled speech engine.</summary>
 public sealed class PiperVoicesDialog : ContentDialog
 {
+    internal Window? CompanionWindow { get; set; }
     private sealed record FilterOption(string Id, string Label)
     {
         public override string ToString() => Label;
@@ -360,6 +361,7 @@ public sealed class PiperVoicesDialog : ContentDialog
     private async Task DeleteAsync(PiperCatalogVoice voice)
     {
         if (busy || deletingVoiceId != null) return;
+        if (!await WindowedDialog.ConfirmVoiceDeletionAsync(CompanionWindow, voice.DisplayName) || !IsLoaded) return;
         if (sampleVoiceId == voice.Id) StopSample(null, rebuild: false);
         deletingVoiceId = voice.Id;
         progress.IsIndeterminate = true;

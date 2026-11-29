@@ -9,6 +9,8 @@ public sealed class SettingsStore
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VidiStudio");
     public static string ConfigPath => Environment.GetEnvironmentVariable("VIDISTUDIO_CONFIG") ?? Path.Combine(DirectoryPath, "config.json");
     public JsonObject Data { get; private set; }
+    internal Func<bool> ReadGoogleSignIn { get; set; } = () => CredentialStore.HasGoogleSignIn;
+
     public SettingsStore()
     {
         var defaultsPath = Path.Combine(AppContext.BaseDirectory, "engine", "ai-defaults.json");
@@ -22,8 +24,8 @@ public sealed class SettingsStore
         if (Get("videoProcessing") == "standard") Set("videoProcessing", "static");
         if (Data["ttsMode"] == null || Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
-        if (NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
-        Data["vertexConnected"] = CredentialStore.HasGoogleSignIn;
+        if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
+        Data["vertexConnected"] = ReadGoogleSignIn();
         if (MigrateApiKeyToCredentialStore()) Save();
     }
     /// <summary>
@@ -47,6 +49,12 @@ public sealed class SettingsStore
             if (item.Value is JsonObject child && target[item.Key] is JsonObject existing) Merge(existing, child);
             else target[item.Key] = item.Value?.DeepClone();
     }
+    private bool ClearOrphanedBucket()
+    {
+        if (!string.IsNullOrWhiteSpace(Get("vertexProject")) || Get("vertexBucket").Length == 0) return false;
+        Data["vertexBucket"] = "";
+        return true;
+    }
     public bool HasDeveloperKey => !string.IsNullOrWhiteSpace(Get("apiKey"));
     public bool DeveloperKeyInvalid => HasDeveloperKey && (Get("apiKeyValid", "") == "false" || Get("apiPlan", "") == "invalid");
     public string ApiPlan => Get("apiPlan", "auto");
@@ -62,8 +70,8 @@ public sealed class SettingsStore
         }
         if (Data["ttsMode"] == null || Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
-        if (NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
-        Data["vertexConnected"] = CredentialStore.HasGoogleSignIn;
+        if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
+        Data["vertexConnected"] = ReadGoogleSignIn();
         if (MigrateApiKeyToCredentialStore()) Save();
     }
     public static string GetString(JsonNode? node, string fallback = "")

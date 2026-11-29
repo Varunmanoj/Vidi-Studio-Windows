@@ -15,6 +15,28 @@ import vertex_ai
 
 
 class VertexCloudTests(unittest.TestCase):
+    def test_disabled_vertex_service_names_the_consumer_and_preserves_other_access_errors(self):
+        from google.genai.errors import ClientError
+        from vidistudio_engine import safe_error
+
+        def denial(reason, service, consumer="projects/123456789"):
+            return ClientError(403, {"error": {"status": "PERMISSION_DENIED", "message": "Permission denied",
+                "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "domain": "googleapis.com",
+                             "reason": reason, "metadata": {"service": service, "consumer": consumer}}]}})
+
+        rejected = denial("SERVICE_DISABLED", "aiplatform.googleapis.com")
+        wrapped = RuntimeError("Model catalog lookup failed")
+        wrapped.__cause__ = rejected
+        for error in (rejected, wrapped):
+            message = safe_error(error)
+            self.assertIn("Vertex AI API is not enabled for Google Cloud project 123456789", message)
+            self.assertIn("Test Connection", message)
+        self.assertIn("selected Google Cloud project", safe_error(denial("SERVICE_DISABLED", "aiplatform.googleapis.com", "")))
+        for reason, service in (("SERVICE_DISABLED", "storage.googleapis.com"),
+                                ("IAM_PERMISSION_DENIED", "aiplatform.googleapis.com"),
+                                ("BILLING_DISABLED", "aiplatform.googleapis.com")):
+            self.assertIsNone(vertex_ai.disabled_api_message(denial(reason, service)))
+
     def test_vertex_distinguishes_youtube_media_denial_from_provider_permissions(self):
         from google.genai.errors import ClientError
 

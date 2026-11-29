@@ -42,7 +42,7 @@ class DeletionActivityTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         mac = root if (root / 'VidiStudio').exists() else root.parent / 'VidiStudio Mac'
         source = (mac / 'VidiStudio/StudioModel.swift').read_text()
-        start = source.index('    func trashProject(_ project: StudioProject, completion:')
+        start = source.index('func trashLocalProject(_ project: StudioProject, completion:')
         opening = source.index('{', start); end = opening + 1; depth = 1
         while depth:
             depth += (source[end] == '{') - (source[end] == '}'); end += 1
@@ -55,13 +55,14 @@ final class FailedFiles: @unchecked Sendable {
  func trashItem(at: URL, resultingItemURL: UnsafeMutablePointer<NSURL?>?) throws { throw NSError(domain:"test", code:1) }
 }
 typealias FileManager = FailedFiles
-struct StudioProject { let id: String; let name: String; let folder: URL? }
+struct StudioProject { let id: String; let name: String; let folder: URL?; let ownsCloudVideo = false }
 enum Issue { case projectDelete }
 @MainActor final class Harness {
  var busy=false; var selectedID: String? = "fixture"; var message=""; var error: String?; var reloaded=false
+ static func loadProject(at folder: URL) -> StudioProject? { nil }
  func forgetProject(_ project: StudioProject) { selectedID=nil }
  func reload() { reloaded=true }
- func present(_ issue: Issue, technicalDetails: String, context: String) { error=technicalDetails }
+ func present(_ issue: Issue, technicalDetails: String = "", context: String) { error=technicalDetails }
 ''' + method + r'''
 }
 @main struct Main {
@@ -69,7 +70,7 @@ enum Issue { case projectDelete }
   let model=Harness(); var completed=false; var closed=false
   let observer=NotificationCenter.default.addObserver(forName:.vidiStudioProjectDeleted, object:nil, queue:.main) { _ in MainActor.assumeIsolated { closed=true } }
   defer { NotificationCenter.default.removeObserver(observer) }
-  model.trashProject(StudioProject(id:"fixture",name:"Fixture",folder:URL(fileURLWithPath:"/tmp/failure-fixture"))) { completed=true }
+  model.trashLocalProject(StudioProject(id:"fixture",name:"Fixture",folder:URL(fileURLWithPath:"/tmp/failure-fixture"))) { completed=true }
   precondition(model.busy && !DeletionActivityRegistry.shared.activities.isEmpty)
   for _ in 0..<100 { if model.error != nil { break }; try await Task.sleep(for:.milliseconds(10)) }
   precondition(model.error != nil && !model.busy && DeletionActivityRegistry.shared.activities.isEmpty)
@@ -106,6 +107,9 @@ Console.WriteLine("PASS: Windows deletion progress lifecycle and failure cleanup
 '''
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory); (folder / 'Program.cs').write_text(harness)
+            client = source.with_name('EngineClient.cs').read_text()
+            event = next(line for line in client.splitlines() if line.startswith('public sealed record EngineEvent('))
+            (folder / 'EngineEvent.cs').write_text('using System.Text.Json;\nnamespace Vidi_Studio_Windows.Services;\n' + event)
             (folder / 'Check.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType><Nullable>enable</Nullable><NoWarn>CA1416</NoWarn></PropertyGroup><ItemGroup><Compile Include="'+str(source)+'"/></ItemGroup></Project>')
             result = subprocess.run(['dotnet', 'run', '--project', str(folder / 'Check.csproj')], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

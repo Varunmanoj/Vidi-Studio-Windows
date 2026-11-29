@@ -93,7 +93,7 @@ internal sealed class CloudVideosDialog : ContentDialog
         if (signedOutBrowser.Visibility != Visibility.Visible || connectedBrowser.Visibility != Visibility.Collapsed ||
             !signIn.IsEnabled || signIn.Content as string != "Sign in with Google" || openEditor.IsEnabled ||
             refresh.IsEnabled || projects.Items.Count != 0 || signedOutBrowser.ContextFlyout == null)
-            throw new InvalidOperationException("The signed-out Cloud browser must offer sign-in without listing any storage data.");
+            throw new InvalidOperationException($"Invalid signed-out Cloud browser: sign-in panel {signedOutBrowser.Visibility}, storage panel {connectedBrowser.Visibility}, sign-in enabled {signIn.IsEnabled}, label {signIn.Content}, open enabled {openEditor.IsEnabled}, refresh enabled {refresh.IsEnabled}, project count {projects.Items.Count}, context menu {signedOutBrowser.ContextFlyout != null}.");
     }
 
     internal async Task VerifyBrowserForSmokeTestAsync(Window browserWindow)

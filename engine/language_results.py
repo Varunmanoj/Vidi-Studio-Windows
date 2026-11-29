@@ -792,7 +792,7 @@ def export_batch(args, root, p, core, dispatch):
             view['activeResultIDs'].setdefault(code, {})[kind] = rid
         project(view)
         command = job['command']
-        if command not in ('export-subtitles', 'export-audio', 'export-final-video', 'export-selectable-video',
+        if command not in ('export-original-video', 'export-subtitles', 'export-audio', 'export-final-video', 'export-selectable-video',
                            'export-closed-audio-description-video', 'export-open-audio-description-video',
                            'export-closed-caption-video', 'export-dual-closed-caption-video', 'export-open-caption-video',
                            'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',

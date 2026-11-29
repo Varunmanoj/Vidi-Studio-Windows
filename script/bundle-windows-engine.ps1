@@ -23,13 +23,7 @@ try {
     if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $denoBinary)) { throw 'The locked YouTube JavaScript runtime is unavailable.' }
     New-Item -ItemType Directory -Force dist/windows/vidistudio-engine/media | Out-Null
     Copy-Item -LiteralPath $denoBinary -Destination dist/windows/vidistudio-engine/media/deno.exe -Force
-    # Preserve the architecture-specific media tools staged by the package builder.
-    foreach ($name in @('ffmpeg.exe', 'ffprobe.exe')) {
-        $stagedTool = Join-Path 'runtime/engine/media' $name
-        if (Test-Path -LiteralPath $stagedTool) {
-            Copy-Item -LiteralPath $stagedTool -Destination (Join-Path 'dist/windows/vidistudio-engine/media' $name) -Force
-        }
-    }
+    # FFmpeg has its own verified staging directory and survives an engine refresh.
     if (Test-Path -LiteralPath runtime/engine) { Remove-Item -LiteralPath runtime/engine -Recurse -Force }
     New-Item -ItemType Directory -Force runtime/engine | Out-Null
     Copy-Item -Path 'dist/windows/vidistudio-engine/*' -Destination runtime/engine -Recurse -Force

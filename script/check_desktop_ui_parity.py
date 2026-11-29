@@ -73,6 +73,25 @@ def validate(source):
     for title in ('Copy ', 'Clear ', 'Google account connected', 'Remove Google sign-in', 'Google Cloud project ID', 'Cloud Storage bucket', 'vertex-signin-status', 'vertex-test-status', 'Vertex AI connection verified'):
         require('Mac/GeminiAPISettingsView.swift', title, 'Cloud connection field or sign-in action is missing')
         require('Windows/Views/SettingsDialog.Gemini.cs', title, 'Cloud connection field or sign-in action is missing')
+    for path, markers in (
+        ('Mac/GeminiAPISettingsView.swift', ('CloudSettingsPicker(label: "Google Cloud project ID"', 'CloudSettingsPicker(label: "Cloud Storage bucket"', 'Picker("", selection: $selection)', 'studio.settings.selectVertexProject(id)')),
+        ('Windows/Views/SettingsDialog.Gemini.cs', ('AddCloudPicker(rows, "Google Cloud project ID"', 'AddCloudPicker(rows, "Cloud Storage bucket"', 'AddChoiceMenu(field)', 'reloadBuckets?.Invoke()')),
+    ):
+        for marker in markers:
+            require(path, marker, 'Cloud Settings needs project and dependent bucket choices')
+    require('Mac/GeminiAPISettingsView.swift', '.disabled(!canSelect() || choices.isEmpty)', 'All signed-in Vertex model pickers require the current project catalog')
+    require('Mac/GeminiAPISettingsView.swift', '.disabled(!studio.canChooseDeveloperModels || groups.isEmpty)', 'Developer model pickers require a verified key and task models')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'selector.IsEnabled = CanSelectVertexModels() && items.Count > 0', 'Vertex selectors require confirmed project access')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'selector.IsEnabled = CanChooseDeveloperModels && choices.Count > 0', 'Developer selectors require a verified catalog')
+    require('Mac/GeminiAPISettingsView.swift', 'VertexProjectAPIStatus(project: project.wrappedValue', 'API status belongs beside the project picker')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'SetAutomationId(projectStatus, "vertex-project-api-status")', 'API status belongs beside the project picker')
+    require('Mac/GeminiAPISettingsView.swift', 'studio.execute("vertex-check", vertexSettingsCheck: true)', 'Settings connection checks must keep errors in the window')
+    require('Mac/GeminiAPISettingsView.swift', 'accessibilityIdentifier("vertex-connection-warning")', 'The Settings warning must be accessible')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'SetAutomationId(result, "vertex-connection-result")', 'The Settings warning must be accessible')
+    require('Mac/GeminiAPISettingsView.swift', '.disabled(!studio.settings.canTestVertexConnection)', 'Vertex Test Connection must require the selected credential')
+    require('Mac/GeminiAPISettingsView.swift', 'testVertexConnection.contextMenu { testVertexConnection }', 'The Vertex context menu must share the guarded button')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'IsEnabled = CanTestConnection()', 'Vertex Test Connection must require the selected credential')
+    require('Windows/Views/SettingsDialog.Gemini.cs', 'testItem.SetBinding(MenuFlyoutItem.IsEnabledProperty', 'The Vertex context menu must track the button availability')
     for path in ('Mac/GeminiAPISettingsView.swift', 'Windows/Views/SettingsDialog.Gemini.cs'):
         for token in ('Gemini 4', 'vertexModelPolicy', 'vertex-model-', 'Unavailable in express mode', 'No compatible models',
                       'SignInOnly' if path.startswith('Windows/') else 'signInOnly',

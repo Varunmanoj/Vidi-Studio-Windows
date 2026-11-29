@@ -21,7 +21,9 @@ def prepare(root):
                 shutil.copy2(item, target)
     lines = [
         'VidiStudio third-party license index', '',
-        'FFmpeg and FFprobe: GPL builds; see FFmpeg-GPLv3.txt.',
+        'FFmpeg and FFprobe and their shared libraries: Gyan 9.0.1 full shared build, GPL version 3 or later.',
+        'Windows build: https://github.com/GyanD/codexffmpeg/releases/tag/9.0.1',
+        'License text: FFmpeg-GPLv3.txt.',
         'Bundled release and license: Settings > About > FFmpeg.',
         'FFmpeg licensing and source information: https://ffmpeg.org/legal.html', '',
         'Piper for Windows (rhasspy/piper 2023.11.14-2): MIT License.',

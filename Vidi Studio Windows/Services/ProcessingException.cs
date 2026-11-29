@@ -60,8 +60,12 @@ internal sealed class ProcessingException : Exception
         return VertexAccessIssue(diagnostic, connection);
     }
 
+    internal static bool IsVertexApiDisabled(string diagnostic) =>
+        diagnostic.StartsWith("The Vertex AI API is not enabled for ", StringComparison.Ordinal);
+
     internal static (string Title, string Message)? VertexAccessIssue(string diagnostic, AiConnection? connection)
     {
+        if (IsVertexApiDisabled(diagnostic)) return ("Vertex AI API Not Enabled", diagnostic);
         var detail = diagnostic.ToLowerInvariant();
         if (!(detail.Contains("permission_denied") || detail.Contains("permission denied") || detail.Contains("unauthenticated") ||
               detail.StartsWith("401 ", StringComparison.Ordinal) || detail.StartsWith("403 ", StringComparison.Ordinal) || detail.Contains("api key"))) return null;

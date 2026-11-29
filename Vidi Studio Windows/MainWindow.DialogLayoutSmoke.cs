@@ -78,6 +78,56 @@ public sealed partial class MainWindow
             if((c.R+c.G+c.B)/3.0*c.A/255.0+32*(1-c.A/255.0)>120) throw new InvalidOperationException("Light dialog card in dark mode.");
         }
     }
+    private async Task VerifyDeletionChooserForSmokeTestAsync(string report)
+    {
+        var project = Model.Project!;
+        var target = $"exports/{Guid.NewGuid():N}.txt";
+        var other = $"exports/{Guid.NewGuid():N}.txt";
+        var originalTheme = Model.Settings.Get("theme", "system");
+        Directory.CreateDirectory(Path.GetDirectoryName(project.Resolve(target))!);
+        foreach (var path in new[] { target, other }) {
+            File.WriteAllText(project.Resolve(path), path);
+            project.Exports.Add(path);
+        }
+        try {
+            foreach (var theme in new[] { "light", "dark" }) {
+                PreviewTheme(theme);
+                var info = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+                var chooser = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Capture(ContentDialog dialog, Window host) {
+                    if (dialog.Title as string == "Export information") info.TrySetResult(dialog);
+                    if (dialog.Title as string == "Delete Content by Language") chooser.TrySetResult(dialog);
+                }
+                Views.WindowedDialog.ReadyToShow += Capture;
+                try {
+                    var flow = ShowExportInfoAsync(target);
+                    var first = await info.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    var action = DialogElements(first).OfType<Button>().Single(b => b.Content as string == "Choose What to Delete…");
+                    await CaptureSmokeImage(first, Path.Combine(Path.GetDirectoryName(report)!, $"delete-export-{theme}.png"));
+                    var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(action);
+                    ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+                    var review = await chooser.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    var boxes = DialogElements(review).OfType<CheckBox>().ToList();
+                    var checkedBox = boxes.Single(b => b.IsChecked == true);
+                    if (checkedBox.Content as string != Path.GetFileName(target)) throw new InvalidOperationException("Wrong initial export selection.");
+                    checkedBox.IsChecked = false;
+                    boxes.Single(b => b.Content as string == Path.GetFileName(other)).IsChecked = true;
+                    review.Hide();
+                    await flow;
+                    if (File.ReadAllText(project.Resolve(target)) != target || File.ReadAllText(project.Resolve(other)) != other)
+                        throw new InvalidOperationException("Cancel changed an export.");
+                } finally { Views.WindowedDialog.ReadyToShow -= Capture; }
+            }
+            File.WriteAllText(Path.Combine(Path.GetDirectoryName(report)!, "delete-chooser-passed.txt"), "Light/dark export selection and cancellation passed.");
+        } finally {
+            PreviewTheme(originalTheme);
+            foreach (var path in new[] { target, other }) {
+                project.Exports.Remove(path);
+                File.Delete(project.Resolve(path));
+            }
+        }
+    }
+
     private async Task VerifyCompactDialogFormsForSmokeTestAsync(string report)
     {
         var originalTheme=Model.Settings.Get("theme","system");

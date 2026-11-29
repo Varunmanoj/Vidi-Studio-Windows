@@ -2646,9 +2646,20 @@ public sealed partial class MainWindow : Window
         {
             var connection = Model.ActiveAIConnection;
             var developer = connection == AiConnection.Developer;
+            var key = developer ? Model.Settings.Get("apiKey") : "";
+            var revision = developer ? DeveloperKeyVerification.Invalidate() : Guid.Empty;
             var events = await Model.RunAsync(developer ? "check-api-key" : "vertex-check", null, false);
-            if (connection == Model.ActiveAIConnection && events.Any(item => item.Data.TryGetProperty(developer ? "models" : "vertexModels", out _)))
-                Model.ClearAiIssue();
+            if (connection == Model.ActiveAIConnection)
+            {
+                if (developer && revision == DeveloperKeyVerification.Revision && key == Model.Settings.Get("apiKey") &&
+                    events.Any(DeveloperKeyVerification.HasVerifiedCatalog))
+                {
+                    DeveloperKeyVerification.Accept(key, revision);
+                    Model.ClearAiIssue();
+                }
+                else if (!developer && events.Any(item => item.Data.TryGetProperty("vertexModels", out _)))
+                    Model.ClearAiIssue();
+            }
             UpdateApiKeyUi();
         }
         catch (Exception ex) { await ShowError(ex); }
@@ -2714,8 +2725,8 @@ public sealed partial class MainWindow : Window
             else
             {
                 ApiKeyWarningBar.Severity = InfoBarSeverity.Warning;
-                ApiKeyWarningBar.Title = "Gemini API Key Required";
-                ApiKeyWarningBar.Message = "Enter your personal Gemini API key in Settings to generate transcripts, summaries, audio descriptions, and narration.";
+                ApiKeyWarningBar.Title = Model.ActiveAIConnection == AiConnection.Developer ? "Verified Gemini API Key Required" : "Gemini API Key Required";
+                ApiKeyWarningBar.Message = Model.ActiveAIConnection == AiConnection.Developer ? "Verify your Gemini Developer API key in Settings > AI to enable AI features." : "Enter your personal Gemini API key in Settings to generate transcripts, summaries, audio descriptions, and narration.";
             }
         }
 

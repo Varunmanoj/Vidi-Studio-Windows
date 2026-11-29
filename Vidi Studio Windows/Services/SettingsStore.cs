@@ -9,6 +9,7 @@ public sealed class SettingsStore
     public static string DirectoryPath => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "VidiStudio");
     public static string ConfigPath => Environment.GetEnvironmentVariable("VIDISTUDIO_CONFIG") ?? Path.Combine(DirectoryPath, "config.json");
     public JsonObject Data { get; private set; }
+    internal Func<string?> ReadDeveloperKey { get; set; } = () => CredentialStore.Read();
     internal Func<bool> ReadGoogleSignIn { get; set; } = () => CredentialStore.HasGoogleSignIn;
 
     public SettingsStore()
@@ -123,7 +124,7 @@ public sealed class SettingsStore
     /// </summary>
     public string Get(string key, string fallback = "") => key switch
     {
-        "apiKey" => CredentialStore.Read() ?? fallback,
+        "apiKey" => ReadDeveloperKey() ?? fallback,
         "sarvamApiKey" => CredentialStore.Sarvam.Read() ?? fallback,
         "elevenlabsApiKey" => CredentialStore.ElevenLabs.Read() ?? fallback,
         _ => GetString(Data[key], fallback)

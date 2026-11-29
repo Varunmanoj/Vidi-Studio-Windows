@@ -120,7 +120,7 @@ public sealed class StudioViewModel : INotifyPropertyChanged
     internal AiConnection ActiveAIConnection => OnlineRequirements.Connection(Settings.Get("aiProvider"), Settings.Get("vertexAuth"));
     private IEnumerable<AiConnection> ConfiguredAIConnections()
     {
-        if (Settings.HasDeveloperKey && !Settings.DeveloperKeyInvalid) yield return AiConnection.Developer;
+        if (DeveloperKeyVerification.Accepts(Settings.Get("apiKey"))) yield return AiConnection.Developer;
         if (Settings.GetBool("vertexConnected")) yield return AiConnection.GoogleSignIn;
         if (CredentialStore.Vertex.ContainsValue()) yield return AiConnection.Express;
     }
@@ -132,15 +132,16 @@ public sealed class StudioViewModel : INotifyPropertyChanged
             return (project.Length == 0 && Settings.GetBool("vertexConnected")) || VertexProjectAvailability.Blocks(project);
         }
     }
+    private bool DeveloperKeyRequired => ActiveAIConnection == AiConnection.Developer && !DeveloperKeyVerification.Accepts(Settings.Get("apiKey"));
     private IEnumerable<AiConnection> ReadyAIConnections() =>
-        ConfiguredAIConnections().Where(connection =>
+        DeveloperKeyRequired ? Enumerable.Empty<AiConnection>() : ConfiguredAIConnections().Where(connection =>
             OnlineRequirements.Usable(connection, ActiveAIConnection, VertexProjectRestricted, AiIssueMessage != null));
-    public bool HasApiKey => ConfiguredAIConnections().Any();
+    public bool HasApiKey => !DeveloperKeyRequired && ConfiguredAIConnections().Any();
     public bool IsApiKeyInvalid => !HasApiKey && Settings.DeveloperKeyInvalid;
     public string? AiIssueTitle { get; private set; }
     public string? AiIssueMessage { get; private set; }
     public string? AiIssueKind { get; private set; }
-    public bool AiProcessingBlocked => (VertexProjectRestricted || AiIssueMessage != null) && !ReadyAIConnections().Any();
+    public bool AiProcessingBlocked => (DeveloperKeyRequired || VertexProjectRestricted || AiIssueMessage != null) && !ReadyAIConnections().Any();
     public bool ConnectionFailure { get; private set; }
     public event Func<string, Task>? ConnectivityNotification;
     private async Task NotifyConnectivityAsync(string reason)
@@ -707,7 +708,7 @@ public sealed class StudioViewModel : INotifyPropertyChanged
         if (ready.Contains(ActiveAIConnection)) return true;
         if (ready.Count == 0)
         {
-            Status = requiresCloudAnalysis ? "Connect Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video."
+            Status = DeveloperKeyRequired ? "Verify the Gemini Developer API key in Settings > AI." : requiresCloudAnalysis ? "Connect Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video."
                 : OnlineRequirements.NarrationCommand(command) ? "Connect Gemini Developer API or sign in to Google for Vertex AI in Settings > AI to generate Gemini narration."
                 : AiIssueMessage ?? "Connect an AI provider in Settings > AI.";
             if (throwOnProcessingError) throw new ProcessingException(Status);
@@ -803,6 +804,7 @@ public sealed class StudioViewModel : INotifyPropertyChanged
         var requestArguments = extra?.ToArray() ?? Array.Empty<string>();
         extra = requestArguments;
         var requestFolder = Project?.Folder;
+        var developerRevision = DeveloperKeyVerification.Revision;
         var requestAIConnection = command == "check-api-key" ? AiConnection.Developer : ActiveAIConnection;
         var usesAIConnection = command == "vertex-check" || OnlineRequirements.Services(command, Project, Settings, requestArguments).Contains(OnlineService.Gemini);
         var requestProjectID = needsProject ? Project?.Id : null;
@@ -1014,7 +1016,14 @@ public sealed class StudioViewModel : INotifyPropertyChanged
             if (canRecoverYouTubeAudio && requestFolder != null && ex.RecoveryAction == "choose-original-audio")
                 audioRecovery = new(requestFolder, command, requestArguments);
             else if (usesAIConnection && !ex.IsMediaAccessFailure && requestAIConnection == ActiveAIConnection)
+            {
+                if (requestAIConnection == AiConnection.Developer && developerRevision == DeveloperKeyVerification.Revision &&
+                    (ex.Diagnostic.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||
+                     ex.Diagnostic.Contains("API key not valid", StringComparison.OrdinalIgnoreCase) ||
+                     ex.Diagnostic.Contains("invalid API key", StringComparison.OrdinalIgnoreCase)))
+                    DeveloperKeyVerification.Invalidate();
                 DetectAiIssue(ex.Diagnostic, requestAIConnection);
+            }
             if (throwOnProcessingError && audioRecovery == null) throw;
         }
         catch (Exception ex)

@@ -2536,15 +2536,16 @@ public sealed partial class MainWindow
                 }
                 PreviewTheme(originalTheme);
             });
-            await settings.VerifyGeminiModelFilteringAsync();
             ShowEditor();
-            await settings.VerifyVertexConnectionForSmokeTestAsync(
-                () => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-vertex-signin.png")),
-                allowed => {
+            void CheckEditorAiActions(bool allowed) {
                     foreach (var action in new[] { InspectorRewriteButton, OcrFrameButton, PrepareAnalysisButton, RefreshAnalysisButton })
                         if (action.IsEnabled != allowed) throw new InvalidOperationException("Wrong editor AI availability: " + action.Name);
                     if (!InspectorExportButton.IsEnabled) throw new InvalidOperationException("Local export must remain enabled.");
-                });
+            }
+            await settings.VerifyGeminiModelFilteringAsync(CheckEditorAiActions);
+            await settings.VerifyVertexConnectionForSmokeTestAsync(
+                () => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-vertex-signin.png")),
+                CheckEditorAiActions);
             try {
                 await settings.VerifyCompactPagesForSmokeTestAsync((section, theme) =>
                     CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, $"settings-compact-{section}-{theme}.png")));

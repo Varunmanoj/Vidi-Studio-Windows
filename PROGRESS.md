@@ -3206,3 +3206,13 @@ Clearing or switching the Cloud project clears its bucket locally, including whe
 Installed the ARM64 Debug package in the local Windows 11 VM. GallerySettingsOnly passed in the installed package with simulated Google responses. The regression edited the native PasswordBox and waited for each edit to reach the draft, exercised empty, pending, replaced, rejected and accepted keys, and checked the model pickers and context menus for every Developer task. Vertex checks covered the native clear button, saved bucket removal, delayed responses, project switches and recovery. Confirmed one healthy 1.0.468.0 registration. All 105 shared menu and layout tests passed in each desktop checkout. The local Help guide was updated. Publication remains on hold.
 
 The separate packaged DialogsOnly suite also passed in the local Windows 11 ARM64 VM. This validation used ARM64.
+
+## 2026-11-30 — Current Gemini Developer key required in project editors, 1.0.469.0
+
+The previous model-picker check did not cover editor readiness. Editor AI buttons, menus, shortcuts, Gemini narration and final command authorization now require a successful verification tied to the current Developer key. Settings immediately invalidates the shared verification on an edit or recheck, and editor Retry AI uses the same verified-catalog response rule. Switching explicitly to configured Vertex remains available. Local playback, editing and export keep their existing rules.
+
+Regression coverage uses the native password field with simulated Google responses. It checks controller and editor-button state for missing, pending, replaced, rejected and accepted keys, including cloud credentials available elsewhere. The editor checks cover rewrite, OCR, analysis preparation and refresh, and assert local export stays enabled. The test clears an accepted key and checks that the editor locks again. Both desktop checkouts passed 105 menu/layout tests, and the Windows command-guard contract passed. Publication is on hold.
+
+The final installed ARM64 package passed GallerySettingsOnly in the local Windows 11 VM, including a model list with no positive key verdict. The machine reported one healthy 1.0.469.0 registration. Windows used simulated Google responses.
+
+The separate packaged DialogsOnly suite passed on the same final installation.

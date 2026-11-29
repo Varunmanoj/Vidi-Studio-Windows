@@ -615,6 +615,7 @@ public sealed partial class SettingsDialog
             draft["apiKey"] = key.Password;
             var hasKey = !string.IsNullOrWhiteSpace(key.Password);
             accountPlanGroup.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
+            DeveloperKeyVerification.Invalidate();
             apiKeyCheckRevision++; // Ignore results for the previously entered key.
             checkingApiKey = false;
             draft.Remove("apiKeyValid");
@@ -1185,6 +1186,7 @@ public sealed partial class SettingsDialog
     {
         if (closed) return;
         checkDebounceTimer?.Stop();
+        var keyRevision = DeveloperKeyVerification.Invalidate();
         var revision = ++apiKeyCheckRevision;
         ApplyGeminiModelChoices();
         var enteredKey = SettingsStore.GetString(draft["apiKey"]).Trim();
@@ -1213,7 +1215,7 @@ public sealed partial class SettingsDialog
             status.Text = "Checking Gemini API key and verifying plan with Google…";
 
             var events = developerCheckForSmokeTest != null ? await developerCheckForSmokeTest() : await QueryGeminiCatalogAsync("check-api-key", lifetime.Token);
-            if (closed || revision != apiKeyCheckRevision || enteredKey != SettingsStore.GetString(draft["apiKey"]).Trim()) return;
+            if (closed || keyRevision != DeveloperKeyVerification.Revision || revision != apiKeyCheckRevision || enteredKey != SettingsStore.GetString(draft["apiKey"]).Trim()) return;
             var found = events.LastOrDefault(item => item.Data.TryGetProperty("models", out _) || item.Data.TryGetProperty("keyValid", out _));
             if (found == null) throw new InvalidDataException("Gemini returned no response for this key.");
 
@@ -1230,6 +1232,8 @@ public sealed partial class SettingsDialog
                 return;
             }
 
+            if (!DeveloperKeyVerification.HasVerifiedCatalog(found))
+                throw new InvalidDataException("Google did not return a verified model catalog.");
             availableModels.Clear();
             var hasPro = false;
             if (found.Data.TryGetProperty("models", out var modelsElem) && modelsElem.ValueKind == JsonValueKind.Array)
@@ -1256,6 +1260,7 @@ public sealed partial class SettingsDialog
             verifiedDeveloperCatalogRevision = revision;
             draft["apiKeyValid"] = true;
             draft["apiPlan"] = detectedPlan;
+            DeveloperKeyVerification.Accept(enteredKey, keyRevision);
             model.ClearAiIssue();
 
             // Automatically select values based on the detected plan without requiring user to choose them
@@ -1284,7 +1289,7 @@ public sealed partial class SettingsDialog
         catch (OperationCanceledException) { }
         catch (Exception ex)
         {
-            if (closed || revision != apiKeyCheckRevision || enteredKey != SettingsStore.GetString(draft["apiKey"]).Trim()) return;
+            if (closed || keyRevision != DeveloperKeyVerification.Revision || revision != apiKeyCheckRevision || enteredKey != SettingsStore.GetString(draft["apiKey"]).Trim()) return;
             model.Engine.Log(ex.ToString());
             var detail = ex.ToString();
             var invalid = detail.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase)
@@ -1448,17 +1453,21 @@ public sealed partial class SettingsDialog
     }
 
 #if DEBUG
-    internal async Task VerifyGeminiModelFilteringAsync()
+    internal async Task VerifyGeminiModelFilteringAsync(Action<bool>? assertEditor = null)
     {
         var originalModels = draft["models"]!.DeepClone();
         var originalCatalog = availableModels.ToList();
         var originalStatus = status.Text;
         var originalDraft = draft.DeepClone().AsObject();
         var originalVerified = verifiedDeveloperCatalogRevision;
+        var readKey = model.Settings.ReadDeveloperKey;
+        var originalKey = readKey() ?? "";
+        var originalKeyVerified = DeveloperKeyVerification.Accepts(originalKey);
         try
         {
             NavigateForSmokeTest(3);
             var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+            model.Settings.ReadDeveloperKey = () => SettingsStore.GetString(draft["apiKey"]);
             async Task EnterKeyAsync(string value) {
                 key.Password = value;
                 for (var attempt = 0; attempt < 100 && SettingsStore.GetString(draft["apiKey"]) != value; attempt++)
@@ -1468,6 +1477,9 @@ public sealed partial class SettingsDialog
                 checkDebounceTimer?.Stop();
             }
             void CheckControls(bool allow) {
+                if (model.CanUseTextAI != allow || model.CanUseAI != allow || model.AiProcessingBlocked == allow)
+                    throw new InvalidOperationException("Developer editor readiness differs from expected verification: " + allow);
+                assertEditor?.Invoke(allow);
                 if (modelSelectorRows.Count == 0 || CanChooseDeveloperModels != allow)
                     throw new InvalidOperationException($"Developer picker policy: expected {allow}, verified revision {verifiedDeveloperCatalogRevision}, current {apiKeyCheckRevision}, models {availableModels.Count}, status {status.Text}");
                 foreach (var (row, selector) in modelSelectorRows) {
@@ -1495,6 +1507,10 @@ public sealed partial class SettingsDialog
             CheckControls(false);
             developerCheckForSmokeTest = () => Task.FromResult(new List<EngineEvent> {
                 new("Rejected", null, JsonSerializer.SerializeToElement(new { keyValid = false, error = "Invalid key" })) });
+            await CheckApiKeyAndPlanAsync();
+            CheckControls(false);
+            developerCheckForSmokeTest = () => Task.FromResult(new List<EngineEvent> {
+                new("Incomplete", null, JsonSerializer.SerializeToElement(new { models = ids.Select(id => new { name = id }) })) });
             await CheckApiKeyAndPlanAsync();
             CheckControls(false);
             developerCheckForSmokeTest = () => Task.FromResult(success);
@@ -1540,6 +1556,8 @@ public sealed partial class SettingsDialog
             ApplyGeminiModelChoices();
             if ((modelSelectors["transcript"].SelectedItem as GeminiModelOption)?.Id != "gemini-3.8-flash")
                 throw new InvalidOperationException("Missing transcription option did not fall back.");
+            await EnterKeyAsync("");
+            CheckControls(false);
         }
         finally
         {
@@ -1549,6 +1567,9 @@ public sealed partial class SettingsDialog
             checkDebounceTimer?.Stop();
             draft.Clear();
             foreach (var item in originalDraft) draft[item.Key] = item.Value?.DeepClone();
+            model.Settings.ReadDeveloperKey = readKey;
+            var restoreRevision = DeveloperKeyVerification.Invalidate();
+            if (originalKeyVerified) DeveloperKeyVerification.Accept(originalKey, restoreRevision);
             verifiedDeveloperCatalogRevision = originalVerified;
             draft["models"] = originalModels;
             ApplyGeminiModelChoices();

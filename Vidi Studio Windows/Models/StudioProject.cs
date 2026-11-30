@@ -462,7 +462,7 @@ public sealed class StudioProject : INotifyPropertyChanged
     {
         "ai" => "AI-generated", "imported" => "Imported", "manual" => "Manually added", _ => "Origin unknown"
     };
-    [JsonIgnore] public bool CanCombineImportedAudio => ImportedAudioDescription != null && (IsYouTube || HasLocalSource);
+    [JsonIgnore] public bool CanCombineImportedAudio => ImportedAudioDescription != null && HasVideoExportSource;
     [JsonIgnore] public int GeneratedNarrationCount => Cues.Count(c => c.Audio != null && c.AudioOrigin == "generated");
     [JsonIgnore] public int ImportedNarrationCount => Cues.Count(c => c.Audio != null && c.AudioOrigin == "imported");
     [JsonIgnore] public int UnknownNarrationCount => Cues.Count(c => c.Audio != null && c.AudioOrigin != "generated" && c.AudioOrigin != "imported");

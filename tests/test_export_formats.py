@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from test_engine import engine, ENGINE
-import youtube_audio
 
 
 class ExportFormats(unittest.TestCase):
@@ -55,27 +54,6 @@ class ExportFormats(unittest.TestCase):
                 engine.export_program_audio(self.root, self.project, media_format='wav', replace_existing=True)
         self.assertEqual(output.read_bytes(), before)
         self.assertFalse(list((self.root/'exports').rglob('.*generating*')))
-
-    def test_youtube_original_and_combined_accept_every_audio_format(self):
-        soundtrack_path = self.root/'soundtrack.wav'
-        engine.run([engine.tool('ffmpeg'), '-y', '-v', 'error', '-i', self.root/'source/video.mp4',
-                    '-map', '0:a:0', soundtrack_path])
-        project = deepcopy(self.project)
-        project.update(sourceType='youtube', source='', youtubeURL='https://youtu.be/abcdefghijk')
-
-        @contextlib.contextmanager
-        def soundtrack(*args):
-            yield soundtrack_path
-
-        with patch.object(youtube_audio, 'soundtrack', soundtrack):
-            for format in engine.AUDIO_EXPORT_FORMATS:
-                for described in (False, True):
-                    with self.subTest(format=format, described=described):
-                        engine.export_youtube_audio(self.root, project, described=described, media_format=format)
-                        path = self.root/project['exports'][-1]
-                        self.assertEqual(path.suffix, '.' + format)
-                        engine.validate_audio_export(path, 2, format)
-        self.assertEqual(len(project['exports']), 6)
 
     def test_video_containers_preserve_selectable_tracks_and_open_caption_modes(self):
         for format in engine.VIDEO_EXPORT_FORMATS:

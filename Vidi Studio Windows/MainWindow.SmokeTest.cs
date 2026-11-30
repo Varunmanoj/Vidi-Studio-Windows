@@ -1358,10 +1358,10 @@ public sealed partial class MainWindow
             var savedType = Model.Project.SourceType;
             Model.Project.SourceType = "youtube";
             var youtubeExport = new Views.ExportDialog(Model);
-            if (youtubeExport.RequestForSmokeTest(1, 0, 0).Command != "export-youtube-original-audio" ||
-                youtubeExport.RequestForSmokeTest(1, 1, 0).Command != "export-audio" ||
-                youtubeExport.RequestForSmokeTest(1, 2, 0).Command != "export-youtube-described-audio")
-                throw new InvalidOperationException("YouTube audio choices are misrouted.");
+            if (youtubeExport.VideoCategoryForSmokeTest || youtubeExport.AudioChoiceForSmokeTest(0) ||
+                youtubeExport.AudioChoiceForSmokeTest(1) || youtubeExport.AudioChoiceForSmokeTest(2) ||
+                youtubeExport.RequestForSmokeTest(2, 0, 1).Command != "export-subtitles")
+                throw new InvalidOperationException("A YouTube link must offer caption exports only.");
             Model.Project.SourceType = savedType;
             var originalName = Model.Project!.Name;
             await Model.RunAsync("rename-project", new[] { "--name", "Renamed native project" });

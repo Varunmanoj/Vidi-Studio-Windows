@@ -6,7 +6,6 @@ certifi==2026.7.22
 cffi==2.1.1
 charset-normalizer==3.5.1
 cryptography==50.0.1
-deno==2.9.7
 distro==1.9.0
 google-api-core==2.44.0
 google-auth-oauthlib==1.5.0
@@ -53,5 +52,3 @@ typing-inspection==0.4.4
 typing_extensions==4.16.0
 urllib3==2.8.0
 websockets==16.1.1
-yt-dlp-ejs==0.8.0
-yt-dlp==2026.8.19

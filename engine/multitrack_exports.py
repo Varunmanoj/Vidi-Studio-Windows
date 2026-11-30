@@ -8,7 +8,6 @@ from pathlib import Path
 
 import language_results as results
 import import_assets
-import audio_sources
 import youtube_playback
 
 
@@ -161,14 +160,8 @@ def execute(root, project, plan, core, replace=False):
         with contextlib.ExitStack() as stack:
             stack.callback(temporary.unlink, missing_ok=True)
             directory = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix='vidistudio-tracks-')))
-            needs_program = plan.get('original', True) or any(row['kind'] == 'descriptions' or row['payload'].get('importedAudioDescription', {}).get('mode') != 'fullMix' for row in plan.get('audio', []))
-            if media.get('sourceType') == 'youtube':
-                if video:
-                    raise ValueError('Selected video tracks require a local source video.')
-                source = (stack.enter_context(audio_sources.soundtrack(root, media, core)) if needs_program else core.local(root, plan['audio'][0]['payload']['importedAudioDescription']['path']))
-            else:
-                source = core.local(root, media['source'])
-            has_original = bool(media.get('hasAudio') or media.get('sourceType') == 'youtube')
+            source = core.local(root, media['source'])
+            has_original = bool(media.get('hasAudio'))
             args = [core.tool('ffmpeg'), '-y', '-v', 'error', '-i', source]
             audio_rows = []
             if plan.get('original', True) and has_original and (plan.get('audioMode') != 'mixed' or not plan.get('audio')):

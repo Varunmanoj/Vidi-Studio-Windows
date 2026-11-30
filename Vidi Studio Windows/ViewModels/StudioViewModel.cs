@@ -20,11 +20,9 @@ public enum SectionProcessingState
     Processing
 }
 
-public sealed record YouTubeAudioExportRecovery(string ProjectFolder, string Command, string[] Arguments);
 
 public sealed class StudioViewModel : INotifyPropertyChanged
 {
-    public event Func<YouTubeAudioExportRecovery, Task>? YouTubeAudioRecoveryRequested;
     public SettingsStore Settings { get; } = new();
     public EngineClient Engine { get; }
     public ObservableCollection<StudioProject> Projects { get; } = new();
@@ -803,14 +801,10 @@ public sealed class StudioViewModel : INotifyPropertyChanged
         }
         var requestArguments = extra?.ToArray() ?? Array.Empty<string>();
         extra = requestArguments;
-        var requestFolder = Project?.Folder;
         var developerRevision = DeveloperKeyVerification.Revision;
         var requestAIConnection = command == "check-api-key" ? AiConnection.Developer : ActiveAIConnection;
         var usesAIConnection = command == "vertex-check" || OnlineRequirements.Services(command, Project, Settings, requestArguments).Contains(OnlineService.Gemini);
         var requestProjectID = needsProject ? Project?.Id : null;
-        var canRecoverYouTubeAudio = Project?.AllowsOriginalAudioImport == true &&
-            command is "export-youtube-original-audio" or "export-youtube-described-audio" or "combine-imported-audio";
-        YouTubeAudioExportRecovery? audioRecovery = null;
         string? connectionFailure = null;
         var completionSucceeded = false;
         var hasExportOutput = false;
@@ -1013,9 +1007,7 @@ public sealed class StudioViewModel : INotifyPropertyChanged
         {
             var message = ex.DisplayMessage(Settings.GetBool("developerMode"), Settings.Get("apiKey"));
             Status = ex.IssueTitle is { } title ? $"{title}. {message}" : message;
-            if (canRecoverYouTubeAudio && requestFolder != null && ex.RecoveryAction == "choose-original-audio")
-                audioRecovery = new(requestFolder, command, requestArguments);
-            else if (usesAIConnection && !ex.IsMediaAccessFailure && requestAIConnection == ActiveAIConnection)
+            if (usesAIConnection && !ex.IsMediaAccessFailure && requestAIConnection == ActiveAIConnection)
             {
                 if (requestAIConnection == AiConnection.Developer && developerRevision == DeveloperKeyVerification.Revision &&
                     (ex.Diagnostic.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||
@@ -1024,7 +1016,7 @@ public sealed class StudioViewModel : INotifyPropertyChanged
                     DeveloperKeyVerification.Invalidate();
                 DetectAiIssue(ex.Diagnostic, requestAIConnection);
             }
-            if (throwOnProcessingError && audioRecovery == null) throw;
+            if (throwOnProcessingError) throw;
         }
         catch (Exception ex)
         {
@@ -1056,8 +1048,6 @@ public sealed class StudioViewModel : INotifyPropertyChanged
                 hasExportOutput, hasGeneratedProject, Settings.GetBool("soundAfterAICopy", true));
         }
         if (connectionFailure != null) await NotifyConnectivityAsync(connectionFailure);
-        if (audioRecovery != null && YouTubeAudioRecoveryRequested is { } recover)
-            await recover(audioRecovery);
         return new();
     }
     /// <summary>Combined processing state for a group of section keys (a tab can surface more than one stage).</summary>

@@ -57,14 +57,40 @@ def local_asset(root, project, core):
     return asset if duration_accepted(asset, expected) and core.local(root, asset['path']).is_file() else None
 
 
+def remove_legacy_soundtracks(root):
+    """Remove only known downloader outputs without following directory links."""
+    cache = root / 'youtube-audio'
+    if cache.is_symlink() or not cache.is_dir():
+        return
+    for directory in cache.iterdir():
+        if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r'[a-zA-Z0-9_-]{11}', directory.name):
+            continue
+        for path in directory.iterdir():
+            if re.fullmatch(r'soundtrack\.(?:json|webm|m4a|mp4|opus|ogg|aac|mp3|wav)', path.name) and (path.is_symlink() or path.is_file()):
+                path.unlink(missing_ok=True)
+        if not any(directory.iterdir()):
+            directory.rmdir()
+    if not any(cache.iterdir()):
+        cache.rmdir()
+
+
 def analysis_settings(root, project, core):
     return dict(project, audioSources={'transcription': 'youtube'}) if local_asset(root, project, core) else project
 
 
+def check_caption_export(root, project, content, file_format, core):
+    if (project.get('sourceType') == 'youtube'
+            and (content != 'transcript' or file_format not in ('srt', 'vtt'))
+            and local_asset(root, project, core) is None):
+        raise ValueError('You can export transcript captions as SRT or WebVTT. Attach a local playback video for other exports.')
+
+
 def for_video_export(root, project, core):
+    if project.get('sourceType') != 'youtube':
+        return project
     asset = local_asset(root, project, core)
     if asset is None:
-        return project
+        raise ValueError('Attach a local playback video before exporting audio or video.')
     path = core.local(root, asset['path'])
     try:
         info = core.probe(path)

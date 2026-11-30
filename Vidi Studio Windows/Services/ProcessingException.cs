@@ -11,19 +11,15 @@ internal sealed class ProcessingException : Exception
     private const string DurationPart = @"[0-9]+ (?:days?|hours?|minutes?|seconds?|milliseconds?)";
     private const string DurationLabel = DurationPart + "(?:, " + DurationPart + ")*";
 
-    public string? RecoveryAction { get; }
     public string Diagnostic { get; }
     public bool IsDuplicateProject { get; }
     public ImportIssueNotice? ImportIssue { get; }
     public string? IssueTitle { get; }
     public bool IsMediaAccessFailure { get; }
-    public ProcessingException(string diagnostic, string? recoveryAction = null, string? command = null,
+    public ProcessingException(string diagnostic, string? command = null,
         ImportIssueNotice? importIssue = null, string? failureKind = null, AiConnection? connection = null)
-        : base(importIssue?.Message ?? (recoveryAction == "choose-original-audio"
-            ? "YouTube audio could not be retrieved. Choose a matching audio file to retry this export. Existing exports are unchanged."
-            : AccessIssue(diagnostic, failureKind, connection, command)?.Message ?? UserMessage(diagnostic, command)))
+        : base(importIssue?.Message ?? AccessIssue(diagnostic, failureKind, connection, command)?.Message ?? UserMessage(diagnostic, command))
     {
-        RecoveryAction = recoveryAction;
         ImportIssue = importIssue;
         Diagnostic = diagnostic;
         IsDuplicateProject = IsDuplicateProjectFailure(diagnostic, command);
@@ -140,9 +136,8 @@ internal sealed class ProcessingException : Exception
             "Choose a matching local playback video before exporting this project.",
             "The local playback video changed. Reopen Choose What to Delete and try again.",
             "The original audio changed. Reopen Choose What to Delete and try again.",
-            "YouTube audio could not be downloaded. Check your connection and that the video is public, then try again. If YouTube blocks the download, import your original video as a local project and export its described audio instead.",
-            "YouTube audio download timed out. Try again, or import your original video.",
-            "YouTube audio duration does not match this project. The video may have been edited. Refresh its transcript and descriptions, or import the matching original video.",
+            "Attach a local playback video before exporting audio or video.",
+            "You can export transcript captions as SRT or WebVTT. Attach a local playback video for other exports.",
             "No edit history in this direction.", "No summary available to export.", "No text available to export."
         }) if (diagnostic == message) return message;
         if (diagnostic.StartsWith("Windows speech failed:", StringComparison.Ordinal) || diagnostic.StartsWith("Windows speech host is missing", StringComparison.Ordinal))

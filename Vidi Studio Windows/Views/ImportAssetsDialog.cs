@@ -52,6 +52,8 @@ public sealed class ImportAssetsPicker : UserControl
         OriginalAudioPlayback: originalPlayback.SelectedIndex == 1,
         OriginalAudioTranscription: originalTranscription.SelectedIndex == 1, CaptionProvenancePath: captionProvenance,
         Language: (owner as MainWindow)?.SettingsProject?.SelectedLanguage, LocalPlaybackVideoPath: localPlaybackVideo);
+    public bool CanCombine => adAudio != null && (!youtube || hasUsablePlaybackVideo || localPlaybackVideo != null);
+    private bool hasUsablePlaybackVideo;
     public bool CanImport => Selection.HasAny && (localPlaybackVideo == null || CanChoosePlaybackVideo);
 
     public ImportAssetsPicker(Window owner, ImportScope scope = ImportScope.All, double width = 640, bool showOriginal = true)
@@ -65,7 +67,7 @@ public sealed class ImportAssetsPicker : UserControl
             originalPanel.Children.Add(Row("Original audio", new[] { ".wav", ".mp3", ".m4a", ".aac", ".flac" }, () => originalAudio, value => originalAudio = value,
                 canChoose: () => CanChooseOriginalAudio, blockedMessage: () => hasSavedPlaybackVideo
                     ? "Remove the local playback video to import original audio." : "Clear the local playback video selection to choose audio."));
-            originalPlayback.ItemsSource = new[] { "Use for exports only", "Use for playback and exports" };
+            originalPlayback.ItemsSource = new[] { "Keep YouTube playback audio", "Play the imported audio" };
             originalPlayback.SelectedIndex = 0;
             originalTranscription.ItemsSource = new[] { "YouTube video", "Chosen original audio file" };
             originalTranscription.SelectedIndex = 0;
@@ -140,6 +142,7 @@ public sealed class ImportAssetsPicker : UserControl
 
     public void EnableLocalPlaybackVideo(StudioProject project, Func<Window> pickerOwner)
     {
+        hasUsablePlaybackVideo = project.HasVideoExportSource;
         hasSavedPlaybackVideo = project.YouTubePlaybackVideo != null;
         hasSavedOriginalAudio = project.OriginalAudio != null;
         UpdateState();
@@ -223,10 +226,10 @@ public sealed class ImportAssetsPicker : UserControl
         if (originalSection != null)
             originalSection.Visibility = youtube ? Visibility.Visible : Visibility.Collapsed;
         foreach (var refresh in refreshAvailability) refresh();
-        combineGuidance.Text = youtube && CanChooseOriginalAudio ? "Combine: described audio."
-            : "Combine: selectable Original Audio and Audio Description tracks.";
+        combineGuidance.Text = "Combine: selectable Original Audio and Audio Description tracks.";
         adTranscriptMode.Visibility = adTranscript != null ? Visibility.Visible : Visibility.Collapsed;
-        adAudioMode.Visibility = combineGuidance.Visibility = adAudio != null ? Visibility.Visible : Visibility.Collapsed;
+        combineGuidance.Visibility = CanCombine ? Visibility.Visible : Visibility.Collapsed;
+        adAudioMode.Visibility = adAudio != null ? Visibility.Visible : Visibility.Collapsed;
         originalPlayback.IsEnabled = originalTranscription.IsEnabled = CanChooseOriginalAudio && originalAudio != null;
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -407,7 +410,7 @@ public sealed class ImportAssetsDialog : ContentDialog
         panel.Children.Add(picker);
         Content = new ScrollViewer { Content = panel, MaxHeight = 600, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         PrimaryButtonClick += (_, args) => args.Cancel = !picker.CanImport;
-        SecondaryButtonClick += (_, args) => { args.Cancel = !picker.CanImport; CombineRequested = !args.Cancel; };
+        SecondaryButtonClick += (_, args) => { args.Cancel = !picker.CanCombine || !picker.CanImport; CombineRequested = !args.Cancel; };
         UpdateState();
     }
 
@@ -421,7 +424,7 @@ public sealed class ImportAssetsDialog : ContentDialog
     private void UpdateState()
     {
         IsPrimaryButtonEnabled = picker.CanImport;
-        SecondaryButtonText = picker.Selection.ADAudioPath == null ? "" : "Import & Combine";
+        SecondaryButtonText = picker.CanCombine ? "Import & Combine" : "";
         IsSecondaryButtonEnabled = picker.CanImport;
     }
 }

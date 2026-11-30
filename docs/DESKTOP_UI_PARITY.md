@@ -136,7 +136,7 @@ Both video browsers use their existing opening action when a video row is double
 
 ## YouTube playback
 
-New Project shows YouTube channel and connected account on both desktops. Saved YouTube Information starts with the video title and channel. Video Information and YouTube Information both show the ID and source URL beside their copy controls. All YouTube projects can attach a matching playback video from YouTube Information. Private projects also offer the chooser in the preview. The attachment supplies the gallery thumbnail and the native media player. Choose What to Delete includes the attachment as a project-wide checkbox. With a valid copy, Export offers Video and Web Playback. Without a copy, YouTube export shows Audio and Text.
+New Project shows YouTube channel and connected account on both desktops. Saved YouTube Information starts with the video title and channel. Video Information and YouTube Information both show the ID and source URL beside their copy controls. All YouTube projects can attach a matching playback video from YouTube Information. Private projects also offer the chooser in the preview. The attachment supplies the gallery thumbnail and the native media player. Choose What to Delete includes the attachment as a project-wide checkbox. With a valid copy, Export offers Video and Web Playback. Without a usable playback copy, Export opens on Text and offers transcript captions in SRT or WebVTT. The File menu and its shortcut use the same dialog. A separate original-audio attachment enables playback or transcription only.
 
 Both editor status areas use byte-based progress for the copy. Public and unlisted projects can switch players without changing the timeline or the video export source.
 

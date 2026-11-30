@@ -50,19 +50,10 @@ public static class OnlineRequirements
         if (GeminiCommands.Contains(command)) return new[] { OnlineService.Gemini };
         if (NarrationCommand(command))
             return (narrationProvider ?? settings.Get("ttsMode", "windows-core")) switch { "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
-        if (command is "import-youtube" or "read-youtube-metadata" or "download-youtube-audio" or "youtube-playback") return new[] { OnlineService.YouTube };
+        if (command is "import-youtube" or "youtube-playback") return new[] { OnlineService.YouTube };
         if (command == "download-voice") return new[] { OnlineService.Voices };
         if (project?.IsYouTube != true) return Array.Empty<OnlineService>();
         if (command == "prepare-video") return new[] { OnlineService.YouTube };
-        if (project.UsesStandaloneYouTubeAudio && command is ("export-youtube-original-audio" or "export-youtube-described-audio" or "combine-imported-audio"))
-        {
-            var adIndex = Array.IndexOf(extra, "--ad-source");
-            var importedAD = adIndex >= 0 && adIndex + 1 < extra.Length && extra[adIndex + 1] == "imported";
-            var fullMix = project.ImportedAudioDescription?.Mode == "fullMix" && (command == "combine-imported-audio" || importedAD);
-            var index = Array.IndexOf(extra, "--soundtrack-source");
-            var source = index >= 0 && index + 1 < extra.Length ? extra[index + 1] : project.AudioSources?.Export ?? "youtube";
-            return fullMix || source == "imported" ? Array.Empty<OnlineService>() : new[] { OnlineService.YouTube };
-        }
         return Array.Empty<OnlineService>();
     }
 }

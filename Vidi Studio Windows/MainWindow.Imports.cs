@@ -77,7 +77,7 @@ public sealed partial class MainWindow
             if (selection.ADAudioPath is { } audio)
                 await RunImport("import-ad-audio", new[] { "--input", audio, "--audio-mode", selection.ADAudioMode });
             if (combine && selection.ADAudioPath != null)
-                await Model.RunAsync("combine-imported-audio", (project.UsesStandaloneYouTubeAudio ? new[] { "--audio-only", "--media-format", "wav" } : new[] { "--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov" }));
+                await Model.RunAsync("combine-imported-audio", new[] { "--audio-presentation", "selectable", "--captions", "none", "--media-format", "mov" });
             if ((selection with { LocalPlaybackVideoPath = null }).HasAny) await ShowImportReportAsync();
         }
         catch (OperationCanceledException) { Model.ReportStatus("Import cancelled. Completed imports remain in the project."); }

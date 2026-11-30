@@ -795,8 +795,8 @@ def export_batch(args, root, p, core, dispatch):
         if command not in ('export-original-video', 'export-subtitles', 'export-audio', 'export-final-video', 'export-selectable-video',
                            'export-closed-audio-description-video', 'export-open-audio-description-video',
                            'export-closed-caption-video', 'export-dual-closed-caption-video', 'export-open-caption-video',
-                           'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
-                           'export-youtube-described-audio', 'export-hls', 'combine-imported-audio'):
+                           'export-original-audio', 'export-described-audio',
+                           'export-hls', 'combine-imported-audio'):
             raise ValueError('Choose a supported export operation.')
         step = copy.copy(args)
         step.command = command
@@ -805,6 +805,10 @@ def export_batch(args, root, p, core, dispatch):
                 raise ValueError('Unsupported export option.')
             setattr(step, key, value)
         step.replace_existing = bool(job.get('replaceExisting', False))
+        if command == 'export-subtitles':
+            core.youtube_playback.check_caption_export(root, view, step.content, step.format, core)
+        elif view.get('sourceType') == 'youtube':
+            core.youtube_playback.for_video_export(root, view, core)
         # Validate every job before writing any output.
         required = set()
         if command == 'export-subtitles':
@@ -814,7 +818,7 @@ def export_batch(args, root, p, core, dispatch):
             if step.content == 'combined' or command == 'export-dual-closed-caption-video' or step.captions == 'dual-closed':
                 required.add('descriptions')
         narration = command in ('export-audio', 'export-final-video', 'export-selectable-video', 'export-closed-audio-description-video',
-                                'export-open-audio-description-video', 'export-described-audio', 'export-youtube-described-audio') or (command == 'export-hls' and step.web_audio != 'original')
+                                'export-open-audio-description-video', 'export-described-audio') or (command == 'export-hls' and step.web_audio != 'original')
         if narration:
             required.add('descriptions')
             if not view['cues'] or any(not core.narration_audio_is_usable(root, cue) for cue in view['cues']):

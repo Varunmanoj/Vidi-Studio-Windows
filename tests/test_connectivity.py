@@ -76,9 +76,8 @@ class NetworkBehavior(unittest.TestCase):
             args=SimpleNamespace(input=source)
             project={'youtubeURL':'https://youtu.be/4fYlQtcm6qY','duration':0}
             core=SimpleNamespace(emit=lambda *a,**k:None)
-            with patch.dict(os.environ,{'VIDISTUDIO_YOUTUBE_AVAILABLE':'0'}),patch.object(audio_sources.youtube_audio,'video_duration') as online,patch.object(audio_sources.import_assets,'inspect_audio',return_value={'duration':10}):
+            with patch.dict(os.environ,{'VIDISTUDIO_YOUTUBE_AVAILABLE':'0'}),patch.object(audio_sources.import_assets,'inspect_audio',return_value={'duration':10}):
                 result=audio_sources.inspect(args,project,core)
-            online.assert_not_called()
             self.assertEqual(result['status'],'unverified')
 
     def test_check_failure_preserves_saved_verification(self):

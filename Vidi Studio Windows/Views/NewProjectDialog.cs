@@ -526,7 +526,7 @@ public sealed class NewProjectDialog : ContentDialog
         var assetsReady = !ImportAssetsAfterCreation || !assets.Selection.HasAny || assets.CanImport;
         IsPrimaryButtonEnabled = !choosingVideo && sourceReady && assetsReady && !string.IsNullOrWhiteSpace(LibraryPath);
         PrimaryButtonText = ImportAssetsAfterCreation ? "Create Project & Open Editor" : "Create Project";
-        SecondaryButtonText = ImportAssetsAfterCreation && assets.Selection.ADAudioPath != null ? "Create Project & Combine" : "";
+        SecondaryButtonText = !IsYouTube && ImportAssetsAfterCreation && assets.Selection.ADAudioPath != null ? "Create Project & Combine" : "";
         IsSecondaryButtonEnabled = IsPrimaryButtonEnabled;
         libraryLocation.Text = "A new portable project folder will be created in:\n" + LibraryPath;
     }

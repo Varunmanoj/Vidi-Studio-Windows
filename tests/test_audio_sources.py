@@ -62,7 +62,7 @@ class AudioSources(unittest.TestCase):
         self.assertEqual(asset['sourceName'], self.file.name)
         self.assertTrue((self.root/asset['path']).is_file())
         self.assertFalse(Path(asset['path']).is_absolute())
-        self.assertEqual(self.project['audioSources'], dict(export='imported', playback='youtube', transcription='youtube'))
+        self.assertEqual(self.project['audioSources'], sources.DEFAULTS)
         self.assertEqual(sources.fingerprint(self.file), asset['sha256'])
         loaded = json.loads((self.root/'project.json').read_text())
         self.assertEqual(loaded['originalAudio'], asset)
@@ -85,22 +85,14 @@ class AudioSources(unittest.TestCase):
 
     def test_unknown_duration_requires_confirmation_then_checks_known_length(self):
         self.project['duration'] = 0
-        with patch.object(sources.youtube_audio, 'video_duration', return_value=None):
-            with self.assertRaisesRegex(ValueError, 'could not be verified'):
-                self.execute()
-            self.execute(allow_audio_mismatch=True)
+        with self.assertRaisesRegex(ValueError, 'could not be verified'):
+            self.execute()
+        self.execute(allow_audio_mismatch=True)
         asset = self.project['originalAudio']
         self.assertIsNone(asset['confirmedVideoDuration'])
         self.assertFalse(sources.needs_confirmation(asset, 0))
         self.assertFalse(sources.needs_confirmation(asset, 2))
         self.assertTrue(sources.needs_confirmation(asset, 5))
-
-    def test_metadata_lookup_does_not_use_audio_length_as_video_length(self):
-        self.project['duration'] = 0
-        with patch.object(sources.youtube_audio, 'video_duration', return_value=5):
-            with self.assertRaisesRegex(ValueError, 'Video duration: 5 seconds'):
-                self.execute()
-        self.assertEqual(self.project['duration'], 0)
 
     def test_corrupt_audio_cannot_be_overridden_and_keeps_existing_asset(self):
         self.execute()
@@ -129,10 +121,8 @@ class AudioSources(unittest.TestCase):
         self.execute()
         path = self.root/self.project['originalAudio']['path']
         path.write_bytes(b'changed')
-        with self.assertRaisesRegex(ValueError, 'has changed'), patch.object(sources.youtube_audio, 'soundtrack') as download:
-            with sources.soundtrack(self.root, self.project, self.core):
-                pass
-        download.assert_not_called()
+        with self.assertRaisesRegex(ValueError, 'has changed'):
+            sources.original_path(self.root, self.project, self.core)
         path.unlink()
         with self.assertRaisesRegex(ValueError, 'missing'):
             sources.original_path(self.root, self.project, self.core)
@@ -144,38 +134,6 @@ class AudioSources(unittest.TestCase):
         e.cleanup_project_storage(self.root, self.project)
         self.assertEqual(self.project['originalAudio'], asset)
         self.assertTrue((self.root/asset['path']).is_file())
-
-    def test_original_export_all_formats_uses_file_and_records_source(self):
-        self.execute()
-        with patch.object(sources.youtube_audio, 'soundtrack', side_effect=AssertionError('must not download')):
-            for format in ('wav', 'mp3', 'm4a'):
-                e.export_youtube_audio(self.root, self.project, media_format=format)
-                path = self.project['exports'][-1]
-                e.validate_audio_export(self.root/path, 2, format)
-                self.assertEqual(self.project['exportAudioSources'][path]['sourceName'], self.file.name)
-
-    def test_accepted_short_and_long_files_preserve_video_duration(self):
-        for duration in (1, 3):
-            with self.subTest(duration=duration):
-                self.project['duration'] = duration
-                self.execute(replace_existing=True, allow_audio_mismatch=True)
-                e.export_youtube_audio(self.root, self.project, media_format='wav', replace_existing=True)
-                e.validate_audio_export(self.root/self.project['exports'][-1], duration, 'wav')
-
-    def test_full_ad_mix_does_not_download_or_require_generated_narration(self):
-        self.project['importedAudioDescription'] = dict(path=self.file.name, sourceName='full mix.wav', duration=2, mode='fullMix')
-        with patch.object(sources.youtube_audio, 'soundtrack', side_effect=AssertionError('must not download')):
-            e.export_youtube_audio(self.root, self.project, described=True, ad_source='imported', media_format='wav')
-        path = self.project['exports'][-1]
-        self.assertEqual(self.project['exportAudioSources'][path]['origin'], 'importedAD')
-        e.validate_audio_export(self.root/path, 2, 'wav')
-
-    def test_imported_ad_narration_combines_with_chosen_original(self):
-        self.execute()
-        self.project['importedAudioDescription'] = dict(path=self.file.name, sourceName='narration.wav', duration=2, mode='narration')
-        with patch.object(sources.youtube_audio, 'soundtrack', side_effect=AssertionError('must not download')):
-            e.export_youtube_audio(self.root, self.project, described=True, ad_source='imported', media_format='wav')
-        e.validate_audio_export(self.root/self.project['exports'][-1], 2, 'wav')
 
     def test_full_transcription_routes_audio_and_records_actual_source(self):
         self.execute(transcription_audio_source='imported')
@@ -219,14 +177,6 @@ class AudioSources(unittest.TestCase):
                 self.execute(allow_audio_mismatch=True, **changes)
             self.assertNotIn('originalAudio', self.project)
 
-    def test_generated_description_mixes_with_chosen_original(self):
-        self.execute()
-        self.project['cues'] = [dict(id='ad', start=0, end=2, text='A description', audio=self.file.name,
-            audioText='A description', audioDuration=2, audioStart=0, audioEnd=2)]
-        with patch.object(sources.youtube_audio, 'soundtrack', side_effect=AssertionError('must not download')):
-            e.export_youtube_audio(self.root, self.project, described=True, media_format='wav')
-        e.validate_audio_export(self.root/self.project['exports'][-1], 2, 'wav')
-
     def test_mixed_transcript_sources_are_not_relabelled_as_one_file(self):
         imported = dict(origin='imported', sourceName=self.file.name, sha256='a')
         rows = [dict(text='YouTube row'), dict(text='File row', transcriptionAudioSource=imported)]
@@ -240,35 +190,7 @@ class AudioSources(unittest.TestCase):
         e.run([e.tool('ffmpeg'), '-y', '-v', 'error', '-i', self.file, '-i', cover, '-map', '0:a:0',
                '-map', '1:v:0', '-c:a', 'libmp3lame', '-c:v', 'copy', '-disposition:v', 'attached_pic', audio])
         self.execute(input=audio)
-        e.export_youtube_audio(self.root, self.project, media_format='wav')
-        e.validate_audio_export(self.root/self.project['exports'][-1], 2, 'wav')
-
-    def test_metadata_lookup_never_downloads_and_keeps_only_duration(self):
-        output = self.root/'metadata.json'
-        with patch('yt_dlp.YoutubeDL') as provider:
-            downloader = provider.return_value.__enter__.return_value
-            downloader.extract_info.return_value = dict(duration=2, title='Video', url='https://private.invalid/?token=secret')
-            sources.youtube_audio.read_metadata('https://youtu.be/abcdefghijk', output)
-            downloader.extract_info.assert_called_once_with('https://www.youtube.com/watch?v=abcdefghijk', download=False)
-            downloader.process_info.assert_not_called()
-        self.assertEqual(json.loads(output.read_text()), dict(duration=2))
-
-    def test_metadata_timeout_kills_worker_and_returns_unverified(self):
-        process = Mock(); process.poll.return_value = None
-        with patch.object(sources.youtube_audio.subprocess, 'Popen', return_value=process), \
-             patch.object(sources.youtube_audio, 'stop_worker') as stop, \
-             patch.object(sources.youtube_audio.time, 'monotonic', side_effect=[0, 46]):
-            self.assertIsNone(sources.youtube_audio.video_duration('https://youtu.be/abcdefghijk', Mock()))
-        stop.assert_called_once_with(process)
-
-    def test_imported_full_mix_can_get_video_duration_without_ai(self):
-        self.project['duration'] = 0
-        self.project['importedAudioDescription'] = dict(path=self.file.name, sourceName='full mix.wav', duration=2, mode='fullMix')
-        with patch.object(sources.youtube_audio, 'video_duration', return_value=2), \
-             patch.object(sources.youtube_audio, 'soundtrack', side_effect=AssertionError('must not download')):
-            e.export_youtube_audio(self.root, self.project, described=True, ad_source='imported', media_format='wav')
-        self.assertEqual(self.project['duration'], 2)
-
+        self.assertEqual(self.project['originalAudio']['sourceName'], audio.name)
 
 if __name__ == '__main__':
     unittest.main()

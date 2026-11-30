@@ -52,12 +52,7 @@ class Program {
     }
     Check("preview-sarvam-sample",null);
     settings.Mode="piper";Check("synthesize-tts",null);
-    project.IsYouTube=true;Check("prepare-video",OnlineService.YouTube);Check("export-youtube-original-audio",OnlineService.YouTube);
-    project.AudioSources=new AudioSourceSettings { Export="imported" };Check("export-youtube-original-audio",null);
-    Check("export-youtube-original-audio",OnlineService.YouTube,"--soundtrack-source","youtube");
-    project.AudioSources=null;project.ImportedAudioDescription=new ImportedAudioDescription { Mode="fullMix" };
-    Check("combine-imported-audio",null);Check("export-youtube-described-audio",null,"--ad-source","imported");
-    Check("export-youtube-described-audio",OnlineService.YouTube,"--ad-source","generated");Check("export-audio",null);
+    project.IsYouTube=true;Check("prepare-video",OnlineService.YouTube);Check("export-original-audio",null);Check("combine-imported-audio",null);Check("export-audio",null);
     project.Duration=0;Check("inspect-original-audio",null);
     if (OnlineRequirements.Services("preview-tts",project,settings,null,"gemini").Length!=1) throw new Exception("Draft voice");
     Console.WriteLine("PASS: Windows online requirements and local source/provider overrides");

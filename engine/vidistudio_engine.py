@@ -14,7 +14,7 @@ import gemini_adapter
 import parity
 import youtube_metadata
 import youtube_playback
-import youtube_audio
+import process_control
 import audio_sources
 import import_assets
 import output_languages
@@ -131,7 +131,7 @@ def tool(name):
 
 def run(args, timeout=3600, export_progress=None, progress_key="exportProgress"):
     if export_progress:
-        youtube_audio.check_cancelled()
+        process_control.check_cancelled()
         args = [args[0], '-progress', 'pipe:1', '-nostats', '-stats_period', '0.25', *args[1:]]
     process = subprocess.Popen([str(x) for x in args], stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, text=True, start_new_session=os.name != 'nt')
@@ -172,7 +172,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
             last_fraction = start
             emit(message, **{progress_key: start})
             while len(closed) < 2:
-                youtube_audio.check_cancelled()
+                process_control.check_cancelled()
                 if time.monotonic() >= deadline:
                     raise subprocess.TimeoutExpired(args, timeout)
                 try:
@@ -195,7 +195,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
                             emit(message, **{progress_key: fraction})
                             last_fraction = fraction
             process.wait(timeout=max(0.001, deadline - time.monotonic()))
-            youtube_audio.check_cancelled()
+            process_control.check_cancelled()
             if process.returncode:
                 raise ValueError(stderr or f'Command failed: {Path(args[0]).name}')
             emit(message, **{progress_key: end})
@@ -206,7 +206,7 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
         return stdout
     finally:
         if readers: stopped.set()
-        youtube_audio.stop_worker(process)
+        process_control.stop_worker(process)
         for reader in readers: reader.join(timeout=1)
 
 
@@ -1900,7 +1900,7 @@ def commit_export(project, relative, output, temporary, video_processing=None, *
             [stream.get('tags', {}).get('language') or 'und' for stream in audio],
             [stream.get('tags', {}).get('language') or 'und' for stream in subtitles])
     media_information = export_media_information(temporary, video_processing) if video_processing else None
-    youtube_audio.check_cancelled()
+    process_control.check_cancelled()
     os.replace(temporary, output)
     if project.get('_exportView'): project['_lastCreatedExport'] = relative
     project['exports'] = [path for path in project.get('exports', []) if path != relative]
@@ -1915,7 +1915,7 @@ def commit_export(project, relative, output, temporary, video_processing=None, *
 
 def commit_directory_export(project, relative, output, temporary):
     """Replace one generated export folder without exposing a partial package."""
-    youtube_audio.check_cancelled()
+    process_control.check_cancelled()
     backup = output.with_name(f'.{output.name}.replaced-{uuid.uuid4().hex}')
     try:
         if output.exists():
@@ -2462,85 +2462,6 @@ def export_program_audio(root, project, described=False, allow_incomplete=False,
         commit_export(project, relative, output, export_temporary)
     finally:
         export_temporary.unlink(missing_ok=True)
-
-
-def export_youtube_audio(root, project, described=False, replace_existing=False, media_format=None, ad_source='generated'):
-    format = media_export_format(media_format, AUDIO_EXPORT_FORMATS, 'mp3')
-    if project.get('sourceType') != 'youtube':
-        raise ValueError('Choose a YouTube project for this export.')
-    duration = float(project.get('duration', 0))
-    imported_ad = described and ad_source == 'imported'
-    if imported_ad and (not math.isfinite(duration) or duration <= 0):
-        known_duration = youtube_audio.video_duration(project.get('youtubeURL', ''), emit)
-        if known_duration is not None:
-            duration = project['duration'] = known_duration
-    if described and (not math.isfinite(duration) or duration <= 0):
-        raise ValueError('Open the YouTube video preview to determine its duration before exporting described audio.')
-    cues = exportable_narration_cues(root, project) if described and not imported_ad else []
-    if imported_ad and not project.get('importedAudioDescription'):
-        raise ValueError('Import AD audio first.')
-    if imported_ad:
-        import_assets.require_resolved_timing(project)
-    relative, output, temporary = prepare_export_target(
-        root, project, 'YouTube Studio Audio Description' if described else 'YouTube Audio Only', format, replace_existing
-    )
-    try:
-        full_mix = imported_ad and project['importedAudioDescription']['mode'] == 'fullMix'
-        source_context = (contextlib.nullcontext(local(root, project['importedAudioDescription']['path']))
-                          if full_mix else audio_sources.soundtrack(root, project, SimpleNamespace(**globals())))
-        with source_context as source:
-            emit('Checking YouTube audio timing')
-            info = probe(source)
-            streams = info.get('streams', [])
-            audio_streams = [item for item in streams if item.get('codec_type') == 'audio']
-            downloaded = not full_mix and audio_sources.preferences(project)['export'] == 'youtube'
-            if (not audio_streams or downloaded and (len(audio_streams) != 1
-                    or any(item.get('codec_type') == 'video' for item in streams))):
-                raise ValueError('The selected original soundtrack could not be read. Choose another audio file.')
-            actual_duration = float(info.get('format', {}).get('duration', 0))
-            if not math.isfinite(actual_duration) or actual_duration <= 0:
-                raise ValueError('The YouTube soundtrack duration could not be read. Try again, or import your original video.')
-            if (described and not full_mix and audio_sources.preferences(project)['export'] == 'youtube'
-                    and abs(actual_duration - duration) > audio_sources.TOLERANCE + 1e-9):
-                raise ValueError('YouTube audio duration does not match this project. The video may have been edited. '
-                                 'Refresh its transcript and descriptions, or import the matching original video.')
-            if imported_ad:
-                if full_mix:
-                    audio_args = ['-af', f'apad,atrim=duration={duration}', '-map', '0:a:0']
-                else:
-                    narration_args, filters = import_assets.imported_mix(root, project, SimpleNamespace(**globals()))
-                    audio_args = [*narration_args, '-filter_complex', ';'.join(filters), '-map', '[mix]']
-                output_duration = duration
-                emit('Creating described audio from imported AD audio')
-            elif described:
-                narration_args, filters = audio_description_mix(root, project, cues, program_audio_input=0)
-                audio_args = [*narration_args, '-filter_complex', ';'.join(filters), '-map', '[mix]']
-                emit('Mixing the original soundtrack with Audio Description')
-                output_duration = duration
-            else:
-                audio_args = ['-map', '0:a:0']
-                output_duration = duration if duration > 0 and audio_sources.preferences(project)['export'] == 'imported' else actual_duration
-                audio_args += ['-af', f'apad,atrim=duration={output_duration}']
-                emit('Creating YouTube audio-only ' + format.upper())
-            run_export([
-                tool('ffmpeg'), '-y', '-v', 'error', '-i', source, *audio_args, '-vn',
-                *audio_encoding_args(format), *video_audio_metadata(described=described, source=source),
-                '-t', str(output_duration), temporary,
-            ], output_duration, start=0.25, message='Creating YouTube audio export')
-            validate_audio_export(temporary, output_duration, format)
-            commit_export(project, relative, output, temporary)
-            source_info = (dict(origin='importedAD', sourceName=project['importedAudioDescription']['sourceName'])
-                           if full_mix else audio_sources.provenance(project, 'export'))
-            source_info['adSource'] = ad_source if described else 'none'
-            if imported_ad:
-                source_info['adSourceName'] = project['importedAudioDescription']['sourceName']
-            project.setdefault('exportAudioSources', {})[relative] = source_info
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
-def export_youtube_described_audio(root, project, replace_existing=False, media_format=None, ad_source='generated'):
-    export_youtube_audio(root, project, described=True, replace_existing=replace_existing, media_format=media_format, ad_source=ad_source)
 
 
 def export(root,p,audio_only=False,allow_incomplete=False,selectable=False,captions='none',content='transcript',replace_existing=False,media_format=None):
@@ -3122,22 +3043,12 @@ def dispatch_project(args, root, p):
     if args.command in ('cloud-upload','cloud-remove','cloud-rename'):
         return cloud_video.update(args, root, p, config(), SimpleNamespace(**globals()))
     core = SimpleNamespace(**globals())
-    local_exports = {'export-original-video', 'export-original-audio', 'export-described-audio', 'export-youtube-original-audio',
-                     'export-youtube-described-audio', 'combine-imported-audio'}
-    if args.command in youtube_playback.VIDEO_EXPORTS or args.command in local_exports:
+    if args.command == 'export-subtitles':
+        youtube_playback.check_caption_export(root, p, args.content, args.format, core)
+    elif args.command.startswith('export-') or args.command == 'combine-imported-audio':
         view = youtube_playback.for_video_export(root, p, core)
         if view is not p:
-            step = args
-            if args.command in ('export-youtube-original-audio', 'export-youtube-described-audio'):
-                step = SimpleNamespace(**vars(args))
-                if args.command == 'export-youtube-original-audio':
-                    step.command = 'export-original-audio'
-                elif args.ad_source == 'imported':
-                    step.command = 'combine-imported-audio'
-                    step.audio_only = True
-                else:
-                    step.command = 'export-described-audio'
-            dispatch_project(step, root, view)
+            dispatch_project(args, root, view)
             for field in ('exports', 'exportMediaInfo', 'exportAudioSources', '_lastCreatedExport'):
                 if field in view and (field != '_lastCreatedExport' or p.get('_exportView')):
                     p[field] = view[field]
@@ -3183,8 +3094,6 @@ def dispatch_project(args, root, p):
     elif args.command=='export-original-video': export_original_video(root, p, args.replace_existing)
     elif args.command=='export-original-audio': export_program_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-described-audio': export_program_audio(root,p,described=True,allow_incomplete=args.allow_incomplete_narration,replace_existing=args.replace_existing,media_format=args.media_format)
-    elif args.command=='export-youtube-described-audio': export_youtube_described_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format,ad_source=args.ad_source)
-    elif args.command=='export-youtube-original-audio': export_youtube_audio(root,p,replace_existing=args.replace_existing,media_format=args.media_format)
     elif args.command=='export-hls':
         export_hls_web(
             root,p,audio=args.web_audio,captions=args.captions,content=args.content,
@@ -3227,7 +3136,7 @@ def analysis_source(root, project):
 
 def check_copy_cancellation():
     if os.name == 'nt':
-        youtube_audio.check_cancelled()
+        process_control.check_cancelled()
 
 
 def encode_analysis_copy(root, project):
@@ -3431,7 +3340,7 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-youtube-described-audio','export-youtube-original-audio','download-youtube-audio','export-hls','save-cues','save-segments','save-summary','doctor','read-youtube-metadata','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
@@ -3489,6 +3398,7 @@ def main():
             try:
                 with project_lock(project_file.parent):
                     project = json.loads(project_file.read_text(encoding='utf-8'))
+                    youtube_playback.remove_legacy_soundtracks(project_file.parent)
                     changed, removed = youtube_metadata.expire(project_file.parent, project)
                     if changed:
                         save(project_file.parent, project)
@@ -3497,16 +3407,8 @@ def main():
                 # Locked, damaged or disconnected projects are retried next launch.
                 continue
         return
-    if args.command == 'read-youtube-metadata':
-        if not args.url or not args.output:
-            raise ValueError('Choose a YouTube URL and metadata output.')
-        youtube_audio.read_metadata(args.url, args.output); return
     if args.command == 'inspect-import' and not args.project:
         import_assets.execute(args, None, None, SimpleNamespace(**globals())); return
-    if args.command == 'download-youtube-audio':
-        if not args.url or not args.output:
-            raise ValueError('Choose a YouTube URL and temporary audio folder.')
-        youtube_audio.download(args.url, args.output, emit, ffmpeg_path=tool('ffmpeg')); return
     if args.command == 'elevenlabs-settings':
         elevenlabs_tts.execute(args.elevenlabs_action, json.loads(args.elevenlabs_request), emit); return
     if args.command == 'preview-sarvam-sample':
@@ -3590,6 +3492,7 @@ def main():
     if args.command in ('copy-results', 'translate-results'):
         language_results.validate_copy_languages(json.loads(args.input.read_text(encoding='utf-8')), translating=args.command == 'translate-results')
     with project_lock(root):
+        youtube_playback.remove_legacy_soundtracks(root)
         p=migrate_project_schema(root,json.loads((root/'project.json').read_text()))
         if args.command in youtube_metadata.ANALYSIS_COMMANDS and youtube_metadata.is_private(p):
             raise ValueError(youtube_metadata.PRIVATE_ANALYSIS_MESSAGE)
@@ -3629,5 +3532,5 @@ if __name__=='__main__':
     signal.signal(signal.SIGINT, cancel_processing)
     try: main()
     except Exception as exc:
-        emit(safe_error(exc), error=True, **(audio_sources.error_metadata(exc) | network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error) | vertex_ai.error_metadata(exc)))
+        emit(safe_error(exc), error=True, **(network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error) | vertex_ai.error_metadata(exc)))
         sys.exit(1)

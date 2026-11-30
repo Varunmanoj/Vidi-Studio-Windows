@@ -38,7 +38,6 @@ public sealed class AudioSourceControls : UserControl
         if (showHeading) Text("Audio sources");
         Text(project.OriginalAudio is { } asset ? "Imported audio: " + asset.SourceName : "No original audio file imported");
         var sources = project.AudioSources ?? new();
-        Picker("Export source", "--soundtrack-source", sources.Export, "Extract from YouTube when exporting", project);
         Picker("Playback audio", "--playback-audio-source", sources.Playback, "YouTube audio", project);
         Picker("Transcription source", "--transcription-audio-source", sources.Transcription, "YouTube video", project);
         Text("Playing: " + (sources.Playback == "imported" ? "Imported audio: " + project.OriginalAudio?.SourceName : "YouTube audio"));

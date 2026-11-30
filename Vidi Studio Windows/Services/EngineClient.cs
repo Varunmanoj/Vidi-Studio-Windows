@@ -159,9 +159,6 @@ public sealed class EngineClient
                 var errDiagnostic = events.Count > 0 && !string.IsNullOrWhiteSpace(events[^1].Message)
                     ? events[^1].Message
                     : (!string.IsNullOrWhiteSpace(stderr) ? stderr : "");
-                var recovery = events.Exists(e => e.Data.TryGetProperty("recovery", out var action)
-                    && action.ValueKind == JsonValueKind.String && action.GetString() == "choose-original-audio")
-                    ? "choose-original-audio" : null;
                 if (events.Exists(e => e.Data.TryGetProperty("failureKind", out var kind) && kind.GetString() == "connectivity"))
                     { ConnectivityService.Shared.Check(); throw new ConnectivityException("Connection interrupted. Check your internet connection and try again. Completed results remain saved."); }
                 ImportIssueNotice? importIssue = null;
@@ -181,7 +178,7 @@ public sealed class EngineClient
                     _ when Array.Exists(required, service => service == OnlineService.Gemini) => OnlineRequirements.Connection(aiProvider, vertexAuth),
                     _ => (AiConnection?)null
                 };
-                throw new ProcessingException(errDiagnostic, recovery, command, importIssue, failureKind, connection);
+                throw new ProcessingException(errDiagnostic, command, importIssue, failureKind, connection);
             }
             return events;
         }

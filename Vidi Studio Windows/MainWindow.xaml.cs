@@ -129,7 +129,6 @@ public sealed partial class MainWindow : Window
         Model.PropertyChanged += UpdateStatusFooter;
         DeletionActivity.Changed += DeletionActivityChanged;
         CloudImportActivity.Changed += DeletionActivityChanged;
-        Model.YouTubeAudioRecoveryRequested += RecoverYouTubeAudioExportAsync;
         Model.ConnectivityNotification += ShowConnectivityNoticeAsync;
         Views.WindowAppearance.ApplyIcon(this);
         App.ThemeChanged += ApplyThemeFromApp;
@@ -210,7 +209,6 @@ public sealed partial class MainWindow : Window
             ProjectPlaybackPreferences.Changed -= ReceiveProjectPlaybackPreference;
             ActiveExports.Detach();
             Model.PropertyChanged -= UpdateStatusFooter;
-            Model.YouTubeAudioRecoveryRequested -= RecoverYouTubeAudioExportAsync;
             Model.ConnectivityNotification -= ShowConnectivityNoticeAsync;
             Model.Cancel(); timer.Stop(); integrityTimer.Stop();
             foreach (var cleanup in new Action[] { () => Player.SetMediaPlayer(null), video.Dispose, speech.Dispose, narrationPlayer.Dispose, originalAudioPlayer.Dispose, indicationPlayer.Dispose, onDeviceNarrator.Dispose, readback.Dispose,

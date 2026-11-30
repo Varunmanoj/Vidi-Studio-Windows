@@ -83,6 +83,32 @@ class YouTubePlayback(unittest.TestCase):
                     self.assertIn('Private YouTube video analysis is not supported.', result.stdout)
                     self.assertEqual(self.manifest.read_bytes(), saved)
 
+    def test_url_only_exports_captions_and_clears_old_cache(self):
+        cache = self.project / 'youtube-audio' / 'dQw4w9WgXcQ'
+        cache.mkdir(parents=True)
+        (cache / 'soundtrack.m4a').write_bytes(b'legacy')
+        (cache / 'soundtrack.json').write_text('{}')
+        unrelated = cache / 'notes.txt'
+        unrelated.write_text('keep')
+        for fmt in ('srt', 'vtt'):
+            self.run_engine('export-subtitles', '--format', fmt, '--content', 'transcript')
+            self.assertIn('Hello.', (self.project / self.read()['exports'][-1]).read_text(encoding='utf-8'))
+        self.assertEqual(list(cache.iterdir()), [unrelated])
+        before = self.read()['exports']
+        for command in ('export-original-audio', 'export-described-audio', 'export-audio',
+                        'export-final-video', 'export-original-video', 'export-hls', 'combine-imported-audio'):
+            self.run_engine(command, error='Attach a local playback video')
+        for content, fmt in [('summary', 'md'), ('transcript', 'json')]:
+            self.run_engine('export-subtitles', '--format', fmt, '--content', content, error='SRT or WebVTT')
+        request = self.directory / 'batch.json'
+        request.write_text(json.dumps(dict(jobs=[
+            dict(command='export-subtitles', language='auto', resultIDs={'transcript': self.read()['activeResultIDs']['auto']['transcript']},
+                 options=dict(format='vtt', content='transcript')),
+            dict(command='export-selected-tracks', trackPlan=dict(media='audio', format='m4a'))
+        ])))
+        self.run_engine('export-batch', '--input', request, error='Attach a local playback video')
+        self.assertEqual(self.read()['exports'], before)
+
     def test_attach_export_and_delete(self):
         result = self.run_engine('attach-youtube-playback', '--video', self.original)
         events = [json.loads(line) for line in result.stdout.splitlines()]
@@ -124,7 +150,7 @@ class YouTubePlayback(unittest.TestCase):
         self.assertFalse(copied.exists() or thumbnail.exists())
         self.assertEqual(project['youtubeURL'], URL)
         self.assertEqual(project['activeResultIDs']['auto']['descriptions'], desc_id)
-        self.run_engine('export-open-audio-description-video', error='unavailable for YouTube URL projects')
+        self.run_engine('export-open-audio-description-video', error='Attach a local playback video')
 
     def test_wrong_duration_and_local_project(self):
         path = self.directory / 'short.mp4'
@@ -184,7 +210,7 @@ class YouTubePlayback(unittest.TestCase):
         self.make_media('-i', self.original, '-vn', audio)
         self.run_engine('inspect-original-audio', '--input', audio, error='Remove the local playback video')
         self.run_engine('export-original-audio', '--media-format', 'wav')
-        self.run_engine('export-youtube-described-audio', '--media-format', 'm4a')
+        self.run_engine('export-described-audio', '--media-format', 'm4a')
         exported = self.read()
         self.assertEqual(exported['audioSources'], preferences)
         self.assertEqual(exported['youtubeURL'], URL)

@@ -58,8 +58,8 @@ public sealed partial class ExportDialog : ContentDialog
         adSource = imported && !ready ? 1 : 0;
         videoAudio = webAudio = ready || imported ? 1 : 0;
         videoCaptions = !ready && !imported && ExportProject?.CanExportText("transcript") == true ? 1 : 0;
-        audioChoice = ExportProject?.UsesStandaloneYouTubeAudio == true ? 0 : ready || imported ? 1 : 0;
-        textContent = Array.FindIndex(TextIds, id => ExportProject?.CanExportText(id) == true);
+        audioChoice = ready || imported ? 1 : 0;
+        textContent = CaptionsOnly ? 0 : Array.FindIndex(TextIds, id => ExportProject?.CanExportText(id) == true);
         if (textContent < 0) textContent = 0;
         Title = "Export";
         Width = 950; MinWidth = 620; MaxWidth = 950;
@@ -81,7 +81,7 @@ public sealed partial class ExportDialog : ContentDialog
             row.Children.Add(new TextBlock { Text = Sections[i], VerticalAlignment = VerticalAlignment.Center });
             sidebar.Items.Add(new ListViewItem { Content = row, MinHeight = 46,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Visibility = ExportProject is { IsYouTube: true, HasVideoExportSource: false } && i is 0 or 3
+                Visibility = ExportProject is { IsYouTube: true, HasVideoExportSource: false } && i != 2
                     ? Visibility.Collapsed : Visibility.Visible });
         }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -107,7 +107,7 @@ public sealed partial class ExportDialog : ContentDialog
             shell.ColumnDefinitions[0].Width = new GridLength(width < 780 ? 170 : 210);
         };
         sidebar.SelectionChanged += (_, _) => BuildPage();
-        sidebar.SelectedIndex = ExportProject is { IsYouTube: true, HasVideoExportSource: false } ? 1 : 0;
+        sidebar.SelectedIndex = ExportProject is { IsYouTube: true, HasVideoExportSource: false } ? 2 : 0;
     }
 
 #if DEBUG
@@ -276,26 +276,25 @@ public sealed partial class ExportDialog : ContentDialog
 
     private void BuildAudio()
     {
-        var youtube = ExportProject?.UsesStandaloneYouTubeAudio == true;
         AddFormat("Audio file format", new[] { "wav", "mp3", "m4a" }, audioFormat, value => audioFormat = value);
-        var labels = youtube ? new[] { "YouTube audio only", "Narration audio only", "YouTube audio with narration" } :
-            new[] { "Original video audio", "Final audio with Audio Description", "Narration audio only" };
+        var labels = new[] { "Original video audio", "Final audio with Audio Description", "Narration audio only" };
         AddChoices("Audio", "Audio to save", labels, audioChoice, index => audioChoice = index, CanUseAudio);
         AddAdSource();
-        if (youtube && owner != null) page.Children.Add(new AudioSourceControls(owner, model, this));
     }
+
+    private bool CaptionsOnly => ExportProject?.UsesStandaloneYouTubeAudio == true;
 
     private void BuildText()
     {
         var form = new StackPanel { Spacing = 12 };
         var content = new ComboBox { Header = "Content", HorizontalAlignment = HorizontalAlignment.Stretch };
-        for (var index = 0; index < TextLabels.Length; index++) content.Items.Add(new ComboBoxItem
+        for (var index = 0; index < (CaptionsOnly ? 1 : TextLabels.Length); index++) content.Items.Add(new ComboBoxItem
         { Content = TextLabels[index], IsEnabled = ExportProject?.CanExportText(TextIds[index]) == true });
         content.SelectedIndex = textContent;
         var format = new ComboBox { Header = "Format", HorizontalAlignment = HorizontalAlignment.Stretch };
         void RefreshFormats()
         {
-            format.ItemsSource = textContent == 1 ? new[] { "Markdown (.md)" } :
+            format.ItemsSource = CaptionsOnly ? new[] { "SubRip (.srt)", "WebVTT (.vtt)" } : textContent == 1 ? new[] { "Markdown (.md)" } :
                 new[] { "SubRip (.srt)", "WebVTT (.vtt)", "Plain text (.txt)", "JSON (.json)" };
             format.SelectedIndex = textContent == 1 ? 0 : Math.Clamp(textFormat, 0, 3);
         }
@@ -329,9 +328,7 @@ public sealed partial class ExportDialog : ContentDialog
 
     private bool CanUseVideoAudio(int choice) => ExportProject is { HasVideoExportSource: true } project &&
         (choice == 0 || (adSource == 1 ? project.ImportedAudioDescription != null : project.HasCompleteExportNarration));
-    private bool CanUseAudio(int choice) => ExportProject is { } project && (project.UsesStandaloneYouTubeAudio
-        ? choice == 0 || (choice == 2 && project.Duration > 0 && project.ImportedAudioDescription != null) || project.HasCompleteExportNarration
-        : choice == 0 ? project.HasVideoExportSource && project.HasVideoExportAudio
+    private bool CanUseAudio(int choice) => ExportProject is { } project && project.HasVideoExportSource && (choice == 0 ? project.HasVideoExportSource && project.HasVideoExportAudio
         : choice == 1 ? project.HasVideoExportSource && (adSource == 1 ? project.ImportedAudioDescription != null : project.HasCompleteExportNarration)
         : project.HasCompleteExportNarration);
     private void AddAdSource()
@@ -373,7 +370,7 @@ public sealed partial class ExportDialog : ContentDialog
         return model.OnlineReason(request.Command, request.Arguments) == null;
     }
     private void ConnectivityChanged(object? sender, EventArgs e) => UpdatePreview();
-    private bool CanSave() => !awaitingReplacementConfirmation && ConnectionReady() && model.Idle && ExportProject != null && (SelectingTracks ? TrackSelectionValid : (sidebar.SelectedIndex switch
+    private bool CanSave() => (!CaptionsOnly || (sidebar.SelectedIndex == 2 && textContent == 0 && textFormat is 0 or 1)) && !awaitingReplacementConfirmation && ConnectionReady() && model.Idle && ExportProject != null && (SelectingTracks ? TrackSelectionValid : (sidebar.SelectedIndex switch
     {
         0 => CanUseVideoAudio(videoAudio) && CanUseCaptions(videoCaptions),
         1 => CanUseAudio(audioChoice),
@@ -422,12 +419,9 @@ public sealed partial class ExportDialog : ContentDialog
                 if (sidebar.SelectedIndex == 0 && command != "export-original-video") args.AddRange(new[] { "--media-format", videoFormat });
                 break;
             case 1:
-                command = ExportProject?.UsesStandaloneYouTubeAudio == true ? audioChoice switch
-                { 0 => "export-youtube-original-audio", 1 => "export-audio", _ => "export-youtube-described-audio" }
-                : audioChoice == 1 && adSource == 1 ? "combine-imported-audio"
+                command = audioChoice == 1 && adSource == 1 ? "combine-imported-audio"
                 : audioChoice switch { 0 => "export-original-audio", 1 => "export-described-audio", _ => "export-audio" };
                 if (audioChoice == 1 && adSource == 1) args.Add("--audio-only");
-                if (ExportProject?.UsesStandaloneYouTubeAudio == true && audioChoice == 2) args.AddRange(new[] { "--ad-source", adSource == 1 ? "imported" : "generated" });
                 args.AddRange(new[] { "--media-format", audioFormat });
                 break;
             case 2:
@@ -461,7 +455,6 @@ public sealed partial class ExportDialog : ContentDialog
             0 when audio == 0 => captions switch
             { 1 => "Transcript Closed Caption Video", 2 => "Transcript Open Caption Video", 3 => "AD Transcript Closed Caption Video", 4 => "AD Transcript Open Caption Video", 5 => "Transcript and Descriptive Transcript Closed Caption Video", _ => "Original Video" },
             0 => (audio == 1 ? "Closed Audio Description" : "Open Audio Description") + captionSuffix,
-            1 when project.UsesStandaloneYouTubeAudio => audioChoice switch { 0 => "YouTube Audio Only", 1 => "Narration Audio", _ => "YouTube Studio Audio Description" },
             1 => audioChoice switch { 0 => "Original Video Audio", 1 => "Final Audio with Audio Description", _ => "Narration Audio" },
             2 => TextLabels[textContent],
             _ => "Web Playback - " + (audio switch { 0 => "Original Audio", 1 => "Closed Audio Description", _ => "Open Audio Description" }) + captionSuffix

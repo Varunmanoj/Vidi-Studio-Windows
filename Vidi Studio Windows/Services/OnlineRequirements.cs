@@ -49,7 +49,11 @@ public static class OnlineRequirements
         if (command == "check-sarvam-key") return new[] { OnlineService.Sarvam };
         if (GeminiCommands.Contains(command)) return new[] { OnlineService.Gemini };
         if (NarrationCommand(command))
-            return (narrationProvider ?? settings.Get("ttsMode", "windows-core")) switch { "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
+        {
+            var provider = narrationProvider ?? settings.Get("ttsMode", "windows-core");
+            if (provider == "vidi") provider = SettingsStore.ManagedNarrationProvider(settings.Data);
+            return provider switch { "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
+        }
         if (command is "import-youtube" or "youtube-playback") return new[] { OnlineService.YouTube };
         if (command == "download-voice") return new[] { OnlineService.Voices };
         if (project?.IsYouTube != true) return Array.Empty<OnlineService>();

@@ -313,7 +313,14 @@ def execute(args,root,p,e):
         client,model=e.client_and_model('screen_text',p)
         try:
             prompt=render(pair['user_prompt'],p,timestamp_seconds=args.timestamp,timestamp_timestamp=clock(args.timestamp))
-            if youtube:raw=gemini_adapter.video_interaction(client,model,p['youtubeURL'],None,prompt,pair['system_instruction'],processing=cfg.get('videoProcessing','agentic'))
+            if youtube:
+                processing = cfg.get('videoProcessing','agentic')
+                if cfg.get('aiProvider') == 'vidi':
+                    if args.timestamp >= 600:
+                        raise ValueError('Choose a frame within the first ten minutes.')
+                    start = max(0, min(597, math.floor(args.timestamp)-1))
+                    processing = dict(type='static', start_offset=f'{start}s', end_offset=f'{start+3}s')
+                raw=gemini_adapter.video_interaction(client,model,p['youtubeURL'],None,prompt,pair['system_instruction'],processing=processing)
             else:
                 import tempfile
                 with tempfile.NamedTemporaryFile(suffix='.jpg',delete=False) as temporary:

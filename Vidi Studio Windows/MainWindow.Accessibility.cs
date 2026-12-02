@@ -90,6 +90,7 @@ public sealed partial class MainWindow
     {
         ShowEditor(); await Task.Delay(200); Root.UpdateLayout();
         if (InspectorScrollViewer.Content is not StackPanel sections) throw new InvalidOperationException("Inspector sections missing.");
+        VerifyBillingInspectorLayoutForSmokeTest(sections);
         var groups = sections.Children.OfType<Expander>().ToArray();
         foreach (var group in groups.Where(group => group.Visibility == Visibility.Visible))
         {
@@ -132,6 +133,46 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Project Settings must share the same single language.");
         }
         ShowGallery_Click(this, new RoutedEventArgs());
+    }
+
+    private void VerifyBillingInspectorLayoutForSmokeTest(StackPanel sections)
+    {
+        var paneWidth = InspectorSplitView.OpenPaneLength;
+        var theme = Root.RequestedTheme;
+        try
+        {
+            RenderInspectorBilling(false, null, "", default, "");
+            Root.UpdateLayout();
+            // A collapsed element can retain its last arranged height.
+            if (InspectorBillingUsage.Visibility != Visibility.Collapsed || InspectorBillingUsage.DesiredSize.Height > 0)
+                throw new InvalidOperationException("Signed-out billing must leave no visible inspector space.");
+            if (sections.Children.FirstOrDefault() != InspectorBillingUsage)
+                throw new InvalidOperationException("Billing must be part of the inspector scroll content.");
+
+            const string analysis = "Vertex very-long-project-identifier-for-an-inspector-layout-fixture · Personal credentials required";
+            const string narration = "ElevenLabs · Credentials required";
+            RenderInspectorBilling(true, (300000, DateTimeOffset.Now), "", (analysis, narration), "");
+            foreach (var appearance in new[] { ElementTheme.Light, ElementTheme.Dark })
+            foreach (var width in new[] { 250.0, 310.0 })
+            {
+                Root.RequestedTheme = appearance;
+                InspectorSplitView.OpenPaneLength = width;
+                Root.UpdateLayout();
+                if (InspectorBillingUsage.ActualWidth <= 0 || InspectorBillingUsage.ActualWidth > InspectorScrollViewer.ViewportWidth ||
+                    InspectorAnalysisFunding.ActualHeight <= InspectorAvailableCredits.ActualHeight ||
+                    InspectorAvailableCredits.Text != "300" ||
+                    AutomationProperties.GetName(InspectorAvailableCredits) != "Available credits: 300" ||
+                    AutomationProperties.GetName(InspectorAnalysisFunding) != "AI analysis: " + analysis ||
+                    AutomationProperties.GetName(InspectorNarrationFunding) != "Narration: " + narration)
+                    throw new InvalidOperationException("Signed-in inspector billing rows must wrap within the pane and expose labeled amounts.");
+            }
+        }
+        finally
+        {
+            InspectorSplitView.OpenPaneLength = paneWidth;
+            Root.RequestedTheme = theme;
+            UpdateInspectorBilling();
+        }
     }
 
     private void VerifyYouTubeInspectorCopyForSmokeTest()

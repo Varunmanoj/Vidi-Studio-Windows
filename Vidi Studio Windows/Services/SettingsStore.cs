@@ -23,11 +23,13 @@ public sealed class SettingsStore
             Merge(Data, saved);
         }
         if (Get("videoProcessing") == "standard") Set("videoProcessing", "static");
-        if (Data["ttsMode"] == null || Get("ttsMode") == "system") Set("ttsMode", "windows-core");
+        if (Data["aiProvider"] == null) Set("aiProvider", "vidi");
+        if (Data["ttsMode"] == null) Set("ttsMode", "vidi");
+        if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = ReadGoogleSignIn();
-        if (MigrateApiKeyToCredentialStore()) Save();
+        if (MigrateApiKeyToCredentialStore() | NormalizeDeveloperMode()) Save();
     }
     /// <summary>
     /// One-time migration: move any plaintext key left in config.json into Windows Credential
@@ -56,7 +58,14 @@ public sealed class SettingsStore
         Data["vertexBucket"] = "";
         return true;
     }
+    internal static string ManagedNarrationProvider(JsonObject data) => GetString(data["managedSelections"]?["narration.provider"]) switch
+    {
+        "sarvam" => "sarvam",
+        "elevenlabs" => "elevenlabs",
+        _ => "gemini"
+    };
     public bool HasDeveloperKey => !string.IsNullOrWhiteSpace(Get("apiKey"));
+    public bool HasPersonalGeminiKey => HasDeveloperKey || CredentialStore.Vertex.ContainsValue();
     public bool DeveloperKeyInvalid => HasDeveloperKey && (Get("apiKeyValid", "") == "false" || Get("apiPlan", "") == "invalid");
     public string ApiPlan => Get("apiPlan", "auto");
     public void Reload()
@@ -69,11 +78,13 @@ public sealed class SettingsStore
             PromptDefaults.Upgrade(saved, Data);
             Merge(Data, saved);
         }
-        if (Data["ttsMode"] == null || Get("ttsMode") == "system") Set("ttsMode", "windows-core");
+        if (Data["aiProvider"] == null) Set("aiProvider", "vidi");
+        if (Data["ttsMode"] == null) Set("ttsMode", "vidi");
+        if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = ReadGoogleSignIn();
-        if (MigrateApiKeyToCredentialStore()) Save();
+        if (MigrateApiKeyToCredentialStore() | NormalizeDeveloperMode()) Save();
     }
     public static string GetString(JsonNode? node, string fallback = "")
     {
@@ -129,7 +140,15 @@ public sealed class SettingsStore
         "elevenlabsApiKey" => CredentialStore.ElevenLabs.Read() ?? fallback,
         _ => GetString(Data[key], fallback)
     };
-    public bool GetBool(string key, bool fallback = false) => GetBool(Data[key], fallback);
+    public bool GetBool(string key, bool fallback = false) =>
+        GetBool(Data[key], fallback) && (key != "developerMode" || HasPersonalGeminiKey);
+
+    private bool NormalizeDeveloperMode()
+    {
+        if (!GetBool(Data["developerMode"]) || HasPersonalGeminiKey) return false;
+        Data["developerMode"] = false;
+        return true;
+    }
     public void Set(string key, string value)
     {
         if (key == "elevenlabsApiKey") { if (!CredentialStore.ElevenLabs.Write(value)) throw new IOException("Credential storage failed."); Data.Remove(key); Data["elevenlabsKeyStatus"]="unverified"; return; }
@@ -185,7 +204,7 @@ public sealed class SettingsStore
     public static bool NormalizeNarrationPlayback(JsonObject data)
     {
         var playback = GetString(data["narrationPlayback"], "generated");
-        if (GetString(data["ttsMode"]) is "gemini" or "sarvam" or "elevenlabs")
+        if (GetString(data["ttsMode"]) is "vidi" or "gemini" or "sarvam" or "elevenlabs")
         {
             if (playback == "generated") return false;
             data["narrationPlayback"] = "generated";
@@ -198,6 +217,7 @@ public sealed class SettingsStore
     public double Number(string key, double fallback = 1) => GetDouble(Data[key], fallback);
     public void Save()
     {
+        NormalizeDeveloperMode();
         NormalizeNarrationPlayback();
         // The Gemini key lives only in Windows Credential Manager; never persist it here.
         Data.Remove("elevenlabsApiKey");

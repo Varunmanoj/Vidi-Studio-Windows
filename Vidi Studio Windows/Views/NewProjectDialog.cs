@@ -158,10 +158,21 @@ public sealed class NewProjectDialog : ContentDialog
     internal void VerifyLocalAccessibilityForSmokeTest(bool selected)
     {
         var expectedChooser = selected ? "Choose Different Video…" : "Choose Video…";
+        var connected = settings.GetBool("vertexConnected");
+        var cloudVisible = connected || settings.Get("aiProvider") != "vidi";
+        if (cloud.IsEnabled != connected || (cloud.Visibility == Visibility.Visible) != cloudVisible)
+            throw new InvalidOperationException("Cloud Storage availability does not follow the AI provider and Google sign-in.");
+        if (cloudVisible)
+        {
+            var cloudPeer = FrameworkElementAutomationPeer.CreatePeerForElement(cloud);
+            if (cloudPeer == null || cloudPeer.GetName() != "Cloud Storage" ||
+                cloudPeer.GetAutomationControlType() != AutomationControlType.RadioButton ||
+                (connected && cloudPeer.GetPattern(PatternInterface.SelectionItem) == null))
+                throw new InvalidOperationException("New Project must identify Cloud Storage and expose its selection action after sign-in.");
+        }
         foreach (var (control, name, kind, pattern) in new (Control, string, AutomationControlType, PatternInterface)[] {
             (local, "Video File", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (youtube, "YouTube Video", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
-            (cloud, "Cloud Storage", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (createDescription, "Create Audio Description in VidiStudio", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (importDescription, "I already have Audio Description files", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (chooseVideo, expectedChooser, AutomationControlType.Button, PatternInterface.Invoke)
@@ -256,6 +267,7 @@ public sealed class NewProjectDialog : ContentDialog
         SetIconLabel(youtube, "\uE768", "YouTube Video");
         SetIconLabel(cloud, "\uE753", "Cloud Storage");
         cloud.IsEnabled = settings.GetBool("vertexConnected");
+        cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(cloud, "Cloud Storage requires Google sign-in in AI settings.");
         SetIconLabel(chooseVideo, "\uE8B7", "Choose Video…");
         chooseVideo.Click += async (_, _) => await ChooseVideoAsync();

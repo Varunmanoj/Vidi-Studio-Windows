@@ -189,3 +189,27 @@ Export Information opens the shared deletion chooser with only the inspected exp
 On both desktops, editor AI controls, menus and shortcuts honor the selected Cloud project’s API status. An explicit disabled verdict persists across windows and restarts. A successful recheck or an explicitly selected compatible provider restores eligible actions. Local editing, playback, exports and local narration remain available.
 
 In AI Settings, clearing the Cloud project clears its bucket selection. Vertex model controls and their menus require a successful catalog check for the selected signed-in project. Developer model controls require verification of the current key and compatible models for the task. Keyboard, VoiceOver and UI Automation follow each native control’s availability.
+
+Settings includes Account and billing, with session, wallet and activity above accessible account actions. Billing and usage is the first card inside the scrolling editor inspector on both platforms while signed in. The inspector and Account and billing in Settings each show one Available credits label/value row. AI analysis and Narration show wrapping funding labels for the selected providers. Managed Gemini and eligible cloud voices say Vidi credits, local voices say Free, and the provider rows show an empty-wallet message only when the confirmed balance has no spendable credits. Status and activity wrap below their related rows. The card and its accessibility group are absent while signed out.
+
+Personal Gemini, Sarvam and ElevenLabs key trash buttons and their delete menu entries open a provider-specific confirmation. Cancel or Escape keeps the local credential. Delete API Key confirms removal. macOS uses its native modal alert and Windows uses the Settings confirmation window.
+
+Managed generation in both desktop editors follows the available balance of the signed-in Vidi account. A zero or negative balance disables provider-funded generation without personal credentials. Account top-ups and monthly charges refresh the matching controls, context menus and shortcuts automatically. Local voices, editing and saved results remain available.
+
+The separate Account and billing control sits at the bottom left of Settings on both desktops. The signed-in panel shows Profile, Credits and usage, and Manage account in order. While signed out, the panel shows Manage account with Sign in. The signed-in profile shows Name, Email and Phone number. Open account dashboard leads to the editable web profile. Sign out and Request account deletion appear only while signed in. Signing out clears the profile rows and leaves Sign in as the only account action. Refresh and Open account dashboard appear after sign-in.
+
+In Appearance › Advanced, Developer mode and its context menu use the same personal Gemini Developer API or Vertex AI Express key requirement. Removing the last key turns the mode off and hides Developer prompts on both platforms.
+
+The signed-in Sign out button has a red background and retains its exit icon, text label and keyboard focus. Windows uses system colors in high-contrast mode.
+
+Account sign-in started in desktop Settings completes automatically after successful browser authentication. The signed-in account stays in Settings and the app requests foreground activation. The browser shows an accessible progress message and a Continue to Vidi Studio fallback if the return needs a retry.
+
+### Credit-funded models and voices
+
+AI Settings presents the service catalogue in the existing local model rows. Narration uses labeled Model and Voice controls for the selected credit-funded provider. Funded Gemini narration shares its model selection across the two tabs. Both platforms disable every credit-funded choice at zero available credits, after sign-out or if its catalogue is unavailable. Selectable choices and context menus share checked states and the same guarded preference writes. Personal-provider and device-voice controls keep their independent paths.
+
+## Vidi Account provider and narration
+
+AI Settings defaults to Vidi Account on new profiles. It exposes separate local and YouTube task pickers, with no personal API-key field. Narration defaults to Vidi Account and exposes a managed model and voice selection. Saved provider choices carry forward. Each credit-funded picker and its context menu uses the same disabled state when signed out or unfunded. A separate Google Cloud sign-in exposes bucket and Cloud Storage model controls. Existing project documents remain accessible. The attached voice browser and provider-specific configuration use their native Mac and Windows layouts.
+
+Vidi Account narration has a Voice provider picker with approved Gemini, Sarvam and monthly ElevenLabs choices. The model and voice pickers follow the selected provider. Personal providers only use their own credentials. The accessible AI access warning offers Sign in or Open Billing, plus AI Settings. Any positive balance hides the missing-key warning.

@@ -5,6 +5,7 @@ import signal
 import queue
 import threading
 import network_activity
+import billing_account
 import sarvam_tts
 import elevenlabs_tts
 import cloud_video
@@ -86,6 +87,12 @@ def config():
     env_key = (os.environ.get('VIDISTUDIO_API_KEY') or '').strip()
     if env_key:
         resolved['apiKey'] = env_key
+    if resolved.get('ttsMode') == 'vidi':
+        provider = (resolved.get('managedSelections') or {}).get('narration.provider', 'gemini')
+        resolved.update(ttsMode=provider if provider in ('gemini', 'sarvam', 'elevenlabs') else 'gemini',
+                        managedNarrationSelected=True)
+    if os.environ.get('VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS') == '1':
+        resolved.update(aiProvider='vertex', vertexAuth='signin')
     selected_language = os.environ.get('VIDISTUDIO_OUTPUT_LANGUAGE')
     if selected_language:
         resolved['outputLanguages'] = {key: selected_language for key in ('transcript', 'summary', 'audio_descriptions')}
@@ -662,6 +669,30 @@ def client_and_model(kind, project=None):
     key = {'tts':'tts_audio','transcribe':'transcript','generate-summary':'summary','generate-ad-cues':'audio_descriptions'}.get(kind,kind)
     if key.startswith('youtube_') and key != 'youtube_transcript':
         key = key.removeprefix('youtube_')
+    managed_model = os.environ.get('VIDISTUDIO_MANAGED_AI_MODEL')
+    managed_provider = os.environ.get('VIDISTUDIO_MANAGED_AI_PROVIDER')
+    managed_stage = key in ('transcript','youtube_transcript','audio_descriptions','summary','local_video','screen_text','text_rewrite')
+    if managed_model and managed_provider in ('gemini','vertex') and project and managed_stage:
+        personal = cfg.get('apiKey')
+        if managed_provider == 'vertex':
+            personal = os.environ.get('VIDISTUDIO_VERTEX_KEY') if cfg.get('vertexAuth') == 'express' else cfg.get('vertexConnected')
+        if cfg.get('aiProvider') == 'vidi' or not personal:
+            if vertex_ai.referenced_video(project):
+                raise ValueError('Choose Google sign-in in AI Settings to analyze a Cloud Storage project.')
+            stage = 'transcript' if key in ('youtube_transcript','local_video') else key
+            slot = project_model_stage(cfg, key, project)
+            choices = json.loads(os.environ.get('VIDISTUDIO_MANAGED_AI_MODELS', '[]'))
+            if slot in ('transcript', 'youtube_imported_transcript'):
+                speech = json.loads(os.environ.get('VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS', '[]'))
+                choices = speech + choices
+                if speech:
+                    managed_model = speech[0]
+            selected = (cfg.get('managedSelections') or {}).get(f'analysis.{managed_provider}.{slot}')
+            if selected in choices:
+                managed_model = selected
+            return billing_account.ManagedAnalysis(managed_provider,managed_model,stage,project,emit), managed_model
+    if cfg.get('aiProvider') == 'vidi' and managed_stage:
+        raise ValueError('Sign in to Vidi Account and add available credits to use this AI feature.')
     video_request = key in ('transcript', 'youtube_transcript', 'summary', 'audio_descriptions')
     if cfg.get('aiProvider') == 'vertex':
         model = vertex_ai.model_for(cfg, project_model_stage(cfg, key, project))
@@ -823,6 +854,8 @@ def file_expiry(value):
 
 
 def reusable_video(root,p,client):
+    if isinstance(client,billing_account.ManagedAnalysis):
+        return SimpleNamespace(uri='vidi-local:'+str(analysis_source(root,p)),mime_type='video/mp4')
     if isinstance(client, vertex_ai.VertexSession):
         return vertex_ai.media(config(), p, analysis_source(root, p))
     if vertex_ai.referenced_video(p):
@@ -1092,7 +1125,7 @@ def _ai_video_once(root, p, stage):
             else:
                 data=[]
                 (root/'transcript').mkdir(parents=True, exist_ok=True)
-                chunk_seconds = 300 if isinstance(client, vertex_ai.VertexSession) else 1200
+                chunk_seconds = 240 if isinstance(client, billing_account.ManagedAnalysis) else 300 if isinstance(client, vertex_ai.VertexSession) else 1200
                 for start in range(0,math.ceil(p['duration']),chunk_seconds):
                     chunk=root/'transcript'/f'audio-{start}.wav'
                     emit(f'Creating the transcript from minute {start//60}')
@@ -1192,6 +1225,10 @@ def ai_video(root, p, stage, max_attempts=AI_MAX_ATTEMPTS):
 def gemini_speech(output, text, project):
     cfg = config()
     output = Path(output)
+    if (managed := billing_account.selected_narration()) and managed['provider'] == 'gemini_tts':
+        return billing_account.managed_audio(output,text,managed,emit,run,tool('ffmpeg'),'gemini_tts')
+    if cfg.get('managedNarrationSelected'):
+        raise ValueError('Sign in to Vidi Account and add available credits to generate narration.')
     client, model = client_and_model('tts', project or None)
     raw_wav = None
     try:
@@ -1364,6 +1401,8 @@ def narration_engine(cfg):
 
 
 def narration_voice(cfg):
+    if managed := billing_account.selected_narration():
+        return managed['voice']
     if cfg.get('ttsMode') == 'elevenlabs': return (cfg.get('elevenlabsSpeech') or {}).get('voiceName') or (cfg.get('elevenlabsSpeech') or {}).get('voice', '')
     if cfg.get('ttsMode') == 'sarvam':
         return sarvam_tts.parameters(cfg).get('speaker', 'Default voice')
@@ -1380,6 +1419,8 @@ def narration_voice(cfg):
 
 
 def narration_signature(cfg, project=None):
+    if managed := billing_account.selected_narration():
+        return f"managed|{managed['provider']}|{managed['voice']}|{managed['model']}"
     if cfg.get('ttsMode') == 'elevenlabs': return elevenlabs_tts.signature(cfg)
     if cfg.get('ttsMode') == 'sarvam': return sarvam_tts.signature(cfg)
     if cfg.get('ttsMode', 'system') == 'gemini':
@@ -1559,6 +1600,8 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
     cues = validate_cues(p['cues'],p['duration'],p['transcript'])
     if not cues: raise ValueError('Create audio description segments first.')
     cfg = config()
+    if cfg.get('managedNarrationSelected') and not billing_account.selected_narration():
+        raise ValueError('The selected Vidi Account voice provider is unavailable. Check your credits and plan.')
     signature = narration_signature(cfg, p)
     engine_name = narration_engine(cfg)
     voice_name = narration_voice(cfg)
@@ -1615,10 +1658,12 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             text_stream.write(c['text'])
             textfile = Path(text_stream.name)
         try:
-            if cfg.get('ttsMode','system') == 'elevenlabs':
-                elevenlabs_tts.synthesize(output, c['text'], cfg, run, tool('ffmpeg'), emit)
+            if managed := billing_account.selected_narration():
+                billing_account.managed_audio(output,c['text'],{**managed,'segmentId':c['id']},emit,run,tool('ffmpeg'),managed['provider'])
+            elif cfg.get('ttsMode','system') == 'elevenlabs':
+                elevenlabs_tts.synthesize(output, c['text'], {**cfg, 'managedSegmentId':c['id']}, run, tool('ffmpeg'), emit)
             elif cfg.get('ttsMode','system') == 'sarvam':
-                sarvam_tts.synthesize(output, c['text'], cfg, run, tool('ffmpeg'), emit)
+                sarvam_tts.synthesize(output, c['text'], {**cfg, 'managedSegmentId': c['id']}, run, tool('ffmpeg'), emit)
             elif cfg.get('ttsMode','system') == 'gemini':
                 gemini_speech(output, c['text'], p)
             elif os.name == 'nt' or cfg.get('ttsMode') == 'piper':
@@ -3340,7 +3385,7 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=[*billing_account.COMMANDS,'regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
@@ -3374,7 +3419,11 @@ def main():
     parser.add_argument('--new-name')
     parser.add_argument('--source-bucket')
     parser.add_argument('--source-generation')
+    parser.add_argument('--wallet-revision')
     args=parser.parse_args()
+    if args.command in billing_account.COMMANDS:
+        billing_account.dispatch(args.command,emit,args.wallet_revision)
+        return
     if args.command == 'vertex-connect':
         vertex_ai.sign_in()
         emit('Google account connected', vertexConnected=True)

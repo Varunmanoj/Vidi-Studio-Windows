@@ -1,3 +1,75 @@
+## 2026-12-02 — Vidi Account appears first in Settings, 1.0.491.0
+
+Vidi Account is the first option in the AI and Narration pickers and their context menus. The default for new settings is Vidi Account, and existing provider selections carry forward.
+
+The signed ARM64 package was verified and installed with one Start entry and a passing packaged engine doctor. Native UI Automation found Vidi Account first in both dropdowns and restored the original provider selections. The same run verified 300 available credits, both transcription settings, funded groups in AI Settings, and the top-up narration eligibility. The companion Help update is live at website commit 8ad61e8. Native x64 was not tested.
+
+## 2026-12-02 — Vidi Account providers and plan-specific models, 1.0.490.0
+
+Vidi Account is the default AI and narration provider for new profiles. Existing selections carry forward. Credit-funded AI Settings has separate Local video and YouTube video model pickers. Cloud Storage settings and menu actions follow separate Google Cloud sign-in. Narration has plan-specific provider, model and voice choices. Personal providers continue to use their own credentials.
+
+The ARM64 package built and passed the packaged engine doctor. The release was installed with one Start entry and the app window responded. Installed Settings UI Automation confirmed 300 available credits, funded Local video and YouTube video choices, the hidden personal API-key field, both transcription pickers, and Sarvam voices without ElevenLabs on the top-up. The test restored the original provider settings. The paired funding, menu and layout tests passed. Registered Debug passed the dialog suite and the billing inspector's signed-out test and signed-in accessible layout at 250 and 310 DIPs in Light and Dark. The broader Gallery and Settings run reached its inspector check and stopped on the collapsed element's arranged-height assertion. That Debug check now measures the element's desired layout height. The broader suite was not rerun after that adjustment. Native x64 was not tested.
+
+Companion Help and pricing are live at website commit dbb1b67. The production fixtures passed timed speech and local and public YouTube video transcription on both plans, premium Gemini, Sarvam and ElevenLabs jobs, and the plan expiry check.
+
+## 2026-12-02 — Credit-funded Gemini and clearer funding labels, 1.0.485.0
+
+Settings and the editor inspector distinguish Vidi credits, personal funding, and free on-device voices. Keyless managed analysis dismisses the gallery warning. Frame OCR and segment rewrite use the same AI readiness as the rest of the editor. The signed ARM64 package was installed with one Start registration and passed the packaged engine doctor. Native installed Settings showed 300 available credits, Gemini funded by Vidi credits, and free on-device narration. The paired layout checks and package build passed. The registered Debug inspector passed signed-out, compact and ordinary width checks in Light and Dark. The signed release was restored with one Start entry.
+
+## 2026-12-02 — Available credit balance, 1.0.484.0
+
+Account and billing in Settings and the editor inspector show a single Available credits amount. The signed ARM64 package installed with one registered Start entry, a responsive window, and a passing packaged engine doctor. Native UI Automation confirmed the signed-in Settings showed 300 as its only balance. Menu, icon and layout checks and 108 paired tests passed. The registered Debug inspector fixture passed in Light and Dark at 250 and 310 DIPs, including the signed-out collapse and accessible amount. The signed Release package was then restored and relaunched with one Start entry.
+
+Before the update, the installed 1.0.483.0 ARM64 Settings pane was already open at zero when the simulated ₹299 Razorpay pack completed. It changed to 300 available credits without using Refresh, matching the website and Mac app. Windows validation used ARM64.
+
+## 2026-12-02 — Readable billing inspector, 1.0.483.0
+
+Billing and usage is the first scrollable inspector card while signed in. It exposes right-aligned Available credits and Reserved credits, wrapping rows for the selected AI analysis and narration providers, and status or activity only when relevant. Signed-out editors omit the card.
+
+The signed ARM64 package installed with one registered Start entry, launched and passed the packaged engine doctor. Installed UI Automation verified the signed-out Account and billing Settings pane. The menu, icon, UI and XAML references passed, along with 110 focused tests. The focused packaged ARM64 BillingInspectorOnly smoke passed in Light and Dark at 250 and 310 DIPs, including the collapsed signed-out group, accessible amount names, and wrapping provider text. The broader GallerySettingsOnly run stopped with a Project Settings language-picker null reference. The signed Release was restored and launched with its one registration after fixture testing. Windows x64 and a production-account inspector session were not exercised.
+
+## 2026-12-02 — Automatic desktop sign-in, 1.0.482.0
+
+Desktop-initiated sign-in completes automatically after browser authentication. The account command requests foreground activation of the open Windows Settings window after sign-in. The browser result matches the dashboard appearance, includes the VidiStudio icon, and confirms success after credential storage. The dashboard retry remains keyboard-accessible.
+
+The signed ARM64 package replaced the prior installation, launched with one Start entry, and passed the packaged engine doctor and signed-out Account and billing UI Automation smoke. Menu, icon and UI parity passed with 109 focused tests. The isolated loopback failure check passed for the Windows engine source. A broader suite run on the Mac host returned an unrelated failure in the invalid Gemini API key fixture. Production-account foreground activation on Windows and an x64 run remain unverified.
+
+## 2026-12-02 — Hide usage while signed out, 1.0.481.0
+
+Account and billing hides the complete Credits and usage section while signed out. The signed ARM64 update replaced the prior package, launched with one Start entry and passed the packaged engine doctor. Installed UI Automation opened Account and billing and verified the usage heading and actions are hidden and Sign in is the only account action. Menu/icon/layout checks and 109 tests passed. Windows verification used ARM64 and the signed-out account state.
+
+## 2026-12-02 — Signed-out account control visibility, 1.0.480.0
+
+Account and billing hides Refresh and Open account dashboard while signed out. Their existing context-menu actions share the signed-in guard. The signed ARM64 package replaced 1.0.479.0 with one registered package and Start entry, a responsive launch, and a passing packaged engine doctor. Installed UI Automation opened Account and billing and confirmed Sign in as the only visible account action. Menu/icon/layout checks and 109 tests passed. Native signed-in and x64 runs were not performed.
+
+## 2026-12-02 — Red account sign-out, 1.0.479.0
+
+Sign out uses red button resources in standard themes and system colors in high-contrast mode. The button keeps its accessible name and exit icon. The signed ARM64 package passed architecture and packaged-asset checks and replaced the previous app. The VM reported one package and Start entry, a responsive window and a passing packaged engine doctor. Menu/icon/layout checks and 109 tests passed. Windows UI Automation opened Account and billing in the installed build and verified its signed-out controls. Native signed-in rendering and x64 were not tested.
+
+## 2026-12-02 — Account details and personal-key Developer mode, 1.0.478.0
+
+Settings keeps Account and billing at the bottom left with the same selected state and context path as on Mac. Name, email, phone and credit balance appear in the account page after sign-in. Manage account contains Sign out and Request account deletion. Developer mode is disabled without a personal Gemini Developer API or Vertex AI Express key, and removing the last key clears the preference.
+
+The signed ARM64 release passed architecture and asset verification. It replaced the prior registration while preserving app data, reported one package and Start entry, opened a responsive window and passed the installed engine doctor. Native UI Automation exercised the bottom button, selected state, signed-out actions and disabled Developer mode on the no-key profile. The compiled production models tested contact fields and their clearing on sign-out, and persisted Developer mode with each key type, Google sign-in alone, and removal of the last key. The paired suites passed 109 tests. Signed-in controls and full Settings layouts were not exercised in the installed Windows app. The GallerySettingsOnly and DialogsOnly report paths are Debug-only. Native x64 was not exercised. The update is installed locally.
+
+## 2026-12-02 — Account profile, 1.0.476.0
+
+The Account and billing group displays the signed-in name above the balance and hides it when the name is empty or the account signs out. Open account dashboard leads to editing. Account and funding fields refresh together.
+
+The ARM64 Release MSIX passed architecture, manifest and packaged-asset checks, replaced the prior installation preserving user data, and launched with one package and Start entry. The installer signer matched the previous release and the installed engine doctor passed. Menu/icon/layout checks and 108 paired regression tests passed. A compiled production view-model fixture verified a Unicode name and its removal at sign-out. Installed Windows UI Automation opened Account and billing and found visible Sign in, Refresh and Open account dashboard. GallerySettingsOnly exited without a report and DialogsOnly timed out; the smoke-argument/report path is compiled in Debug. A signed-in native name across light/dark and compact/wide windows and native x64 execution were not verified. Public installer links continue to refer to the existing prerelease.
+
+## 2026-12-02 — Wallet-driven generation availability, 1.0.475
+
+Managed analysis and cloud narration require positive available credits, a signed-in account and eligibility for the selected provider and model. Reserved credits do not fund new work. Personal credentials and on-device voices retain their separate funding paths. Active desktop editors and the website listen for changes to the authenticated wallet. Buttons, menus and shortcuts use the same readiness checks. The account endpoint also rejects new managed quotes at zero while allowing retrieval of an already-approved job.
+
+The signed ARM64 1.0.475.0 package replaced the previous installation, retained application data, showed one Start entry and launched successfully. Menu, icon and layout checks and 108 tests passed. A compiled production view-model test covered zero/reserved, pack, monthly, negative balance, personal credentials and local voices. Native UI Automation could not locate Account and billing in the Release Settings attempt. Native x64 and a funded native editor were not exercised.
+
+## 2026-12-02 — Account and billing, personal key confirmation, 1.0.474.0
+
+The account dashboard, system-browser sign-in, shared wallet, funding inspector and personal-key precedence shipped in the local ARM64 installation. The Gemini trash button and its context menu share the existing confirmation. Sarvam and ElevenLabs retain their own provider-specific confirmation. The matching Mac installation tested Cancel and Delete for all three disposable keys. Help is published on the website.
+
+The signed ARM64 MSIX was built, signature checked, installed over the existing app and launched with one Start registration. Native UI Automation found the Sign in, Refresh and Open account dashboard controls in Settings. Paired icon, layout and menu checks and 105 regression tests passed. Live Sarvam and ElevenLabs pilot jobs returned audio and each settled one debit. Native x64, spoken screen readers and real checkout remain unverified. The broader gallery and dialog smoke suites could not produce release-mode reports; their argument handler is Debug-only. Desktop binaries were not published.
+
 ## 2026-11-21 — File and browser opening (1.0.361.0)
 
 File Explorer and browser activations route through All Projects. Local and YouTube opening use the accessible project-opening indicator, and the project opens in a separate or existing matching editor. File > Close Window returns to All Projects after successful closure and respects the summary-save guard.

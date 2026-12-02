@@ -373,6 +373,9 @@ def signature(cfg):
 def _synthesize(output, text, cfg, run, ffmpeg, emit, transport=None):
     from sarvam_tts import chunks
     key = os.environ.get(KEY_ENV, '')
+    if not key.strip() and os.environ.get('VIDISTUDIO_MANAGED_ELEVENLABS') == '1':
+        import billing_account
+        return billing_account.managed_audio(output,text,{'model':'eleven_multilingual_v2','segmentId':cfg.get('managedSegmentId')},emit,run,ffmpeg,'elevenlabs')
     if not key.strip(): raise ElevenLabsError('Enter your ElevenLabs API key in Settings → Narration.', 'missing')
     params, model = parameters(cfg, key)
     _, saved = preferences(cfg)

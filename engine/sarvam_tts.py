@@ -178,6 +178,9 @@ def error_kind(exc):
 
 def synthesize(output, text, cfg, run, ffmpeg, emit, client_factory=None, max_attempts=3):
     key = os.environ.get('VIDISTUDIO_SARVAM_API_KEY', '').strip()
+    if not key and os.environ.get('VIDISTUDIO_MANAGED_SARVAM') == '1':
+        import billing_account
+        return billing_account.managed_audio(output, text, {**parameters(cfg), "segmentId":cfg.get("managedSegmentId")}, emit, run, ffmpeg)
     if not key: raise SarvamError('Enter your Sarvam API key in Settings → Narration.', 'missing-key')
     params = parameters(cfg)
     if not text or not text.strip(): raise SarvamError('Narration requires text.', 'validation')

@@ -700,8 +700,8 @@ public sealed partial class MainWindow
 
     private bool LibraryCommandVisible(string id)
     {
-        if (id is "new-project" or "new-youtube-project" or "new-cloud-project") return true;
-        if (id == "open-cloud-videos") return true;
+        if (id is "new-project" or "new-youtube-project") return true;
+        if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;
         if ((id is "delete-project" or "trash-project") && !CanDeleteProjectVideo(ProjectManagementTarget())) return false;
         if (id.StartsWith("cloud-"))
         {
@@ -952,15 +952,15 @@ public sealed partial class MainWindow
             if (selected.IntegrityPlaceholder || selected.Integrity?.ManifestUnreadable == true || selected.Integrity?.FolderMissing == true) return false;
             return id switch {
                 "delete-content" => selected.SavedResults.Count > 0 || selected.Exports.Count > 0 || selected.Thumbnails.Count > 0 || selected.Cues.Count > 0 || selected.HasTranscript || selected.HasSummary || (selected.IsYouTube && (selected.OriginalAudio != null || selected.YouTubePlaybackVideo != null)),
-                "analyze" or "transcribe" or "generate-summary" => !selected.RequiresLocalYouTubePlayback && Model.CanUseTextAI,
-                "generate-ad-cues" => !selected.RequiresLocalYouTubePlayback && Model.CanUseTextAI && selected.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && selected.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
+                "analyze" or "transcribe" or "generate-summary" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected),
+                "generate-ad-cues" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected) && selected.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && selected.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
                 "prepare-video" => !selected.IsYouTube || ConnectivityService.Shared.Available(OnlineService.YouTube),
                 _ => true
             };
         }
         if (id == "new-cloud-project" && cloudBrowserOpen) return false;
         if (id == "new-cloud-project") return Model.Settings.GetBool("vertexConnected");
-        if (id == "open-cloud-videos") return !cloudBrowserOpen;
+        if (id == "open-cloud-videos") return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;
         if (id is "new-project" or "new-youtube-project") return !cloudBrowserOpen;
         if (id is "rename-project" or "trash-project" or "show-in-finder" or "open-configuration") return CanManageProject(id);
         if (id == "remove-from-list") return SelectedBrowserProject() != null;

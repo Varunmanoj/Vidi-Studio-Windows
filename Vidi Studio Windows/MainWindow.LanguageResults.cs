@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using Vidi_Studio_Windows.Models;
 using Vidi_Studio_Windows.Services;
+using Vidi_Studio_Windows.ViewModels;
 
 namespace Vidi_Studio_Windows;
 
@@ -125,9 +126,45 @@ public sealed partial class MainWindow
     {
         var message = Model.Busy && Model.ActiveAIProcessing is { } provider && provider.ProjectId == Model.Project?.Id
             ? "Processing with " + SavedAIProcessing.ProviderTitle(provider.Provider) : "";
+        UpdateInspectorBilling();
         InspectorCurrentAIProcessing.Text = message;
         InspectorCurrentAIProcessing.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
+
+    private void UpdateInspectorBilling()
+    {
+        var balance = Model.BillingCredits;
+        var status = balance is null ? Model.BillingSummary : Model.BillingBalanceIsStale
+            ? "Last refreshed · " + balance.Value.Refreshed.LocalDateTime : "";
+        RenderInspectorBilling(Model.BillingSignedIn, balance, status,
+            Model.BillingSignedIn ? Model.BillingFundingSources : default, Model.BillingActivity);
+    }
+
+    private void RenderInspectorBilling(bool signedIn, (long Available, DateTimeOffset Refreshed)? balance,
+        string status, (string Analysis, string Narration) funding, string activity)
+    {
+        InspectorBillingUsage.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed;
+        if (!signedIn) return;
+
+        static void SetValue(TextBlock field, string label, string value)
+        {
+            field.Text = value;
+            AutomationProperties.SetName(field, label + ": " + value);
+        }
+
+        InspectorCreditRow.Visibility = balance.HasValue ? Visibility.Visible : Visibility.Collapsed;
+        InspectorBillingStatus.Text = status;
+        InspectorBillingStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (balance is { } credits)
+        {
+            SetValue(InspectorAvailableCredits, "Available credits", StudioViewModel.Credits(credits.Available));
+        }
+        SetValue(InspectorAnalysisFunding, "AI analysis", funding.Analysis);
+        SetValue(InspectorNarrationFunding, "Narration", funding.Narration);
+        InspectorBillingActivity.Text = activity;
+        InspectorBillingActivity.Visibility = activity.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private async Task ShowLanguageResultsDialogAsync() {
         if (Model.Project is not { } project) return;
         activeLanguagePanelHost = new ScrollViewer { Content = BuildLanguageResultsPanel(project) };

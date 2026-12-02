@@ -27,6 +27,10 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         changed = dict(self.source); changed[path] = changed[path].replace(before, after)
         with self.assertRaisesRegex(ValueError, expected): contract.validate(changed)
 
+    def test_separate_account_destination_stays_valid(self):
+        self.mutated('Mac/SettingsView.swift', 'item == accountSection || sections.contains(item)',
+                     'sections.contains(item)', 'keep the account destination valid')
+
     def test_shortcut_search_opens_matches_and_syncs_bulk_commands(self):
         for path, before, after, message in (
             ('Mac/KeyboardShortcuts.swift', '!collapsedSearchSections.contains(category)',
@@ -106,6 +110,21 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         self.mutated('Mac/LanguageResults.swift', 'private var controls: some View {', 'private var controls: some View { /* Review language filter */', 'repeat language choices')
         self.mutated('Windows/Views/ImportAssetsDialog.cs', 'Content = panel;', 'Content = panel; /* languagePicker */', 'inherit the project language')
         self.mutated('Windows/MainWindow.Accessibility.cs', 'Shared inspector language must be accessible, bounded and above every action.', '', 'native inspector geometry')
+
+    def test_billing_does_not_show_a_second_balance(self):
+        self.mutated('Mac/BillingAccount.swift', 'creditRow("Available credits", amount: balance.available)',
+                     'creditRow("Available credits", amount: balance.available)\n                        Text("Reserved credits")',
+                     'billing presents more than one credit balance')
+
+    def test_billing_inspector_only_shows_signed_in_wrapped_rows(self):
+        for path, marker in (
+            ('Mac/BillingAccount.swift', 'if account.signedIn {\n            GroupBox'),
+            ('Windows/MainWindow.LanguageResults.cs', 'InspectorBillingUsage.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed'),
+            ('Windows/MainWindow.xaml', 'x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap"'),
+            ('Windows/MainWindow.Accessibility.cs', 'VerifyBillingInspectorLayoutForSmokeTest(sections);'),
+        ):
+            with self.subTest(path=path):
+                self.mutated(path, marker, '', 'signed-in inspector billing card')
 
     def test_overview_preserves_accessible_section_groups(self):
         self.mutated('Mac/ADOverviewView.swift', 'overviewGroup("Summary")', 'overviewGroup("Details")', 'Overview group')
@@ -314,15 +333,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         self.mutated('Windows/MainWindow.xaml', 'x:Name="GalleryFilterProjects"', '',
                      'All Projects must stage filters in an accessible dialog')
 
-    def test_cloud_sources_are_visible_but_disabled_before_sign_in(self):
+    def test_cloud_sources_require_google_sign_in(self):
         for path, token in (
-            ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                .disabled(true)'),
+            ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                    .disabled(true)'),
             ('Windows/Views/NewProjectDialog.cs', 'cloud.IsEnabled = settings.GetBool("vertexConnected");'),
             ('Windows/Views/NewProjectDialog.cs', 'sourceOptions.Children.Add(cloud);'),
-            ('Windows/MainWindow.Menus.cs', 'if (id is "new-project" or "new-youtube-project" or "new-cloud-project") return true;'),
+            ('Windows/MainWindow.Menus.cs', 'if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;'),
         ):
             with self.subTest(path=path, token=token):
-                self.mutated(path, token, '', 'Cloud project controls must stay visible and disabled')
+                self.mutated(path, token, '', 'Cloud project controls require Google sign-in')
 
     def test_gallery_toolbar_has_no_separate_cloud_creation_action(self):
         for path, token in (
@@ -432,3 +451,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
 
     def test_help_button_cannot_drift_into_an_extra_labeled_row(self):
         self.mutated('Windows/Views/SettingsDialog.Information.cs', 'guide.Children.Add(openHelp);', 'CompactRow(guide,"VidiStudio Help",openHelp);', 'match Mac placement')
+
+    def test_vidi_account_cloud_and_narration_stay_in_parity(self):
+        for path, token in (
+            ('Mac/VidiStudioApp.swift', 'if studio.showsCloudStorageCommands {'),
+            ('Windows/Views/NewProjectDialog.cs', 'cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled'),
+            ('Mac/GeminiAPISettingsView.swift', 'vertexSettings(cloudOnly: true)'),
+            ('Windows/Views/SettingsDialog.Gemini.cs', 'BuildVertex(panel, vertexVerified, vertexMessage, cloudOnly: true);'),
+            ('Mac/SettingsView.swift', 'Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")'),
+            ('Windows/Views/SettingsDialog.cs', 'new("vidi", "Vidi Account")'),
+        ):
+            with self.subTest(path=path):
+                self.mutated(path, token, '', 'Vidi Account must expose managed controls and gate Cloud Storage')

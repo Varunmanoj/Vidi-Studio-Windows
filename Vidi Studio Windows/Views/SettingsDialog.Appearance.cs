@@ -339,20 +339,34 @@ public sealed partial class SettingsDialog
         card.Children.Add(restoreHighlights);
         Preview();
         var advanced = CompactGroup(panel,"Advanced");
-        var developerMode = new ToggleSwitch
+        var developerMode = developerModeToggle = new ToggleSwitch
         {
-            IsOn = SettingsStore.GetBool(draft["developerMode"]),
+            IsOn = DeveloperModeEnabled,
+            IsEnabled = HasPersonalGeminiKey,
             OnContent = "",
             OffContent = "",
             MinWidth = 0
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(developerMode, "Developer mode");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(developerMode,
+            "Requires a personal Gemini API key");
         CompactRow(advanced, "Developer mode", CompactSettingsControl(developerMode));
-        developerMode.Toggled += (_, _) =>
+        void SetDeveloperMode(bool enabled)
         {
-            draft["developerMode"] = developerMode.IsOn;
+            draft["developerMode"] = enabled && HasPersonalGeminiKey;
             UpdateDeveloperPromptsVisibility();
+        }
+        developerMode.Toggled += (_, _) => SetDeveloperMode(developerMode.IsOn);
+        var developerMenu = new MenuFlyout();
+        var developerItem = new ToggleMenuFlyoutItem { Text = "Developer mode", Icon = MenuIcons.Create("Developer mode") };
+        developerMenu.Items.Add(developerItem);
+        developerMenu.Opening += (_, _) =>
+        {
+            developerItem.IsChecked = DeveloperModeEnabled;
+            developerItem.IsEnabled = HasPersonalGeminiKey;
         };
+        developerItem.Click += (_, _) => SetDeveloperMode(developerItem.IsChecked);
+        developerMode.ContextFlyout = developerMenu;
         var restore = new Button { Content = "Restore caption defaults" };
         restore.Click += (_, _) =>
         {

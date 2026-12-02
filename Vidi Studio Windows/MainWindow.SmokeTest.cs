@@ -428,6 +428,17 @@ public sealed partial class MainWindow
             var folder = Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT");
             if (folder == null) throw new InvalidOperationException("Smoke project is required.");
             Model.Open(folder);
+            if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_BILLING_INSPECTOR_ONLY") == "1")
+            {
+                ShowEditor();
+                await Task.Delay(200);
+                Root.UpdateLayout();
+                if (InspectorScrollViewer.Content is not StackPanel sections)
+                    throw new InvalidOperationException("Inspector sections missing.");
+                VerifyBillingInspectorLayoutForSmokeTest(sections);
+                await File.WriteAllTextAsync(report, "PASS: Billing and usage is hidden while signed out and shows wrapped, accessible credit and funding rows in the signed-in fixture at 250 and 310 DIPs in light and dark.");
+                return;
+            }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY") == "1")
             {
                 await VerifyGenerationAnnouncementsForSmokeTestAsync();
@@ -2364,9 +2375,21 @@ public sealed partial class MainWindow
         // Run the File actions through their normal command dispatcher and inspect the opened dialog.
         var readGoogleSignIn = Model.Settings.ReadGoogleSignIn;
         try {
+            Model.Settings.ReadGoogleSignIn = () => false;
+            Model.Settings.Reload();
+            Model.Settings.Data["aiProvider"] = "vidi";
+            UpdateDesktopMenuStates();
+            foreach (var command in new[] { "new-cloud-project", "open-cloud-videos" })
+            {
+                if (desktopMenuItems[command].Any(item => item.Visibility == Visibility.Visible) ||
+                    CanRunDesktopCommand(command))
+                    throw new InvalidOperationException("Vidi Account must hide and block Cloud Storage commands before separate Google sign-in.");
+            }
+
             foreach (var connected in new[] { false, true }) {
                 Model.Settings.ReadGoogleSignIn = () => connected;
                 Model.Settings.Reload();
+                Model.Settings.Data["aiProvider"] = connected ? "vidi" : "developer";
                 UpdateDesktopMenuStates();
                 var file = MainMenu.Items.Single(menu => menu.Title == "File");
                 var expected = new[] { "new-project", "new-youtube-project", "new-cloud-project" };
@@ -2482,6 +2505,7 @@ public sealed partial class MainWindow
             }
         }
         var cloudPickerSettings = new SettingsStore();
+        cloudPickerSettings.Data["aiProvider"] = "developer";
         cloudPickerSettings.Data["vertexBucket"] = "qa-destination";
         cloudPickerSettings.Data["vertexProject"] = "qa-project";
         foreach (var connected in new[] { false, true }) {
@@ -3281,8 +3305,10 @@ public sealed partial class MainWindow
     private void VerifyProjectConfigurationDeveloperModeForSmokeTest()
     {
         var saved = Model.Settings.Data["developerMode"]?.DeepClone();
+        var readDeveloperKey = Model.Settings.ReadDeveloperKey;
         try
         {
+            Model.Settings.ReadDeveloperKey = () => "developer-mode-smoke-fixture";
             foreach (var enabled in new[] { false, true, false })
             {
                 Model.Settings.Data["developerMode"] = enabled;
@@ -3297,6 +3323,7 @@ public sealed partial class MainWindow
         }
         finally
         {
+            Model.Settings.ReadDeveloperKey = readDeveloperKey;
             Model.Settings.Data["developerMode"] = saved;
             UpdateDesktopMenuStates();
         }

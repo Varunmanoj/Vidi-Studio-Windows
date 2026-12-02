@@ -1,4 +1,5 @@
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using System;
@@ -451,16 +452,35 @@ public sealed partial class SettingsDialog
         panel.Children.Add(titleCard);
 
         var connection = AddGeminiGroup(panel, "AI provider");
-        var provider = new ComboBox { ItemsSource = new[] { "Gemini Developer API", "Vertex AI" },
-            SelectedIndex = SettingsStore.GetString(draft["aiProvider"]) == "vertex" ? 1 : 0 };
+        var providers = new (string Id, string Label)[] {
+            ("vidi", "Vidi Account"), ("developer", "Gemini Developer API"), ("vertex", "Vertex AI")
+        };
+        var savedProvider = SettingsStore.GetString(draft["aiProvider"]);
+        var provider = new ComboBox { ItemsSource = providers.Select(option => option.Label).ToArray(),
+            SelectedIndex = Math.Max(0, Array.FindIndex(providers, option => option.Id == savedProvider)) };
+        AutomationProperties.SetAutomationId(provider, "ai-provider");
         AddChoiceMenu(provider);
         AddGeminiRow(connection, "Provider", provider, true);
         provider.SelectionChanged += (_, _) => {
-            draft["aiProvider"] = provider.SelectedIndex == 1 ? "vertex" : "developer";
+            if (provider.SelectedIndex < 0) return;
+            draft["aiProvider"] = providers[provider.SelectedIndex].Id;
+            UpdateGeminiVoiceControls(SettingsStore.GetString(draft["ttsMode"]));
             RebuildAiPage(panel);
         };
         BuildOutputLanguages(panel);
-        if (provider.SelectedIndex == 1) { BuildVertex(panel, vertexVerified, vertexMessage); return; }
+        var selectedProvider = providers[provider.SelectedIndex].Id;
+        if (selectedProvider == "vertex") { BuildVertex(panel, vertexVerified, vertexMessage); return; }
+        if (selectedProvider == "vidi")
+        {
+            foreach (var group in VertexPolicy.Value.ProjectModelGroups.Where(group => group.Title is "Local video" or "YouTube video"))
+            {
+                var modelRows = AddGeminiGroup(panel, group.Title);
+                foreach (var row in group.Rows)
+                    AddCreditChoice(modelRows, row.Label, CreditModelKey(row), () => CreditModelOptions(row));
+            }
+            BuildVertex(panel, vertexVerified, vertexMessage, cloudOnly: true);
+            return;
+        }
 
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 
@@ -492,7 +512,7 @@ public sealed partial class SettingsDialog
         };
         ToolTipService.SetToolTip(deleteKeyButton, "Clear and delete API key from Windows Credential Manager");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(deleteKeyButton, "Delete Gemini API key");
-        deleteKeyButton.Click += async (_, _) =>
+        async Task RequestGeminiKeyDeletion()
         {
             if (string.IsNullOrWhiteSpace(key.Password)) return;
             var confirmDialog = new ContentDialog
@@ -527,7 +547,13 @@ public sealed partial class SettingsDialog
             checkingApiKey = false;
             ConnectivityChanged(null, EventArgs.Empty);
             status.Text = "Gemini API key deleted from Windows Credential Manager.";
-        };
+        }
+        deleteKeyButton.Click += async (_, _) => await RequestGeminiKeyDeletion();
+        var deleteKeyMenu = new MenuFlyout();
+        var deleteKeyItem = new MenuFlyoutItem { Text = "Delete Gemini API Key…", Icon = new SymbolIcon(Symbol.Delete) };
+        deleteKeyItem.Click += async (_, _) => await RequestGeminiKeyDeletion();
+        deleteKeyMenu.Items.Add(deleteKeyItem);
+        deleteKeyButton.ContextFlyout = deleteKeyMenu;
         apiKeyStatusText = new TextBlock();
         apiStatusIcon = ApiKeyStatusIcon(apiKeyStatusText,"gemini-key-status");
         Grid.SetColumn(apiStatusIcon,1); keyRow.Children.Add(apiStatusIcon);
@@ -613,6 +639,7 @@ public sealed partial class SettingsDialog
         key.PasswordChanged += (_, _) =>
         {
             draft["apiKey"] = key.Password;
+            UpdateDeveloperPromptsVisibility();
             var hasKey = !string.IsNullOrWhiteSpace(key.Password);
             accountPlanGroup.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
             DeveloperKeyVerification.Invalidate();
@@ -846,17 +873,16 @@ public sealed partial class SettingsDialog
         return reload;
     }
 
-    private void BuildVertex(StackPanel panel, bool verified, string vertexMessage)
+    private void BuildVertex(StackPanel panel, bool verified, string vertexMessage, bool cloudOnly = false)
     {
-        var rows = AddGeminiGroup(panel, "Vertex AI");
-        bool express = SettingsStore.GetString(draft["vertexAuth"]) == "express";
+        var rows = AddGeminiGroup(panel, cloudOnly ? "Google Cloud connection" : "Vertex AI");
+        bool express = !cloudOnly && SettingsStore.GetString(draft["vertexAuth"]) == "express";
         bool CanTestConnection() => express ? CredentialStore.Vertex.ContainsValue() : model.Settings.ReadGoogleSignIn() &&
             !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexProject"])) &&
             !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexBucket"]));
         var test = new Button { Content = "Test Connection", IsEnabled = CanTestConnection() };
         var auth = new ComboBox { ItemsSource = new[] { "Google sign-in", "Express API key" }, SelectedIndex = express ? 1 : 0 };
-        AddChoiceMenu(auth);
-        AddGeminiRow(rows, "Authentication", auth, true);
+        if (!cloudOnly) { AddChoiceMenu(auth); AddGeminiRow(rows, "Authentication", auth, true); }
         auth.SelectionChanged += (_, _) => { draft["vertexAuth"] = auth.SelectedIndex == 1 ? "express" : "signin"; RebuildAiPage(panel); };
         const string verifiedLabel = "Vertex AI connection verified";
         var check = (FontIcon)Microsoft.UI.Xaml.Markup.XamlReader.Load("<FontIcon xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation' Glyph='&#xE73E;' FontSize='18' Foreground='{ThemeResource SystemFillColorSuccessBrush}'/>");
@@ -874,8 +900,9 @@ public sealed partial class SettingsDialog
         string modelKey = express ? "vertexExpressModels" : "vertexModels";
         draft[modelKey] ??= new JsonObject();
         string? verifiedProject = null;
-        bool CanSelectVertexModels() => express || (verifiedProject != null && model.Settings.ReadGoogleSignIn() &&
-            verifiedProject == SettingsStore.GetString(draft["vertexProject"]));
+        bool HasPersonalVertexCredential() => express ? CredentialStore.Vertex.ContainsValue() : model.Settings.ReadGoogleSignIn();
+        bool CanSelectVertexModels() => HasPersonalVertexCredential() && (express || (verifiedProject != null &&
+            verifiedProject == SettingsStore.GetString(draft["vertexProject"])));
         var modelGroups = new StackPanel { Spacing = panel.Spacing };
         string[]? renderedCatalog = null;
         var modelControls = new List<(ComboBox Control, bool HasOptions)>();
@@ -991,13 +1018,13 @@ public sealed partial class SettingsDialog
             var remove = new Button();
             var save = Action("Save Key", () => {
                 if (string.IsNullOrWhiteSpace(key.Password)) return;
-                if (CredentialStore.Vertex.Write(key.Password)) { ClearCheck(); key.Password = ""; result.Text = "Express key saved"; test.IsEnabled = remove.IsEnabled = true; model.RefreshConnectivity(); }
+                if (CredentialStore.Vertex.Write(key.Password)) { ClearCheck(); key.Password = ""; result.Text = "Express key saved"; test.IsEnabled = remove.IsEnabled = true; UpdateDeveloperPromptsVisibility(); model.RefreshConnectivity(); }
                 else result.Text = "Could not save the key";
             });
             save.IsEnabled = false;
             key.PasswordChanged += (_, _) => save.IsEnabled = !string.IsNullOrWhiteSpace(key.Password);
             remove = Action("Remove Key", () => {
-                if (CredentialStore.Vertex.Write("")) { ClearCheck(); result.Text = "Key removed"; test.IsEnabled = remove.IsEnabled = false; model.RefreshConnectivity(); }
+                if (CredentialStore.Vertex.Write("")) { ClearCheck(); result.Text = "Key removed"; test.IsEnabled = remove.IsEnabled = false; UpdateDeveloperPromptsVisibility(); ApplyPreferences(); model.RefreshConnectivity(); }
                 else result.Text = "Could not remove the key";
             });
             remove.IsEnabled = CredentialStore.Vertex.ContainsValue();
@@ -1005,25 +1032,28 @@ public sealed partial class SettingsDialog
             Action("Use Google sign-in", () => auth.SelectedIndex = 0);
         } else {
             void SelectionChanged() { ClearCheck(); test.IsEnabled = CanTestConnection(); }
-            Action? reloadBuckets = null;
-            AddCloudPicker(rows, "Google Cloud project ID", "vertexProject", () => {
-                draft["vertexBucket"] = "";
-                SelectionChanged();
-                reloadBuckets?.Invoke();
-                _ = CheckProjectApiAsync();
-            });
-            rows.Children.Add(projectStatus);
-            projectStatus.Loaded += (_, _) => {
-                if (verified && model.Settings.ReadGoogleSignIn() && SettingsStore.GetString(draft["vertexProject"]).Length > 0) {
-                    verifiedProject = SettingsStore.GetString(draft["vertexProject"]);
-                    RefreshModelGroups();
-                    ShowProjectStatus("Vertex AI API enabled", "", InfoBarSeverity.Success);
-                }
-                else _ = CheckProjectApiAsync();
-            };
-            projectStatus.Unloaded += (_, _) => projectCheck?.Cancel();
-            reloadBuckets = AddCloudPicker(rows, "Cloud Storage bucket", "vertexBucket", SelectionChanged);
             bool connected = model.Settings.ReadGoogleSignIn();
+            if (!cloudOnly || connected)
+            {
+                Action? reloadBuckets = null;
+                AddCloudPicker(rows, "Google Cloud project ID", "vertexProject", () => {
+                    draft["vertexBucket"] = "";
+                    SelectionChanged();
+                    reloadBuckets?.Invoke();
+                    _ = CheckProjectApiAsync();
+                });
+                rows.Children.Add(projectStatus);
+                projectStatus.Loaded += (_, _) => {
+                    if (verified && model.Settings.ReadGoogleSignIn() && SettingsStore.GetString(draft["vertexProject"]).Length > 0) {
+                        verifiedProject = SettingsStore.GetString(draft["vertexProject"]);
+                        RefreshModelGroups();
+                        ShowProjectStatus("Vertex AI API enabled", "", InfoBarSeverity.Success);
+                    }
+                    else _ = CheckProjectApiAsync();
+                };
+                projectStatus.Unloaded += (_, _) => projectCheck?.Cancel();
+                reloadBuckets = AddCloudPicker(rows, "Cloud Storage bucket", "vertexBucket", SelectionChanged);
+            }
             draft["vertexConnected"] = connected;
             var account = new TextBlock { Text = connected ? "Google account connected" : "Signed out" };
             var badge = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
@@ -1032,13 +1062,14 @@ public sealed partial class SettingsDialog
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(account, "vertex-signin-status");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetLiveSetting(account, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
             rows.Children.Add(badge);
-            Action(connected ? "Reconnect Google Account" : "Sign in with Google", async () => await Run("vertex-connect"));
+            Action(connected ? "Reconnect Google Account" : cloudOnly ? "Sign in to Google Cloud" : "Sign in with Google", async () => await Run("vertex-connect"));
             Action("Remove Google sign-in", async () => {
                 var confirm = new ContentDialog { Title = "Remove Google sign-in from this PC?", Content = "This removes Google Cloud access from this PC. Your YouTube accounts and projects stay available.", PrimaryButtonText = "Remove Google sign-in", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
                 if (await WindowedDialog.ShowAsync(confirm, this, 460, 250) == ContentDialogResult.Primary) await Run("vertex-disconnect");
             }).IsEnabled = connected;
         }
         rows.Children.Add(actions);
+        if (cloudOnly && !model.Settings.ReadGoogleSignIn()) { rows.Children.Add(result); return; }
         test.Click += async (_, _) => await Run("vertex-check");
         var testMenu = MenuAccessKeys.Create();
         var testItem = new MenuFlyoutItem { Text = "Test Connection", Icon = new FontIcon { Glyph = "\uE73E" } };
@@ -1107,9 +1138,9 @@ public sealed partial class SettingsDialog
             renderedCatalog = catalog;
             modelControls.Clear();
             modelGroups.Children.Clear();
-            foreach (var group in policy.ProjectModelGroups.Where(group => !express || !group.SignInOnly)) {
+            foreach (var group in policy.ProjectModelGroups.Where(group => cloudOnly ? group.SignInOnly : !express || !group.SignInOnly)) {
                 var modelRows = AddGeminiGroup(modelGroups, group.Title);
-                foreach (var row in group.Rows.Where(row => !express || !row.SignInOnly))
+                foreach (var row in group.Rows.Where(row => (!express || !row.SignInOnly) && (!cloudOnly || row.Stage != "tts_audio")))
                     AddVertexModelRow(modelRows, row, catalog);
             }
         }
@@ -1415,6 +1446,95 @@ public sealed partial class SettingsDialog
             selector.PlaceholderText = choices.Count == 0 ? "No suitable models available" : "Choose a model";
 
         }
+    }
+
+    private static string CreditModelKey(VertexModelRow row) => row.Stage != "tts_audio"
+        ? "analysis.gemini." + row.Id
+        : row.Id == "tts_audio" ? "narration.gemini.model" : "narration.gemini.model.youtube";
+
+    private (string Id, string Label)[] CreditModelOptions(VertexModelRow row)
+    {
+        var models = row.Stage switch
+        {
+            "tts_audio" => model.CreditNarrationOptions("gemini")?.Models ?? [],
+            "transcript" => model.CreditTranscriptionOptions.Concat(model.CreditAnalysisOptions("gemini")).ToArray(),
+            _ => model.CreditAnalysisOptions("gemini")
+        };
+        return models.Select(id => (id,id)).ToArray();
+    }
+
+    private void TrackCreditChoices(FrameworkElement control, Action refresh)
+    {
+        System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
+        {
+            if (args.PropertyName == nameof(model.BillingSummary) || args.PropertyName == nameof(model.Busy))
+                refresh();
+        };
+        control.Loaded += (_, _) => { model.PropertyChanged += changed; refresh(); };
+        control.Unloaded += (_, _) => model.PropertyChanged -= changed;
+    }
+
+    private void PopulateCreditChoice(ComboBox selector, string key, (string Id, string Label)[] options)
+    {
+        selector.IsEnabled = false;
+        selector.Items.Clear();
+        var menu = MenuAccessKeys.Create();
+        foreach (var (id, label) in options)
+        {
+            var choice = new ComboBoxItem { Content = label, Tag = id };
+            selector.Items.Add(choice);
+            var action = new ToggleMenuFlyoutItem { Text = label, Icon = MenuIcons.Create(key.EndsWith(".voice", StringComparison.Ordinal) ? "Voices" : "AI") };
+            action.Click += (_, _) => { if (selector.IsEnabled) selector.SelectedItem = choice; };
+            menu.Opening += (_, _) => { action.IsChecked = Equals(selector.SelectedItem, choice); action.IsEnabled = selector.IsEnabled; };
+            menu.Items.Add(action);
+        }
+        selector.ContextFlyout = menu;
+        bool selectingProvider = key == "narration.provider";
+        var saved = selectingProvider ? SettingsStore.ManagedNarrationProvider(draft) : SettingsStore.GetString(draft["managedSelections"]?[key]);
+        selector.SelectedItem = selector.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == saved)
+            ?? (selectingProvider ? null : selector.Items.FirstOrDefault());
+        selector.PlaceholderText = selectingProvider && options.Length > 0 ? "Choose a voice provider" : "Unavailable";
+        selector.IsEnabled = options.Length > 0 && !model.Busy;
+    }
+
+    private void StoreCreditChoice(ComboBox selector, string key)
+    {
+        if (!selector.IsEnabled || model.Busy || !model.BillingSignedIn || model.BillingBalanceIsStale ||
+            model.BillingCredits is not { Available: > 0 } || selector.SelectedItem is not ComboBoxItem { Tag: string id }) return;
+        if (draft["managedSelections"] is not JsonObject) draft["managedSelections"] = new JsonObject();
+        draft["managedSelections"]![key] = id;
+    }
+
+    private Action AddCreditChoice(StackPanel panel, string label, string key, Func<(string Id, string Label)[]> options, Action? onSelection = null)
+    {
+        var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(selector, label);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(selector, "credit-" + key);
+        selector.SelectionChanged += (_, _) =>
+        {
+            if (!selector.IsEnabled) return;
+            StoreCreditChoice(selector, key);
+            onSelection?.Invoke();
+        };
+        void Refresh() => PopulateCreditChoice(selector, key, options());
+        TrackCreditChoices(selector, Refresh);
+        Refresh();
+        AddGeminiRow(panel, label, selector, true);
+        return Refresh;
+    }
+
+    private void BuildCreditNarrationChoices(StackPanel panel, string engine)
+    {
+        var prefix = "narration." + engine + ".";
+        Action? refreshVoice = null;
+        AddCreditChoice(panel, "Model", prefix + "model", () => model.CreditNarrationOptions(engine)?.Models.Select(id => (id,id)).ToArray() ?? [], () => refreshVoice?.Invoke());
+        refreshVoice = AddCreditChoice(panel, "Voice", prefix + "voice", () =>
+        {
+            if (model.CreditNarrationOptions(engine) is not { Models.Length: > 0 } choices) return [];
+            var saved = SettingsStore.GetString(draft["managedSelections"]?[prefix + "model"]);
+            var active = choices.Models.Contains(saved) ? saved : choices.Models[0];
+            return choices.ForModel(active).OrderBy(voice => voice.Key, StringComparer.Ordinal).Select(voice => (voice.Key,voice.Value)).ToArray();
+        });
     }
 
     private void AddModelSelector(StackPanel panel, VertexModelRow row)

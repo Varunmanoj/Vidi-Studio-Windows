@@ -85,7 +85,7 @@ public sealed partial class MainWindow
             : engineID == "piper" ? Services.PiperService.Catalog.FirstOrDefault(v => v.Id == Model.CurrentNarrationVoice())?.LanguageLabel ?? "Unknown"
             : inspectorVoiceLanguage;
         var engine = Models.NarrationVoiceFormatting.EngineDisplayName(engineID);
-        var voice = Models.NarrationVoiceFormatting.VoiceDisplayName(Model.CurrentNarrationVoice());
+        var voice = Models.NarrationVoiceFormatting.VoiceDisplayName(Model.CurrentNarrationVoiceLabel());
         InspectorSpeechEngine.Text = "Engine: " + engine;
         InspectorSpeechLanguage.Text = "Language: " + language;
         InspectorSpeechVoice.Text = "Voice: " + voice;

@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
     private bool youtubeMetadataUpdating;
     private bool ready;
     private bool windowClosed;
+    private readonly System.Threading.CancellationTokenSource billingMonitor = new();
     private readonly bool openedAsEditor;
     private readonly TaskCompletionSource<bool> windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Segment? highlightedSegment;
@@ -127,6 +128,8 @@ public sealed partial class MainWindow : Window
         Views.WindowAppearance.ApplyMaterial(this);
         ActiveExports.Observe(Model, this, () => !SharedVideoRing.IsActive);
         Model.PropertyChanged += UpdateStatusFooter;
+        _ = Model.BillingCommandAsync("account-dashboard");
+        _ = Model.MonitorWalletAsync(billingMonitor.Token);
         DeletionActivity.Changed += DeletionActivityChanged;
         CloudImportActivity.Changed += DeletionActivityChanged;
         Model.ConnectivityNotification += ShowConnectivityNoticeAsync;
@@ -192,6 +195,7 @@ public sealed partial class MainWindow : Window
             ConnectivityService.Shared.Active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (ConnectivityService.Shared.Active) {
                 ConnectivityService.Shared.Check();
+                _ = Model.BillingCommandAsync("account-dashboard");
                 QueueGenerationAnnouncement();
             }
             if (ready) RefreshProjectIntegrity();
@@ -201,6 +205,7 @@ public sealed partial class MainWindow : Window
             DeletionActivity.Changed -= DeletionActivityChanged;
             CloudImportActivity.Changed -= DeletionActivityChanged;
             windowClosed = true;
+            billingMonitor.Cancel();
             windowReady.TrySetResult(false);
             ready = false;
             ConnectivityService.Shared.Changed -= ConnectivityChanged;
@@ -265,7 +270,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateStatusFooter(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
+        if (e.PropertyName is nameof(Model.BillingSummary) or nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
             UpdateInspectorAIProcessing();
         if (e.PropertyName == nameof(Model.ProjectFilterAIProviders)) UpdateDesktopMenuStates();
         if (e.PropertyName == nameof(Model.ProjectFilterLanguages)) { RefreshLanguageFilters(); UpdateDesktopMenuStates(); }
@@ -1870,12 +1875,12 @@ public sealed partial class MainWindow : Window
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE7BA", FontSize = 13 }, new TextBlock { Text = "Read Frame Text at Start" } } },
             IsEnabled = Model.CanUseAI
         };
-        ToolTipService.SetToolTip(ocrButton, Model.HasApiKey ? "Read text from the video frame at the segment start time and use it as the description" : "Configure your Gemini API key in Settings (Gemini API tab) to enable frame OCR");
+        ToolTipService.SetToolTip(ocrButton, Model.CanUseAI ? "Read text from the video frame at the segment start time and use it as the description" : "Connect an AI provider or use Vidi credits to read frame text");
         ocrPanel.Children.Add(ocrStatus);
         ocrPanel.Children.Add(ocrButton);
         ocrButton.Click += async (_, _) =>
         {
-            if (!Model.HasApiKey)
+            if (!Model.CanUseAI)
             {
                 await ShowSettingsSectionAsync(3);
                 return;
@@ -2275,7 +2280,7 @@ public sealed partial class MainWindow : Window
     }
     private async void Rewrite_Click(object sender, RoutedEventArgs e)
     {
-        if (!Model.HasApiKey) { await ShowSettingsSectionAsync(3); return; }
+        if (!Model.CanUseTextAI) { await ShowSettingsSectionAsync(3); return; }
         if (((sender as FrameworkElement)?.Tag as Segment ?? Segments.SelectedItem as Segment) is { IsDescription: true } c) await Model.RunAsync("rewrite-cue", new[] { "--segment", c.Id });
     }
     private void PreviewNarration_Click(object sender, RoutedEventArgs e) => SegmentPreview_Click(sender, e);
@@ -2283,7 +2288,7 @@ public sealed partial class MainWindow : Window
     { if (((sender as FrameworkElement)?.Tag as Segment ?? Segments.SelectedItem as Segment) is { IsDescription: true } c && await Confirm("Delete narration", "Remove this segment's saved audio?", "Delete")) { StopSegmentPreview(); await Model.RunAsync("delete-segment-audio", new[] { "--segment", c.Id }); } }
     private async void Ocr_Click(object sender, RoutedEventArgs e)
     {
-        if (!Model.HasApiKey) { await ShowSettingsSectionAsync(3); return; }
+        if (!Model.CanUseAI) { await ShowSettingsSectionAsync(3); return; }
         video.Pause();
         var result = await Model.RunAsync("capture-frame", new[] { "--timestamp", Position.ToString(CultureInfo.InvariantCulture) });
         var evt = result.FirstOrDefault(x => x.Data.TryGetProperty("screenText", out _));
@@ -2635,6 +2640,31 @@ public sealed partial class MainWindow : Window
     private static string NormalizeSummaryText(string? text) =>
         (text ?? "").TrimStart('\uFEFF').Replace("\r\n", "\n").Replace('\r', '\n');
 
+    private void SetAiAccessAction(Button button, string title, string icon, Action invoke)
+    {
+        button.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8,
+            Children = { Views.MenuIcons.Create(icon), new TextBlock { Text = title } } };
+        AutomationProperties.SetName(button, title);
+        var menu = Views.MenuAccessKeys.Create();
+        var item = new MenuFlyoutItem { Text = title, Icon = Views.MenuIcons.Create(icon) };
+        item.Click += (_, _) => { if (button.IsEnabled && button.Visibility == Visibility.Visible) invoke(); };
+        menu.Items.Add(item);
+        button.ContextFlyout = menu;
+    }
+    private async void AiAccessAccount_Click(object sender, RoutedEventArgs e) => await OpenAiAccountAccessAsync();
+    private async Task OpenAiAccountAccessAsync()
+    {
+        if (Model.BillingBusy || !Model.BillingNeedsSignInOrCredits) return;
+        if (Model.BillingSignedIn)
+        {
+            await ShowSettingsSectionAsync(Views.SettingsDialog.AccountSection);
+        }
+        else
+        {
+            await Model.BillingCommandAsync("account-sign-in");
+            if (Model.BillingSignedIn) Activate();
+        }
+    }
     private async void OpenGeminiSettings_Click(object sender, RoutedEventArgs e) => await ShowSettingsSectionAsync(3);
 
     private async void AiRetry_Click(object sender, RoutedEventArgs e)
@@ -2713,19 +2743,19 @@ public sealed partial class MainWindow : Window
 
         if (ApiKeyWarningBar != null)
         {
-            ApiKeyWarningBar.IsOpen = !hasKey && !privateYouTube;
-            if (isInvalid)
-            {
-                ApiKeyWarningBar.Severity = InfoBarSeverity.Error;
-                ApiKeyWarningBar.Title = "Gemini API Key Invalid";
-                ApiKeyWarningBar.Message = "Your Gemini API key was rejected by Google as invalid. Enter a valid API key in Settings to enable AI features.";
-            }
-            else
-            {
-                ApiKeyWarningBar.Severity = InfoBarSeverity.Warning;
-                ApiKeyWarningBar.Title = Model.ActiveAIConnection == AiConnection.Developer ? "Verified Gemini API Key Required" : "Gemini API Key Required";
-                ApiKeyWarningBar.Message = Model.ActiveAIConnection == AiConnection.Developer ? "Verify your Gemini Developer API key in Settings > AI to enable AI features." : "Enter your personal Gemini API key in Settings to generate transcripts, summaries, audio descriptions, and narration.";
-            }
+            var invalidWarning = isInvalid && !Model.BillingHasAvailableCredits && Model.Settings.Get("aiProvider") != "vidi";
+            var accessWarning = !hasKey && !Model.Settings.HasPersonalGeminiKey && Model.BillingNeedsSignInOrCredits;
+            ApiKeyWarningBar.IsOpen = !privateYouTube && (invalidWarning || accessWarning);
+            ApiKeyWarningBar.Severity = invalidWarning ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
+            ApiKeyWarningBar.Title = invalidWarning ? "Gemini API key invalid" : "AI access required";
+            ApiKeyWarningBar.Message = invalidWarning ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
+                Model.BillingSignedIn ? "Add Vidi credits or enter a Gemini API key in AI Settings." :
+                "Sign in to Vidi Account to use credits, or enter a Gemini API key in AI Settings.";
+            AiAccessAccountAction.Visibility = accessWarning ? Visibility.Visible : Visibility.Collapsed;
+            AiAccessAccountAction.IsEnabled = !Model.BillingBusy;
+            SetAiAccessAction(AiAccessAccountAction, Model.BillingSignedIn ? "Open Billing…" : "Sign in",
+                Model.BillingSignedIn ? "Account and billing" : "account-sign-in", () => _ = OpenAiAccountAccessAsync());
+            SetAiAccessAction(AiAccessSettingsAction, "AI Settings…", "settings", () => _ = ShowSettingsSectionAsync(3));
         }
 
         if (AiWarningBar != null)

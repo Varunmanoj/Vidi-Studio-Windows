@@ -27,7 +27,10 @@ public sealed partial class SettingsDialog : Window
     private Window owner;
     private readonly ScrollViewer sectionHost;
     private ListView? sectionList;
-    private int SelectedSection => (sectionList?.SelectedItem as ListViewItem)?.Tag is int section ? section : -1;
+    internal const int AccountSection = 9;
+    private int SelectedSection { get; set; } = -1;
+    private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? accountNavigation;
+    private Action<int>? renderSection;
     private ListViewItem? developerPromptsItem;
     private StackPanel? currentSectionPanel;
     private int requestedSection;
@@ -211,40 +214,65 @@ public sealed partial class SettingsDialog : Window
     internal int SelectedSectionForSmokeTest => SelectedSection;
     internal void VerifyDeveloperModeGateForSmokeTest()
     {
-        NavigateForSmokeTest(0);
-        if (developerPromptsItem?.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Developer prompts must be hidden until Developer mode is enabled.");
-        SelectSection(4);
-        if (SelectedSectionForSmokeTest == 4)
-            throw new InvalidOperationException("Developer prompts opened while Developer mode was off.");
-        draft["developerMode"] = true; UpdateDeveloperPromptsVisibility();
-        if (developerPromptsItem.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Developer mode did not reveal Developer prompts.");
-        SelectSection(4);
-        if (SelectedSectionForSmokeTest != 4)
-            throw new InvalidOperationException("Developer prompts did not open after Developer mode was enabled.");
-        draft["developerMode"] = false; UpdateDeveloperPromptsVisibility();
-        if (developerPromptsItem.Visibility != Visibility.Collapsed || SelectedSectionForSmokeTest != 0)
-            throw new InvalidOperationException("Turning Developer mode off did not hide Developer prompts.");
+        var key = developerModeKeyForSmoke;
+        var previousMode = draft["developerMode"]?.DeepClone();
+        try
+        {
+            developerModeKeyForSmoke = false;
+            draft["developerMode"] = true;
+            UpdateDeveloperPromptsVisibility();
+            NavigateForSmokeTest(0);
+            if ((developerModeToggle?.IsEnabled != false || developerModeToggle.IsOn || developerPromptsItem?.Visibility != Visibility.Collapsed))
+                throw new InvalidOperationException("Developer controls must be unavailable without a personal key.");
+            developerModeKeyForSmoke = true;
+            draft["developerMode"] = true;
+            UpdateDeveloperPromptsVisibility();
+            if (developerModeToggle?.IsEnabled != true || !developerModeToggle.IsOn || developerPromptsItem?.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Developer mode did not enable with a personal key.");
+            SelectSection(4);
+            if (SelectedSectionForSmokeTest != 4)
+                throw new InvalidOperationException("Developer prompts did not open after Developer mode was enabled.");
+            developerModeKeyForSmoke = false;
+            UpdateDeveloperPromptsVisibility();
+            if ((developerPromptsItem?.Visibility != Visibility.Collapsed || SelectedSectionForSmokeTest != 0))
+                throw new InvalidOperationException("Removing the last key did not hide Developer prompts.");
+        }
+        finally
+        {
+            developerModeKeyForSmoke = key;
+            draft["developerMode"] = previousMode;
+            UpdateDeveloperPromptsVisibility();
+        }
     }
     internal async Task VerifyAdvancedOptionsForSmokeTestAsync()
     {
-        draft["developerMode"] = false; UpdateDeveloperPromptsVisibility();
-        NavigateForSmokeTest(5);
-        if (storageAdvancedControls.Visibility != Visibility.Collapsed || storageAdvancedControls.Children.Count == 0)
-            throw new InvalidOperationException("Executable paths must be hidden until Developer mode is enabled.");
-        draft["developerMode"] = true; UpdateDeveloperPromptsVisibility();
-        if (storageAdvancedControls.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Developer mode did not reveal the executable paths.");
-        NavigateForSmokeTest(2);
-        mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "sapi5");
-        await RefreshVoices();
-        if (sapiHost.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Developer mode did not reveal the optional SAPI host field.");
-        draft["developerMode"] = false; UpdateDeveloperPromptsVisibility();
-        if (sapiHost.Visibility != Visibility.Collapsed)
-            throw new InvalidOperationException("Turning Developer mode off did not hide the optional SAPI host field.");
-        NavigateForSmokeTest(0);
+        var key = developerModeKeyForSmoke;
+        try
+        {
+            developerModeKeyForSmoke = true;
+            draft["developerMode"] = false; UpdateDeveloperPromptsVisibility();
+            NavigateForSmokeTest(5);
+            if (storageAdvancedControls.Visibility != Visibility.Collapsed || storageAdvancedControls.Children.Count == 0)
+                throw new InvalidOperationException("Executable paths must be hidden until Developer mode is enabled.");
+            draft["developerMode"] = true; UpdateDeveloperPromptsVisibility();
+            if (storageAdvancedControls.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Developer mode did not reveal the executable paths.");
+            NavigateForSmokeTest(2);
+            mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "sapi5");
+            await RefreshVoices();
+            if (sapiHost.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("Developer mode did not reveal the optional SAPI host field.");
+            draft["developerMode"] = false; UpdateDeveloperPromptsVisibility();
+            if (sapiHost.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Turning Developer mode off did not hide the optional SAPI host field.");
+        }
+        finally
+        {
+            developerModeKeyForSmoke = key;
+            draft["developerMode"] = false;
+            UpdateDeveloperPromptsVisibility();
+            NavigateForSmokeTest(0);
+        }
     }
 #endif
     private readonly StudioViewModel model;
@@ -312,7 +340,7 @@ public sealed partial class SettingsDialog : Window
     private List<Voice> voices = new();
     public SettingsDialog(StudioViewModel model, Window window, int initialSection = 0, StudioProject? projectTarget = null)
     {
-        if (initialSection < 0 || initialSection > 8) throw new ArgumentOutOfRangeException(nameof(initialSection));
+        if (initialSection < 0 || initialSection > AccountSection) throw new ArgumentOutOfRangeException(nameof(initialSection));
         soundPreview = new(action => DispatcherQueue.TryEnqueue(() => action()));
         soundPreview.Changed += UpdateSoundPreviewControls;
         requestedSection = initialSection;
@@ -323,10 +351,10 @@ public sealed partial class SettingsDialog : Window
         this.model = model; draft = model.Settings.Data.DeepClone().AsObject();
         draft["sarvamApiKey"] = model.Settings.Get("sarvamApiKey");
         // Developer prompts stay hidden until the user enables Developer mode in Appearance.
-        if (requestedSection == 4 && !DeveloperModeEnabled) requestedSection = 0;
         // Seed the key box from Windows Credential Manager; it is never part of config.json.
         var savedApiKey = model.Settings.Get("apiKey");
         if (savedApiKey.Length > 0) draft["apiKey"] = savedApiKey;
+        if (requestedSection == 4 && !DeveloperModeEnabled) requestedSection = 0;
         autoApply = new SettingsAutoApply(draft);
         Title = "Vidi Studio Settings";
         WindowAppearance.ApplyIcon(this);
@@ -344,8 +372,8 @@ public sealed partial class SettingsDialog : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "settings-page-title");
         Grid.SetRow(heading, 1); Grid.SetColumn(heading, 1); layout.Children.Add(heading);
         var sections = new ListView { SelectionMode = ListViewSelectionMode.Single };
-        var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About", "YouTube Accounts" };
-        var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946", "\uE714" };
+        var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About", "YouTube Accounts", "Account and billing" };
+        var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946", "\uE714", "\uE8C7" };
         // Keep section IDs stable for menu/navigation callers while matching the Mac sidebar order.
         foreach (var i in new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 })
         {
@@ -373,10 +401,35 @@ public sealed partial class SettingsDialog : Window
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(host, 1); Grid.SetRow(host, 2); layout.Children.Add(sections); layout.Children.Add(host);
+        var accountLabel = labels[AccountSection];
+        var accountContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        accountContent.Children.Add(MenuIcons.Create(accountLabel));
+        accountContent.Children.Add(new TextBlock { Text = accountLabel, TextWrapping = TextWrapping.Wrap });
+        var accountButton = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
+        {
+            Content = accountContent,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Padding = new Thickness(8, 7, 8, 7),
+            Margin = new Thickness(0, 8, 0, 0),
+            MinHeight = 40,
+        };
+        accountNavigation = accountButton;
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(accountButton, accountLabel);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(accountButton, "settings-account-navigation");
+        var accountMenu = new MenuFlyout();
+        var accountMenuItem = new ToggleMenuFlyoutItem { Text = accountLabel, Icon = MenuIcons.Create(accountLabel) };
+        accountMenuItem.Click += (_, _) => SelectSection(AccountSection);
+        accountMenu.Opening += (_, _) => accountMenuItem.IsChecked = SelectedSection == AccountSection;
+        accountMenu.Items.Add(accountMenuItem);
+        accountButton.ContextFlyout = accountMenu;
+        accountButton.Click += (_, _) => SelectSection(AccountSection);
+        Grid.SetRow(accountButton, 3);
+        layout.Children.Add(accountButton);
         var footer = new StackPanel { Spacing = 6, Margin = new Thickness(0, 12, 0, 0) };
         footer.Children.Add(status);
         footer.Children.Add(autoApplyError);
-        Grid.SetRow(footer, 3); Grid.SetColumnSpan(footer, 2); layout.Children.Add(footer);
+        Grid.SetRow(footer, 3); Grid.SetColumn(footer, 1); layout.Children.Add(footer);
         var progress = new ProgressOverlay();
         Grid.SetRowSpan(progress, 4); Grid.SetColumnSpan(progress, 2); layout.Children.Add(progress);
         progress.Observe(model, this);
@@ -423,15 +476,12 @@ public sealed partial class SettingsDialog : Window
         layout.ActualThemeChanged += (_, _) => UpdateWindowTitleBar();
         sections.SelectionChanged += (_, _) =>
         {
-            // Developer prompts is hidden unless Developer mode is on in Appearance.
-            var section = SelectedSection;
+            if (sections.SelectedItem is ListViewItem { Tag: int section }) SelectSection(section);
+        };
+        renderSection = section =>
+        {
             focusHelpShortcutSearch = null;
-            if (section < 0) return;
-            if (section == 4 && !DeveloperModeEnabled)
-            {
-                SelectSection(0);
-                return;
-            }
+            developerModeToggle = null;
             soundPreview.Stop();
             if (sampleState != SampleState.Stopped) StopSample(false);
             // Release retained Narration controls while their nested rows are still
@@ -452,6 +502,7 @@ public sealed partial class SettingsDialog : Window
                 case 0:
                     BuildAppearance(panel);
                     break;
+                case AccountSection: BuildBilling(panel); break;
                 case 1: BuildProjects(panel); break;
                 case 2: BuildNarration(panel); break;
                 case 3: BuildGemini(panel); break;
@@ -497,9 +548,29 @@ public sealed partial class SettingsDialog : Window
         // Reassert activation after a menu flyout returns focus to its originating editor.
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => { if (!closed) Activate(); });
     }
-    private bool DeveloperModeEnabled => SettingsStore.GetBool(draft["developerMode"], model.Settings.GetBool("developerMode"));
+#if DEBUG
+    private bool? developerModeKeyForSmoke;
+#endif
+    private bool HasPersonalGeminiKey
+    {
+        get
+        {
+#if DEBUG
+            if (developerModeKeyForSmoke is bool available) return available;
+#endif
+            return !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) || CredentialStore.Vertex.ContainsValue();
+        }
+    }
+    private bool DeveloperModeEnabled => HasPersonalGeminiKey && SettingsStore.GetBool(draft["developerMode"]);
+    private ToggleSwitch? developerModeToggle;
     private void UpdateDeveloperPromptsVisibility()
     {
+        var hasKey = HasPersonalGeminiKey;
+        if (!hasKey) draft["developerMode"] = false;
+        if (developerModeToggle != null) {
+            developerModeToggle.IsEnabled = hasKey;
+            developerModeToggle.IsOn = DeveloperModeEnabled;
+        }
         if (developerPromptsItem != null)
             developerPromptsItem.Visibility = DeveloperModeEnabled ? Visibility.Visible : Visibility.Collapsed;
         if (!DeveloperModeEnabled && SelectedSection == 4) SelectSection(0);
@@ -515,10 +586,14 @@ public sealed partial class SettingsDialog : Window
     {
         if (section == 4 && !DeveloperModeEnabled) section = 0;
         var item = sectionList?.Items.OfType<ListViewItem>().FirstOrDefault(item => item.Tag is int id && id == section);
-        if (item == null)
+        if (section != AccountSection && item == null)
             throw new ArgumentOutOfRangeException(nameof(section));
         requestedSection = section;
-        sectionList!.SelectedItem = item;
+        var changed = SelectedSection != section;
+        SelectedSection = section;
+        if (accountNavigation != null) accountNavigation.IsChecked = section == AccountSection;
+        if (sectionList != null && !ReferenceEquals(sectionList.SelectedItem, item)) sectionList.SelectedItem = item;
+        if (changed) renderSection?.Invoke(section);
     }
     public void Hide() { if (ApplyPreferences()) Close(); }
     private void ApplyWindowTheme(string theme)
@@ -588,7 +663,7 @@ public sealed partial class SettingsDialog : Window
     {
         SettingsStore.NormalizeNarrationPlayback(draft);
         if (narrationPlaybackChoice is not { } field) return;
-        field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs");
+        field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("vidi" or "gemini" or "sarvam" or "elevenlabs");
         field.SelectedItem = ((IEnumerable<PlaybackOption>)field.ItemsSource)
             .First(option => option.Id == SettingsStore.GetString(draft["narrationPlayback"], "generated"));
     }
@@ -635,8 +710,8 @@ public sealed partial class SettingsDialog : Window
     private bool narrationBuilt;
     private void UpdateNarrationEngineOptions()
     {
-        var provider = SettingsStore.GetString(draft["ttsMode"], "windows-core");
-        var options = new List<SpeechEngineOption> { new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
+        var provider = SettingsStore.GetString(draft["ttsMode"], "vidi");
+        var options = new List<SpeechEngineOption> { new("vidi", "Vidi Account"), new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
             new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
         if (mode.ItemsSource is not IEnumerable<SpeechEngineOption> existing)
         {
@@ -707,6 +782,18 @@ public sealed partial class SettingsDialog : Window
                     if (row.Children.Contains(field)) row.Children.Remove(field);
         }
     }
+    private MenuFlyout CreateSpeechEngineMenu()
+    {
+        var menu = MenuAccessKeys.Create();
+        foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
+        {
+            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create(option.Id == "vidi" ? "Account" : "Voices") };
+            item.Click += (_, _) => { if (mode.IsEnabled) mode.SelectedItem = option; };
+            menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = mode.IsEnabled; };
+            menu.Items.Add(item);
+        }
+        return menu;
+    }
     private ToggleSwitch? exportSoundControl, generationSoundControl, copySoundControl;
     private void BuildNarration(StackPanel panel)
     {
@@ -728,7 +815,7 @@ public sealed partial class SettingsDialog : Window
                 StopSample(false);
                 draft["ttsMode"] = selected.Id;
                 UpdateNarrationPlaybackChoice();
-                if (selected.Id is not ("gemini" or "sarvam" or "elevenlabs")) draft["systemVoice"] = SettingsStore.GetString(draft[VoiceKey(selected.Id)]);
+                if (selected.Id is not ("vidi" or "gemini" or "sarvam" or "elevenlabs")) draft["systemVoice"] = SettingsStore.GetString(draft[VoiceKey(selected.Id)]);
                 await WarnSelectedVoiceAsync();
                 await RefreshVoices();
             };
@@ -754,6 +841,8 @@ public sealed partial class SettingsDialog : Window
         var narrationGroup = AddNarrationGroup(panel, "Narration");
         mode.Header = null;
         mode.MinWidth = 0; mode.MaxWidth = 360;
+        AutomationProperties.SetAutomationId(mode, "speech-engine");
+        mode.ContextFlyout ??= CreateSpeechEngineMenu();
         AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true);
         AddPlaybackChoice(narrationGroup);
         AddSoundPreference(narrationGroup, "Sound when narration is off", "soundWhenNarrationOff", "Boink3", "narration-off-sound", "narration-off-sound-menu");
@@ -804,7 +893,7 @@ public sealed partial class SettingsDialog : Window
         IconButtonContent.Set(sampleStopButton,"Stop Sample",Symbol.Stop);
         nativePreparingRing = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed };
         controls.Children.Add(sampleStopButton); controls.Children.Add(nativePreparingRing);
-        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && ((mode.SelectedItem as SpeechEngineOption)?.Id != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
+        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && ((mode.SelectedItem as SpeechEngineOption)?.Id != "vidi" && ((mode.SelectedItem as SpeechEngineOption)?.Id != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini))),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
         UpdateSampleControls();
         nativeSampleButtons = controls;
         sampleRows.Children.Add(GeminiRowDivider()); sampleRows.Children.Add(controls);
@@ -842,7 +931,7 @@ public sealed partial class SettingsDialog : Window
             };
             IconButtonContent.Set(samplePlayButton,sampleTitle,sampleState != SampleState.Stopped ? Symbol.Stop : Symbol.Play);
             var provider = (mode.SelectedItem as SpeechEngineOption)?.Id ?? "windows-core";
-            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));
+            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && provider != "vidi" && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));
             if (provider == "piper") samplePlayButton.IsEnabled &= PiperService.IsVoiceDownloaded(SettingsStore.GetString(draft["piperVoice"]));
         }
         nativePreparingRing.IsActive = sampleState == SampleState.Generating;
@@ -897,7 +986,7 @@ public sealed partial class SettingsDialog : Window
             "piper" => "Downloaded Piper voice",
             _ => "Windows OneCore voice"
         };
-        localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
+        localSpeechControls.Visibility = provider is "vidi" or "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
         sapiHost.Visibility = provider == "sapi5" && DeveloperModeEnabled ? Visibility.Visible : Visibility.Collapsed;
         UpdateVoiceEngineVisibility(provider);
         UpdateGeminiVoiceControls(provider);
@@ -907,7 +996,7 @@ public sealed partial class SettingsDialog : Window
         voices = new();
         try
         {
-            if (provider is "sarvam" or "elevenlabs") return;
+            if (provider is "vidi" or "sarvam" or "elevenlabs") return;
             if (provider == "gemini")
             {
                 voices = GeminiVoices.Prebuilt.ToList();

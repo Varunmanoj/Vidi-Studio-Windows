@@ -67,13 +67,13 @@ public sealed partial class SettingsDialog
         if (elevenCard != null) elevenCard.Visibility = provider == "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
         if (provider == "elevenlabs") { if (elevenFields.Children.Count == 0) BuildElevenFields(); if (elevenModels.Count == 0 && !elevenChecking) _ = RefreshElevenLabs(); } else StopElevenDemo();
         sarvamControls.Visibility = provider == "sarvam" ? Visibility.Visible : Visibility.Collapsed;
-        summaryVoiceControls.Visibility = provider is "sarvam" or "gemini" or "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
+        summaryVoiceControls.Visibility = provider is "vidi" or "sarvam" or "gemini" or "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
         if (sarvamSettingsCard != null) sarvamSettingsCard.Visibility = sarvamControls.Visibility;
         if (summarySettingsCard != null) summarySettingsCard.Visibility = summaryVoiceControls.Visibility;
         foreach (var control in new[] { nativeVoiceGroup, nativeSample, nativeSampleButtons })
             if (control != null) control.Visibility = provider is "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
         if (provider == "sarvam") { BuildSarvamSettings(); if (!sarvamModelsRequested) { sarvamModelsRequested = true; _ = RefreshSarvamModelsAsync(); if (!string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["sarvamApiKey"])) && SettingsStore.GetString(draft["sarvamKeyStatus"]) != "verified") sarvamKeyTimer?.Start(); } } else StopSarvamDemo();
-        if (provider is "sarvam" or "gemini" or "elevenlabs") BuildSummarySpeechSettings();
+        if (provider is "vidi" or "sarvam" or "gemini" or "elevenlabs") BuildSummarySpeechSettings();
     }
 
     private ComboBox SpeechChoiceControl(StackPanel panel, string title, string id, string value,
@@ -182,15 +182,24 @@ public sealed partial class SettingsDialog
         sarvamControls.Children.Remove(passwordRow); sarvamControls.Children.Insert(1,passwordRow);
         sarvamCheckKeyButton = SpeechAction(sarvamControls,sarvamKeyChecking ? "Checking API Key…" : "Check API Key","sarvam-key-check",async () => { sarvamKeyTimer?.Stop(); await CheckSarvamKeyAsync(); },password.Password.Trim().Length > 0 && !sarvamKeyChecking);
         SpeechAction(sarvamControls,"Open Sarvam API Keys","sarvam-key-dashboard", async () => await Windows.System.Launcher.LaunchUriAsync(new Uri("https://indus.sarvam.ai/key-management")));
+        var personalChoices = new StackPanel();
+        sarvamControls.Children.Add(personalChoices);
+        void UpdateFunding()
+        {
+            var personal = !string.IsNullOrWhiteSpace(password.Password);
+            personalChoices.Visibility = personal ? Visibility.Visible : Visibility.Collapsed;
+        }
+        password.PasswordChanged += (_, _) => UpdateFunding();
+        UpdateFunding();
         var modelChoices = sarvamModelOptions.ToList();
         if (!modelChoices.Any(m => m.Id == modelId)) modelChoices.Add((modelId,SarvamSpeech.ModelLabel(modelId)));
-        SpeechChoiceControl(sarvamControls,"Model","sarvam-model",modelId,modelChoices, value => { draft["sarvamSpeech"]!["model"] = value; sarvamVoiceSearch = ""; sarvamVoiceStyle = "all"; sarvamVoiceSort = "name"; BuildSarvamSettings(); });
-        SpeechAction(sarvamControls,sarvamModelsRefreshing ? "Refreshing Models…" : "Refresh Models","sarvam-models-refresh",async () => await RefreshSarvamModelsAsync(),!sarvamModelsRefreshing);
-        if (sarvamModelStatus.Length > 0) sarvamControls.Children.Add(new TextBlock { Text = sarvamModelStatus });
+        SpeechChoiceControl(personalChoices,"Model","sarvam-model",modelId,modelChoices, value => { draft["sarvamSpeech"]!["model"] = value; sarvamVoiceSearch = ""; sarvamVoiceStyle = "all"; sarvamVoiceSort = "name"; BuildSarvamSettings(); });
+        SpeechAction(personalChoices,sarvamModelsRefreshing ? "Refreshing Models…" : "Refresh Models","sarvam-models-refresh",async () => await RefreshSarvamModelsAsync(),!sarvamModelsRefreshing);
+        if (sarvamModelStatus.Length > 0) personalChoices.Children.Add(new TextBlock { Text = sarvamModelStatus });
         var knownModel = SarvamSpeech.Models.Contains(modelId);
         var language = SettingsStore.GetString(profile["language"],"en-IN");
         var languages = (knownModel ? SarvamSpeech.Catalog.Voices.Where(v => v.Model == modelId).SelectMany(v => v.Languages).Distinct() : SarvamSpeech.Catalog.Languages.Keys).OrderBy(c => SarvamSpeech.Catalog.Languages.GetValueOrDefault(c,c));
-        SpeechChoiceControl(sarvamControls,"Narration language","sarvam-language",language,languages.Select(c => (c,SarvamSpeech.Catalog.Languages.GetValueOrDefault(c,c))), value => {
+        SpeechChoiceControl(personalChoices,"Narration language","sarvam-language",language,languages.Select(c => (c,SarvamSpeech.Catalog.Languages.GetValueOrDefault(c,c))), value => {
             profile["language"] = value;
             sarvamVoiceSearch = ""; sarvamVoiceStyle = "all"; sarvamVoiceSort = "name";
             if (knownModel && !SarvamSpeech.Catalog.Voices.Any(v => v.Model == modelId && v.Languages.Contains(value) && v.Id == SettingsStore.GetString(profile["voice"])))
@@ -199,33 +208,33 @@ public sealed partial class SettingsDialog
         });
         var voices = SarvamSpeech.Catalog.Voices.Where(v => v.Model == modelId && v.Languages.Contains(language)).ToArray();
         if (knownModel) BuildSarvamVoiceBrowser(profile,modelId);
-        else sarvamControls.Children.Add(new TextBlock { Text = "Default voice" });
+        else personalChoices.Children.Add(new TextBlock { Text = "Default voice" });
         if (knownModel) {
-        SpeechAdjustmentControl(sarvamControls,"Speaking speed","sarvam-pace",profile,"pace",1,modelId == "bulbul:v2" ? .3 : .5,modelId == "bulbul:v2" ? 3 : 2);
+        SpeechAdjustmentControl(personalChoices,"Speaking speed","sarvam-pace",profile,"pace",1,modelId == "bulbul:v2" ? .3 : .5,modelId == "bulbul:v2" ? 3 : 2);
         if (modelId == "bulbul:v2")
         {
-            SpeechAdjustmentControl(sarvamControls,"Pitch","sarvam-pitch",profile,"pitch",0,-.75,.75);
-            SpeechAdjustmentControl(sarvamControls,"Loudness","sarvam-loudness",profile,"loudness",1,.3,3);
+            SpeechAdjustmentControl(personalChoices,"Pitch","sarvam-pitch",profile,"pitch",0,-.75,.75);
+            SpeechAdjustmentControl(personalChoices,"Loudness","sarvam-loudness",profile,"loudness",1,.3,3);
             var toggle = new ToggleSwitch { Header = "Normalize text", IsOn = SettingsStore.GetBool(profile["preprocessing"]) };
             toggle.Toggled += (_, _) => profile["preprocessing"] = toggle.IsOn;
             var menu = MenuAccessKeys.Create(); var item = new ToggleMenuFlyoutItem { Text = "Normalize text", Tag = "sarvam-preprocessing", Icon = new FontIcon { Glyph = "\uE767" } };
             item.Click += (_, _) => toggle.IsOn = item.IsChecked; menu.Opening += (_, _) => item.IsChecked = toggle.IsOn;
-            menu.Items.Add(item); toggle.ContextFlyout = menu; sarvamControls.Children.Add(toggle);
+            menu.Items.Add(item); toggle.ContextFlyout = menu; personalChoices.Children.Add(toggle);
         }
-        else SpeechAdjustmentControl(sarvamControls,"Expressiveness","sarvam-temperature",profile,"temperature",.6,.01,1,.01);
+        else SpeechAdjustmentControl(personalChoices,"Expressiveness","sarvam-temperature",profile,"temperature",.6,.01,1,.01);
         var rates = modelId == "bulbul:v2" ? new[] {8000,16000,22050,24000} : new[] {8000,16000,22050,24000,32000,44100,48000};
-        SpeechChoiceControl(sarvamControls,"Sample rate","sarvam-sample-rate",SettingsStore.GetDouble(profile["sampleRate"],22050).ToString(System.Globalization.CultureInfo.InvariantCulture),rates.Select(r => (r.ToString(),r + " Hz")), value => profile["sampleRate"] = int.Parse(value));
-        SpeechChoiceControl(sarvamControls,"Audio format","sarvam-codec",SettingsStore.GetString(profile["codec"],"wav"),new[] {"wav","mp3","aac","flac"}.Select(c => (c,c.ToUpperInvariant())), value => profile["codec"] = value);
+        SpeechChoiceControl(personalChoices,"Sample rate","sarvam-sample-rate",SettingsStore.GetDouble(profile["sampleRate"],22050).ToString(System.Globalization.CultureInfo.InvariantCulture),rates.Select(r => (r.ToString(),r + " Hz")), value => profile["sampleRate"] = int.Parse(value));
+        SpeechChoiceControl(personalChoices,"Audio format","sarvam-codec",SettingsStore.GetString(profile["codec"],"wav"),new[] {"wav","mp3","aac","flac"}.Select(c => (c,c.ToUpperInvariant())), value => profile["codec"] = value);
         }
         var sampleVoice = voices.FirstOrDefault(v => v.Id == SettingsStore.GetString(profile["voice"]));
         var demoStatus = new TextBlock();
-        sarvamPlayControl = SpeechAction(sarvamControls,"Play Sample","sarvam-sample-play", () => { if (sarvamDemoActive) StopSarvamDemo(); else if (sampleVoice != null) _ = PlaySarvamDemoAsync(sampleVoice,language,demoStatus); },sampleVoice != null);
+        sarvamPlayControl = SpeechAction(personalChoices,"Play Sample","sarvam-sample-play", () => { if (sarvamDemoActive) StopSarvamDemo(); else if (sampleVoice != null) _ = PlaySarvamDemoAsync(sampleVoice,language,demoStatus); },sampleVoice != null);
         SetVoiceSampleMenu(sarvamPlayControl,"sarvam-sample",() => CanPlaySarvamSample,() => { if (sampleVoice != null) _ = PlaySarvamDemoAsync(sampleVoice,language,demoStatus); },() => sarvamDemoActive,StopSarvamDemo);
-        sarvamStopControl = SpeechAction(sarvamControls,"Stop Sample","sarvam-sample-stop",StopSarvamDemo,false);
+        sarvamStopControl = SpeechAction(personalChoices,"Stop Sample","sarvam-sample-stop",StopSarvamDemo,false);
         sarvamStopControl.Visibility = Visibility.Collapsed;
-        sarvamControls.Children.Add(demoStatus);
+        personalChoices.Children.Add(demoStatus);
         SpeechActionsRow(sarvamControls,"sarvam-key-actions", sarvamCheckKeyButton!, SpeechItems<Button>(sarvamControls).Single(b => AutomationProperties.GetAutomationId(b) == "sarvam-key-dashboard"));
-        SpeechActionsRow(sarvamControls,"sarvam-sample-actions",sarvamPlayControl!,sarvamStopControl!,sarvamPreparingRing,demoStatus);
+        SpeechActionsRow(personalChoices,"sarvam-sample-actions",sarvamPlayControl!,sarvamStopControl!,sarvamPreparingRing,demoStatus);
         AutomationProperties.SetName(sarvamPreparingRing,"Preparing Sarvam sample");
         UpdateSarvamSampleControls();
     }

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -13,6 +14,45 @@ public sealed record EngineEvent(string Message, double? Progress, JsonElement D
 
 public sealed class EngineClient
 {
+    internal bool ManagedElevenLabs { get; set; }
+    internal string? GeminiModel { get; set; }
+    internal string? VertexModel { get; set; }
+    internal string? ManagedModel(string provider) => provider == "vidi" ? GeminiModel : null;
+    internal bool ManagedSarvam { get; set; }
+    internal Dictionary<string, string[]> ManagedAnalysisCatalog { get; set; } = new();
+    internal sealed record CreditVoices(string[] Models, Dictionary<string, string> Voices,
+        Dictionary<string, Dictionary<string, string>>? VoicesByModel = null)
+    {
+        internal Dictionary<string, string> ForModel(string model) => VoicesByModel?.GetValueOrDefault(model) ?? Voices;
+    }
+    internal string[] ManagedTranscriptionOptions { get; set; } = [];
+    internal Dictionary<string, CreditVoices> ManagedVoiceCatalog { get; set; } = new();
+    internal string[] ManagedAnalysisOptions(string provider)
+    {
+        if (ManagedAnalysisCatalog.TryGetValue(provider, out var options)) return options;
+        var fallback = provider == "vertex" ? VertexModel : GeminiModel;
+        return fallback is null ? [] : [fallback];
+    }
+    private Dictionary<string, string>? ManagedNarration(string engine, bool youtube)
+    {
+        if (!ManagedVoiceCatalog.TryGetValue(engine, out var catalog) ||
+            catalog.Models.Length == 0 || catalog.Voices.Count == 0) return null;
+        var selection = settings.Data["managedSelections"];
+        var modelKey = youtube && engine == "gemini" ? "narration.gemini.model.youtube" : "narration." + engine + ".model";
+        var savedModel = SettingsStore.GetString(selection?[modelKey]);
+        var model = catalog.Models.Contains(savedModel) ? savedModel : catalog.Models[0];
+        var voices = catalog.ForModel(model);
+        if (voices.Count == 0) return null;
+        var savedVoice = SettingsStore.GetString(selection?["narration." + engine + ".voice"]);
+        return new()
+        {
+            ["provider"] = engine == "gemini" ? "gemini_tts" : engine,
+            ["model"] = model,
+            ["voice"] = voices.ContainsKey(savedVoice) ? savedVoice : voices.Keys.Order(StringComparer.Ordinal).First()
+        };
+    }
+    internal Dictionary<string, string>? SelectedManagedNarration(string engine, bool youtube = false) =>
+        engine == "vidi" ? ManagedNarration(SettingsStore.ManagedNarrationProvider(settings.Data), youtube) : null;
     private readonly SettingsStore settings;
     private readonly SemaphoreSlim gate = new(1, 1);
     public EngineClient(SettingsStore settings) => this.settings = settings;
@@ -57,7 +97,7 @@ public sealed class EngineClient
         var geminiKey = (apiKey ?? settings.Get("apiKey")).Trim();
         var vertexKey = aiProvider == "vertex" && vertexAuth == "express" ? CredentialStore.Vertex.Read() : null;
         var snapshot = configPath == null && OnlineRequirements.RequiresAIConnection(requestArguments[0],
-            (narrationProvider ?? settings.Get("ttsMode")) == "gemini") ? settings.Data.DeepClone().AsObject() : null;
+            (narrationProvider ?? settings.Get("ttsMode")) is "vidi" or "gemini") ? settings.Data.DeepClone().AsObject() : null;
         var required = OnlineRequirements.Services(requestArguments[0], project, settings, requestArguments, narrationProvider);
         foreach (var service in required) ConnectivityService.Shared.Require(service);
         await gate.WaitAsync(cancellation);
@@ -86,7 +126,10 @@ public sealed class EngineClient
             start.Environment["VIDISTUDIO_CONFIG"] = configPath ?? temporaryConfig ?? SettingsStore.ConfigPath;
             // The Gemini key is held in Windows Credential Manager and handed to the engine per
             // process in the environment; it is never written to the config file on disk.
-            if (geminiKey.Length > 0) start.Environment["VIDISTUDIO_API_KEY"] = geminiKey;
+            start.Environment.Remove("VIDISTUDIO_API_KEY");
+            if (geminiKey.Length > 0 && (aiProvider != "vidi" ||
+                (narrationProvider ?? settings.Get("ttsMode")) == "gemini" && OnlineRequirements.NarrationCommand(requestArguments[0])))
+                start.Environment["VIDISTUDIO_API_KEY"] = geminiKey;
             start.Environment.Remove("VIDISTUDIO_YOUTUBE_OWNER_SUBJECT");
             var metadataIndex = requestArguments.IndexOf("--youtube-metadata");
             if (metadataIndex >= 0 && metadataIndex + 1 < requestArguments.Count)
@@ -100,11 +143,30 @@ public sealed class EngineClient
             start.Environment.Remove("VIDISTUDIO_VERTEX_KEY");
             if (vertexKey is { Length: > 0 })
                 start.Environment["VIDISTUDIO_VERTEX_KEY"] = vertexKey;
+            start.Environment.Remove("VIDISTUDIO_MANAGED_AI_MODEL");
+            if (project is { RequiresLocalYouTubePlayback: false, CloudVideo: null } && ManagedModel(aiProvider) is { } managedModel)
+            {
+                start.Environment["VIDISTUDIO_MANAGED_AI_MODEL"] = managedModel;
+                start.Environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = aiProvider == "vertex" ? "vertex" : "gemini";
+            }
+            start.Environment["VIDISTUDIO_MANAGED_AI_MODELS"] = JsonSerializer.Serialize(ManagedAnalysisOptions("gemini"));
+            start.Environment["VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS"] = JsonSerializer.Serialize(ManagedTranscriptionOptions);
+            start.Environment.Remove("VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS");
+            if (aiProvider == "vidi" && settings.GetBool("vertexConnected") &&
+                (requestArguments[0] == "vertex-check" || project?.CloudVideo != null && !OnlineRequirements.NarrationCommand(requestArguments[0])))
+                start.Environment["VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS"] = "1";
             var sarvamKey = settings.Get("sarvamApiKey").Trim();
             var elevenlabsKey = settings.Get("elevenlabsApiKey").Trim();
+            start.Environment.Remove("VIDISTUDIO_MANAGED_ELEVENLABS");
+            start.Environment.Remove("VIDISTUDIO_MANAGED_SARVAM");
+            start.Environment.Remove("VIDISTUDIO_MANAGED_NARRATION");
+            var voiceEngine = settings.Get("ttsMode");
+            if (SelectedManagedNarration(voiceEngine, project?.IsYouTube == true) is { } creditVoice)
+                start.Environment["VIDISTUDIO_MANAGED_NARRATION"] = JsonSerializer.Serialize(creditVoice);
             if (sarvamKey.Length > 0) start.Environment["VIDISTUDIO_SARVAM_API_KEY"] = sarvamKey;
             start.Environment.Remove("VIDISTUDIO_ELEVENLABS_API_KEY");
-            if (settings.Get("ttsMode") == "elevenlabs") start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = settings.Get("elevenlabsApiKey");
+            if (settings.Get("ttsMode") == "elevenlabs" && elevenlabsKey.Length > 0)
+                start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = elevenlabsKey;
             start.Environment["VIDISTUDIO_SPEECH_HOST"] = SpeechHost;
             start.Environment["VIDISTUDIO_PIPER_PATH"] = PiperService.RuntimePath;
             start.Environment["VIDISTUDIO_PIPER_VOICES"] = PiperService.VoicesPath;

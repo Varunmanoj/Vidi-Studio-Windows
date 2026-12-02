@@ -4,11 +4,11 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('BillingAccount.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Views/SettingsDialog.Gemini.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
-             'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs',
+WIN_FILES = ('ViewModels/StudioViewModel.Billing.cs', 'Views/SettingsDialog.Billing.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+             'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/CloudVideosDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Views/ExportDialog.cs')
 
@@ -43,6 +43,48 @@ def swift_blocks(text, name):
 def validate(source):
     def require(path, token, reason):
         if token not in source[path]: raise ValueError(path + ': ' + reason)
+
+    for field in ('Name', 'Email', 'Phone number', 'Available credits'):
+        require('Mac/BillingAccount.swift', f'LabeledContent("{field}",', 'show the signed-in account details')
+        require('Windows/Views/SettingsDialog.Billing.cs', f', "{field}",', 'show the signed-in account details')
+    require('Mac/SettingsView.swift', '.disabled(!studio.settings.hasPersonalGeminiKey)', 'disable Developer mode without a personal Gemini key')
+    require('Windows/Views/SettingsDialog.Appearance.cs', 'IsEnabled = HasPersonalGeminiKey', 'disable Developer mode without a personal Gemini key')
+    require('Mac/SettingsView.swift', '.safeAreaInset(edge: .bottom, spacing: 0) { accountNavigation }', 'anchor account navigation at the bottom')
+    require('Mac/SettingsView.swift', 'item == accountSection || sections.contains(item)', 'keep the account destination valid outside the settings list')
+    require('Windows/Views/SettingsDialog.cs', 'Grid.SetRow(accountButton, 3);', 'anchor account navigation at the bottom')
+    require('Mac/BillingAccount.swift', '}.textSelection(.enabled)\n                Section("Credits and usage")', 'keep the usage section with the signed-in profile')
+    require('Windows/Views/SettingsDialog.Billing.cs', 'CompactGroup(usage, "Credits and usage")', 'wrap the usage heading and card together')
+    require('Windows/Views/SettingsDialog.Billing.cs', 'usage.Visibility = signOut.Visibility = delete.Visibility = profile.Visibility', 'hide the usage section when signed out')
+    require('Windows/Views/SettingsDialog.Billing.cs', 'profile.Visibility = model.BillingSignedIn ? Visibility.Visible : Visibility.Collapsed', 'hide private profile rows when signed out')
+    billing_reason = 'the signed-in inspector billing card must scroll with wrapped, labeled rows'
+    mac_inspector = source['Mac/ContentView.swift'].split('struct ProcessingInspector: View {', 1)[1]
+    win_inspector = source['Windows/MainWindow.xaml'].split('x:Name="InspectorScrollViewer"', 1)[1].split('</ScrollViewer>', 1)[0]
+    if mac_inspector.index('ScrollView {') > mac_inspector.index('InspectorBillingUsage(account:') or 'x:Name="InspectorBillingUsage"' not in win_inspector:
+        raise ValueError(billing_reason)
+    for path, tokens in (
+        ('Mac/BillingAccount.swift', ('struct InspectorBillingUsage: View {', 'if account.signedIn {\n            GroupBox',
+                                     'creditRow("Available credits"', 'LabeledContent("Available credits", value: account.summary)',
+                                     '.fixedSize(horizontal: false, vertical: true)')),
+        ('Windows/MainWindow.LanguageResults.cs', ('InspectorBillingUsage.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed',
+                                                  'SetValue(InspectorAvailableCredits, "Available credits"')),
+        ('Windows/MainWindow.xaml', ('x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap"',
+                                    'x:Name="InspectorNarrationFunding" FontSize="12" TextWrapping="Wrap"')),
+        ('Windows/MainWindow.Accessibility.cs', ('VerifyBillingInspectorLayoutForSmokeTest(sections);',)),
+        ('Windows/Views/SettingsDialog.Billing.cs', ('ValueRow(credits, "Available credits", "billing-account-balance")',)),
+    ):
+        for token in tokens:
+            require(path, token, billing_reason)
+
+    for path in ('Mac/BillingAccount.swift', 'Windows/MainWindow.LanguageResults.cs', 'Windows/MainWindow.xaml',
+                 'Windows/Views/SettingsDialog.Billing.cs', 'Windows/ViewModels/StudioViewModel.Billing.cs'):
+        if 'Reserved credits' in source[path] or 'InspectorReservedCredits' in source[path]:
+            raise ValueError('billing presents more than one credit balance')
+
+    for path in ('Mac/BillingAccount.swift', 'Windows/ViewModels/StudioViewModel.Billing.cs'):
+        for label in ('On device · Free', 'No available credits', 'Gemini · Vidi credits'):
+            require(path, label, 'show the correct funding labels for available credits and local narration')
+        if '0 Vidi credits' in source[path]:
+            raise ValueError('funding labels must distinguish free narration from an empty wallet')
 
     headings = ('Project details', 'Transcript', 'Summary', 'Audio description details', 'Description origins', 'Create narration audio')
     for path, markers in (
@@ -249,14 +291,30 @@ def validate(source):
             'maxHeight: preferredHeight, alignment: .topLeading')):
         raise ValueError('New Project must keep its title inset while the form shrinks and scrolls')
     for path, token in (
-        ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                .disabled(true)'),
+        ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                    .disabled(true)'),
         ('Mac/VidiStudioApp.swift', '.disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)'),
         ('Windows/Views/NewProjectDialog.cs', 'sourceOptions.Children.Add(cloud);'),
         ('Windows/Views/NewProjectDialog.cs', 'cloud.IsEnabled = settings.GetBool("vertexConnected");'),
-        ('Windows/MainWindow.Menus.cs', 'if (id is "new-project" or "new-youtube-project" or "new-cloud-project") return true;'),
+        ('Windows/MainWindow.Menus.cs', 'if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;'),
         ('Windows/MainWindow.Menus.cs', 'if (id == "new-cloud-project") return Model.Settings.GetBool("vertexConnected");'),
     ):
-        require(path, token, 'Cloud project controls must stay visible and disabled before Google sign-in')
+        require(path, token, 'Cloud project controls require Google sign-in and hide in Vidi Account mode')
+    for path, token in (
+        ('Mac/VidiStudioApp.swift', 'if studio.showsCloudStorageCommands {'),
+        ('Mac/ContentView.swift', 'if studio.showsCloudStorageCommands {'),
+        ('Windows/Views/NewProjectDialog.cs', 'cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled'),
+        ('Windows/MainWindow.Menus.cs', 'return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;'),
+        ('Mac/GeminiAPISettingsView.swift', 'vertexSettings(cloudOnly: true)'),
+        ('Windows/Views/SettingsDialog.Gemini.cs', 'BuildVertex(panel, vertexVerified, vertexMessage, cloudOnly: true);'),
+        ('Mac/SettingsView.swift', 'Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")'),
+        ('Windows/Views/SettingsDialog.cs', 'new("vidi", "Vidi Account")'),
+        ('Mac/BillingAccount.swift', 'key: "narration.provider"'),
+        ('Windows/Views/SettingsDialog.GeminiVoices.cs', '"Voice provider", "narration.provider"'),
+        ('Mac/ProjectBrowserPage.swift', 'BillingAccount.shared.needsSignInOrCredits'),
+        ('Mac/ContentView.swift', 'BillingAccount.shared.needsSignInOrCredits'),
+        ('Windows/MainWindow.xaml.cs', 'Model.BillingNeedsSignInOrCredits'),
+    ):
+        require(path, token, 'Vidi Account must expose managed controls and gate Cloud Storage consistently')
     for path, start, end in (
         ('Mac/ProjectBrowserPage.swift', '.toolbar {', '.safeAreaInset(edge: .bottom)'),
         ('Windows/MainWindow.xaml', 'x:Name="GalleryToolbarActions"', '</StackPanel>'),
@@ -365,7 +423,7 @@ def validate(source):
         require(path, token, 'the My YouTube Videos row menu must expose both editor and YouTube Studio opening')
     for path, token in (
         ('Mac/VidiStudioApp.swift', '.disabled(!studio.canOpenCloudVideos)'),
-        ('Windows/MainWindow.Menus.cs', 'if (id == "open-cloud-videos") return !cloudBrowserOpen;'),
+        ('Windows/MainWindow.Menus.cs', 'if (id == "open-cloud-videos") return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;'),
         ('Mac/ContentView.swift', 'if canDelete, let file'),
         ('Windows/Views/CloudVideosDialog.cs', 'if (CanDelete) menu.Items.Add('),
         ('Mac/ContentView.swift', 'if canRename, let file'),
@@ -382,6 +440,13 @@ def validate(source):
         ('Windows/Views/CloudVideosDialog.cs', 'await YouTubeService.Shared.SignInToCloudAsync(request.Token);'),
     ):
         require(path, token, 'the signed-out Cloud browser must open and offer Cloud sign-in')
+    for path in ('Mac/BillingAccount.swift','Windows/Views/SettingsDialog.Billing.cs'):
+        for command in ('account-sign-in','account-sign-out','account-web','account-dashboard','account-delete'):
+            require(path, command, 'Account actions must be available in both Settings windows')
+    require('Mac/BillingAccount.swift', 'AppWindowLifetime.returnToSettingsAfterSignIn()', 'return to Settings after desktop sign-in')
+    require('Windows/Views/SettingsDialog.Billing.cs', 'if (command == "account-sign-in" && model.BillingSignedIn && !closed)', 'return to Settings after desktop sign-in')
+    require('Mac/BillingAccount.swift', '.contextMenu', 'Account actions need keyboard-accessible menus')
+    require('Windows/Views/SettingsDialog.Billing.cs', 'button.ContextFlyout = menu', 'Account actions need keyboard-accessible menus')
     require('Windows/Views/SettingsDialog.cs', 'new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 }',
             'Settings must place YouTube Accounts after AI without changing section IDs')
     for path, action in [

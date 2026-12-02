@@ -353,3 +353,13 @@ Both original and AI-copy rows expose the same file information eye button, cont
 When Gemini Developer API is selected, editor AI commands, their keyboard shortcuts and their matching controls require verification of the current key. Changing or clearing the key disables them across open project windows. Local playback, editing, speech and exports retain their own availability rules.
 
 File > Export uses the same source checks on both desktops. A YouTube link alone offers transcript captions. An attached local playback video enables media exports and Import & Combine.
+
+Account and billing in Settings exposes Sign in or Sign out, Refresh, Open account dashboard and Request account deletion through each control and its corresponding context menu.
+
+Personal Gemini, Sarvam and ElevenLabs key trash buttons and their delete menu entries open a provider-specific confirmation. Cancel or Escape keeps the local credential. Delete API Key confirms removal. macOS uses its native modal alert and Windows uses the Settings confirmation window.
+
+Managed generation in both desktop editors follows the available balance of the signed-in Vidi account. A zero or negative balance disables provider-funded generation without personal credentials. Account top-ups and monthly charges refresh the matching controls, context menus and shortcuts automatically. Local voices, editing and saved results remain available.
+
+## Vidi Account and Cloud Storage availability
+
+With Vidi Account selected, File > New Cloud Project and Open Cloud Videos are visible only after separate Google Cloud sign-in. The existing browser shortcuts use the same guarded commands as File. Outside Vidi Account, the existing Google sign-in discovery paths remain available. The native AI and Narration provider pickers expose the matching selected choice in their context menus.

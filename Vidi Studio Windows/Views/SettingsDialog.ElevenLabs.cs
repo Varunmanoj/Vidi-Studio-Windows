@@ -62,13 +62,18 @@ public sealed partial class SettingsDialog
         var buttons=new StackPanel();var check=SpeechAction(buttons,"Check API Key","elevenlabs-key-check",async()=>{elevenTimer.Stop();await RefreshElevenLabs();},elevenKey.Length>0);
         var dashboard=SpeechAction(buttons,"Open ElevenLabs API Keys","elevenlabs-key-dashboard",async()=>await Windows.System.Launcher.LaunchUriAsync(new Uri("https://elevenlabs.io/app/settings/api-keys")));
         SpeechActionsRow(buttons,"elevenlabs-key-actions",check,dashboard);elevenControls.Children.Add(buttons);
+        void UpdateFunding()
+        {
+            elevenFields.Visibility = elevenKey.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        }
+        UpdateFunding();
         password.PasswordChanged+=(_,_)=>{
             #if DEBUG
             if(elevenFixture)return;
 #endif
             var next=password.Password.Trim();if(next==elevenKey)return;
             if(!CredentialStore.ElevenLabs.Write(next)){elevenMessage.Text="Could not save the ElevenLabs API key to Credential Manager.";return;}
-            var previous=elevenKey;elevenKey=next;elevenRevision++;elevenQuery++;StopElevenDemo();elevenTimer.Stop();
+            var previous=elevenKey;elevenKey=next;UpdateFunding();elevenRevision++;elevenQuery++;StopElevenDemo();elevenTimer.Stop();
             elevenModels=new();elevenVoices=new();elevenFilterOptions=new();elevenAccents=new();elevenPlan.Children.Clear();elevenRows.Children.Clear();elevenFields.Children.Clear();elevenChecking=false;elevenLoading=false;draft["elevenlabsKeyStatus"]="unverified";draft["elevenlabsCredentialRevision"]=SettingsStore.GetDouble(draft["elevenlabsCredentialRevision"],0)+1;
             elevenStatus.Text=next.Length==0?"No API key":"API key saved — not yet checked";check.IsEnabled=delete.IsEnabled=next.Length>0;
             if(previous.Length>0)_=ForgetElevenKey(previous);

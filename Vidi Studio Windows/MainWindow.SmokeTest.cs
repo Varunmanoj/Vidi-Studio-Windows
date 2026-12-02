@@ -417,6 +417,33 @@ public sealed partial class MainWindow
         await Task.Delay(200);
     }
 
+    private async Task VerifyManagedUploadWarningForSmokeTestAsync()
+    {
+        const string title = "Vidi Account Video Storage Limit";
+        const string message = "There isn’t enough space in Vidi Studio’s shared 20 GB Gemini file storage. This video wasn’t uploaded. Try again after space frees up.";
+        var ready = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Capture(ContentDialog dialog, Window owner)
+        {
+            if (dialog.Title as string == title) ready.TrySetResult(dialog);
+        }
+        Views.WindowedDialog.ReadyToShow += Capture;
+        try
+        {
+            var waiting = ShowError(new ProcessingException(message, "generate-summary"));
+            var dialog = await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            try
+            {
+                if (dialog.Content is not StackPanel panel ||
+                    string.Join(" ", panel.Children.OfType<TextBlock>().Select(line => line.Text)) != message ||
+                    dialog.CloseButtonText != "Close")
+                    throw new InvalidOperationException("Managed upload failures must show the storage warning and a dismissal action.");
+            }
+            finally { dialog.Hide(); }
+            await waiting;
+        }
+        finally { Views.WindowedDialog.ReadyToShow -= Capture; }
+    }
+
     private DialogPresentationVerifier? dialogPresentationVerifier;
     private Window? settingsLifetimeTestHost;
     private async Task RunSmokeTestAsync(string report)
@@ -436,7 +463,8 @@ public sealed partial class MainWindow
                 if (InspectorScrollViewer.Content is not StackPanel sections)
                     throw new InvalidOperationException("Inspector sections missing.");
                 VerifyBillingInspectorLayoutForSmokeTest(sections);
-                await File.WriteAllTextAsync(report, "PASS: Billing and usage is hidden while signed out and shows wrapped, accessible credit and funding rows in the signed-in fixture at 250 and 310 DIPs in light and dark.");
+                await VerifyManagedUploadWarningForSmokeTestAsync();
+                await File.WriteAllTextAsync(report, "PASS: Inspector provider and credit visibility at 250 and 310 DIPs in light and dark. Managed upload warning is shown in the native error dialog.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY") == "1")

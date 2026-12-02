@@ -349,6 +349,7 @@ internal static class WindowedDialog
     {
         CompactDialogLayout.PrepareDialog(dialog);
         var window = new Window { Title = dialog.Title?.ToString() ?? "Vidi Studio" };
+        if (dialog is GeminiFilesBrowser files) files.CompanionWindow = window;
         if (dialog is PiperVoicesDialog catalog) catalog.CompanionWindow = window;
         if (dialog is PiperDeleteVoicesDialog downloaded) downloaded.CompanionWindow = window;
         var newProject = dialog as NewProjectDialog;

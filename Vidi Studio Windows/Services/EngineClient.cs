@@ -127,7 +127,7 @@ public sealed class EngineClient
             // The Gemini key is held in Windows Credential Manager and handed to the engine per
             // process in the environment; it is never written to the config file on disk.
             start.Environment.Remove("VIDISTUDIO_API_KEY");
-            if (geminiKey.Length > 0 && (aiProvider != "vidi" ||
+            if (geminiKey.Length > 0 && ((requestArguments[0] is "gemini-files" or "gemini-files-delete") || aiProvider != "vidi" ||
                 (narrationProvider ?? settings.Get("ttsMode")) == "gemini" && OnlineRequirements.NarrationCommand(requestArguments[0])))
                 start.Environment["VIDISTUDIO_API_KEY"] = geminiKey;
             start.Environment.Remove("VIDISTUDIO_YOUTUBE_OWNER_SUBJECT");

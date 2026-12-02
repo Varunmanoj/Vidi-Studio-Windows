@@ -215,25 +215,128 @@ def pending_request(uid, operation, payload):
     return pending
 
 
+VIDEO_MIME_TYPES = {
+    '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mov': 'video/mov',
+    '.mpeg': 'video/mpeg', '.mpg': 'video/mpeg', '.avi': 'video/avi',
+    '.flv': 'video/x-flv', '.webm': 'video/webm', '.wmv': 'video/wmv',
+    '.3gp': 'video/3gpp', '.mkv': 'video/x-matroska',
+}
+
+STORAGE_LIMIT_MESSAGE = ('There isn’t enough space in Vidi Studio’s shared 20 GB Gemini file storage. '
+                         'This video wasn’t uploaded. Try again after space frees up.')
+STORAGE_QUOTA = re.compile(r'(?:storage|disk).*(?:limit|quota|capacity|exceed)|'
+                           r'(?:limit|quota|capacity|maximum|exceed).*(?:storage|disk)|'
+                           r'total (?:file |upload )?size.*(?:limit|exceed)', re.IGNORECASE)
+
+
+def check_upload_quota(response):
+    if response.is_success:
+        return
+    try:
+        body = response.json()
+    except ValueError:
+        body = {}
+    error = body.get('error') if isinstance(body, dict) else None
+    if isinstance(error, dict):
+        if any(STORAGE_QUOTA.search(str(error.get(field, ''))) for field in ('message', 'details')):
+            raise ValueError(STORAGE_LIMIT_MESSAGE)
+        if error.get('status') == 'RESOURCE_EXHAUSTED':
+            raise ValueError('Gemini temporarily declined the video upload. Try again later.')
+    if response.status_code == 429:
+        raise ValueError('Gemini temporarily declined the video upload. Try again later.')
+
+
+def upload_video(job_id, media, payload, token):
+    session = post(API, {'action': 'beginMediaUpload', 'id': job_id}, token)
+    url = session.get('url')
+    if not url:
+        return
+    if not isinstance(url, str):
+        raise ValueError('Invalid Gemini upload session.')
+    parsed = urlsplit(url)
+    query = parse_qs(parsed.query)
+    if (parsed.scheme != 'https' or parsed.netloc != 'generativelanguage.googleapis.com'
+            or parsed.path != '/upload/v1beta/files' or parsed.fragment
+            or not query.get('upload_id') or query.keys() - {'upload_id', 'upload_protocol'}):
+        raise ValueError('Invalid Gemini upload session.')
+    size = payload['size']
+    try:
+        with media.open('rb') as source, httpx.Client(timeout=45, follow_redirects=False) as client:
+            if os.fstat(source.fileno()).st_size != size:
+                raise ValueError('The video size changed after the quote. Request a new quote.')
+            state = client.post(url, headers={'X-Goog-Upload-Command': 'query'})
+            check_upload_quota(state)
+            if state.is_success and state.headers.get('x-goog-upload-status') == 'active':
+                offset = int(state.headers.get('x-goog-upload-size-received', '0'))
+                if not 0 <= offset <= size:
+                    raise ValueError('Invalid Gemini upload offset.')
+                source.seek(offset)
+                while offset <= size:
+                    chunk_size = min(size - offset, 8 * 1024 * 1024)
+                    block = source.read(chunk_size)
+                    if len(block) != chunk_size:
+                        raise ValueError('The video changed while uploading. Request a new quote.')
+                    finalize = offset + chunk_size == size
+                    command = 'upload' if chunk_size else 'finalize'
+                    if finalize and chunk_size:
+                        command = 'upload, finalize'
+                    response = client.post(url, content=block, headers={
+                        'X-Goog-Upload-Offset': str(offset), 'X-Goog-Upload-Command': command,
+                    })
+                    check_upload_quota(response)
+                    if finalize or not response.is_success:
+                        break
+                    offset += chunk_size
+            # A response can be lost after finalization. The account server checks the file before dispatch.
+    except httpx.RequestError:
+        raise ValueError('The video upload was interrupted. Retry to resume it.') from None
+    post(API, {'action': 'finishMediaUpload', 'id': job_id}, token)
+
+
 def approved_result(operation, payload, emit, media=None):
     session = refresh()
     if not session: raise ValueError('Sign in to Vidi Studio to request a quote.')
     token = session['id_token']
+    if isinstance(media, Path):
+        try:
+            capabilities = post(API, {'action': 'uploadCapabilities'}, token)
+        except ValueError as error:
+            if str(error) != 'Unknown account action.':
+                raise
+            capabilities = {}
+        if not capabilities.get('geminiFiles'):
+            if payload['size'] > 8 * 1024 * 1024:
+                raise ValueError('Large video uploads for Vidi Account are not available yet.')
+            media = media.read_bytes()
+            payload = {key: value for key, value in payload.items() if key != 'filesMime'}
     pending = pending_request(session['user_id'], operation, payload)
     quote = post(API, dict(payload, action='quote', requestId=pending.read_text().strip()), token)
     if quote['status'] == 'quoted':
         emit('Review the managed quote in your browser.', billingEstimate=quote['maxCharge'])
         webbrowser.open(SITE+'?'+urlencode({'job':quote['id']}))
-    deadline = time.monotonic()+950
+    deadline = time.monotonic() + (3960 if isinstance(media, Path) else 950)
+    refresh_at = time.monotonic() + 2700
     while quote['status'] in ('quoted','awaiting-upload','reserved','processing') and time.monotonic()<deadline:
         if quote['status'] == 'awaiting-upload':
             if not media: raise ValueError('The approved media is unavailable.')
-            post(API,{'action':'upload','id':quote['id'],'data':base64.b64encode(media).decode()},token)
+            if isinstance(media, Path):
+                emit('Uploading the video to Gemini')
+                upload_video(quote['id'], media, payload, token)
+            else:
+                post(API,{'action':'upload','id':quote['id'],'data':base64.b64encode(media).decode()},token)
+        if time.monotonic() >= refresh_at:
+            refreshed = refresh()
+            if not refreshed or refreshed['user_id'] != session['user_id']:
+                raise ValueError('Sign in to the same Vidi Account to retrieve the result.')
+            token = refreshed['id_token']
+            refresh_at = time.monotonic() + 2700
         time.sleep(2)
         quote = post(API,{'action':'job','id':quote['id']},token)
     if quote['status'] in ('expired','failed'):
         pending.unlink(missing_ok=True)
-        raise ValueError('The operation was not charged. Request a new quote.')
+        failure = quote.get('failure')
+        raise ValueError(f'{failure} No credits were charged.' if failure else
+                         'The operation was not charged. Request a new quote.')
     if quote['status'] != 'complete': raise ValueError('Operation pending. Retry to retrieve the same job.')
     content = bytearray()
     while True:
@@ -296,6 +399,7 @@ class ManagedAnalysis:
     def create(self, *, model, input, system_instruction='', **options):
         parts = [{'type':'text','text':input}] if isinstance(input,str) else input
         data = b''
+        source = None
         video_id = None
         for part in parts:
             if part['type'] == 'image':
@@ -311,13 +415,22 @@ class ManagedAnalysis:
                         raise ValueError('Vidi Account can analyze public YouTube links and supported local media.')
                     continue
                 source = Path(uri.removeprefix('vidi-local:'))
-                if source.stat().st_size > 8*1024*1024:
-                    raise ValueError('Use a smaller analysis copy (up to 8 MiB) for the managed pilot.')
-                data = source.read_bytes()
         prompt = '\n'.join(part['text'] for part in parts if part['type']=='text')
         payload = {'provider':self.provider,'model':model,'stage':self.stage,'prompt':prompt,'system':system_instruction or '',
                    'size':len(data),'seconds':max(1,math.ceil(self.project.get('duration') or 1)) if self.stage not in ('screen_text','text_rewrite') else 1,
                    'sha256':hashlib.sha256(data).hexdigest()}
+        if source is not None:
+            from gemini_adapter import FILE_SIZE_ERROR, MAX_FILE_SIZE_BYTES
+
+            mime = VIDEO_MIME_TYPES.get(source.suffix.lower())
+            if not mime:
+                raise ValueError('Use a supported local video file or create a smaller MP4 analysis copy.')
+            with source.open('rb') as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if size > MAX_FILE_SIZE_BYTES:
+                    raise ValueError(FILE_SIZE_ERROR)
+                digest = hashlib.file_digest(stream, 'sha256').hexdigest()
+            payload.update(size=size, sha256=digest, filesMime=mime)
         if video_id:
             if not self.project.get('duration'):
                 raise ValueError('Open the YouTube preview to determine the video duration before analysis.')
@@ -330,7 +443,7 @@ class ManagedAnalysis:
                 payload['seconds'] = math.ceil(float(limits['end_offset'].removesuffix('s'))-payload['clipStartMs']/1000)
                 payload['prompt'] += ('\nThe attached excerpt is at most three seconds long. '
                                       'Read text on screen near the center of this excerpt.')
-        result,pending,charge = approved_result(self.project.get('id'),payload,self.emit,data)
+        result,pending,charge = approved_result(self.project.get('id'),payload,self.emit,source if source is not None else data)
         text = result.decode()
         self.emit('Managed analysis delivered', billingCharge=charge, billingCategory='Analysis')
         pending.unlink(missing_ok=True)

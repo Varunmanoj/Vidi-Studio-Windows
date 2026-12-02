@@ -49,6 +49,17 @@ class FundingTests(unittest.TestCase):
             with patch.object(engine, 'gemini_client', return_value='personal'):
                 self.assertEqual(engine.client_and_model('summary', {'sourceType': 'youtube'}), ('personal', 'personal-model'))
 
+    def test_vidi_speech_replaces_saved_general_model_without_changing_video_model(self):
+        env = {'VIDISTUDIO_MANAGED_AI_MODEL': 'gemini-3.1-flash-lite', 'VIDISTUDIO_MANAGED_AI_PROVIDER': 'gemini',
+               'VIDISTUDIO_MANAGED_AI_MODELS': '["gemini-3.1-flash-lite","gemini-4-hydrogen"]',
+               'VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS': '["gemini-3.5-transcribe"]'}
+        config = {'aiProvider': 'vidi', 'managedSelections': {
+            'analysis.gemini.transcript': 'gemini-4-hydrogen', 'analysis.gemini.local_video': 'gemini-4-hydrogen'}}
+        with patch.dict(os.environ, env), patch.object(engine, 'config', return_value=config):
+            project = {'sourceType': 'local'}
+            self.assertEqual(engine.client_and_model('transcript', project)[1], 'gemini-3.5-transcribe')
+            self.assertEqual(engine.client_and_model('local_video', project)[1], 'gemini-4-hydrogen')
+
     def test_vidi_narration_with_personal_key_does_not_fall_back_when_unfunded(self):
         session = {'ttsMode': 'vidi', 'managedSelections': {'narration.provider': 'elevenlabs'}}
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,3 +87,73 @@ class FundingTests(unittest.TestCase):
                 payload = quote.call_args.args[1]
                 self.assertEqual((payload['videoId'], payload['clipStartMs'], payload['seconds']), ('jNQXAC9IVRw', 70000, 3))
                 self.assertEqual(result.output_text, '{"screenText":""}')
+
+    def test_managed_local_video_quotes_the_path_and_full_duration(self):
+        client = billing_account.ManagedAnalysis('gemini', 'fixture-model', 'summary',
+                                                {'sourceType': 'local', 'duration': 1300.25}, lambda *args, **kwargs: None)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'video.mp4'
+            with source.open('wb') as stream:
+                stream.truncate(9 * 1024 * 1024)
+            pending = Path(folder) / 'request'
+            with patch.object(billing_account, 'approved_result', return_value=(b'summary', pending, 10)) as quote:
+                result = client.create(model='fixture-model', input=[
+                    {'type': 'video', 'uri': 'vidi-local:' + str(source)},
+                    {'type': 'text', 'text': 'Summarize this video.'}
+                ])
+            payload = quote.call_args.args[1]
+            self.assertEqual((payload['size'], payload['seconds'], payload['filesMime']),
+                             (9 * 1024 * 1024, 1301, 'video/mp4'))
+            self.assertEqual(quote.call_args.args[3], source)
+            self.assertEqual(result.output_text, 'summary')
+
+    def test_managed_upload_resumes_at_provider_offset(self):
+        url = ('https://generativelanguage.googleapis.com/upload/v1beta/files'
+               '?upload_id=fixture&upload_protocol=resumable')
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'video.mp4'
+            source.write_bytes(b'uploadedremaining')
+            with patch.object(billing_account, 'post', side_effect=[{'url': url}, {}]) as account, \
+                    patch.object(billing_account.httpx, 'Client') as client:
+                provider = client.return_value.__enter__.return_value
+                provider.post.side_effect = [
+                    billing_account.httpx.Response(200, headers={
+                        'x-goog-upload-status': 'active', 'x-goog-upload-size-received': '8'}),
+                    billing_account.httpx.Response(200, headers={'x-goog-upload-status': 'final'}),
+                ]
+                billing_account.upload_video('job', source, {'size': source.stat().st_size}, 'account-token')
+                self.assertEqual(provider.post.call_args.kwargs, {
+                    'content': b'remaining',
+                    'headers': {'X-Goog-Upload-Offset': '8', 'X-Goog-Upload-Command': 'upload, finalize'},
+                })
+                self.assertEqual(account.call_args.args[1], {'action': 'finishMediaUpload', 'id': 'job'})
+
+    def test_managed_upload_surfaces_project_storage_and_rate_errors_before_analysis(self):
+        url = 'https://generativelanguage.googleapis.com/upload/v1beta/files?upload_id=fixture'
+        active = billing_account.httpx.Response(200, headers={'x-goog-upload-status': 'active'})
+        exhausted = billing_account.httpx.Response(400, json={'error': {
+            'status': 'FAILED_PRECONDITION', 'message': 'Project file storage limit exceeded',
+        }})
+        throttled = billing_account.httpx.Response(429, content='Temporary rate limit')
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / 'video.mp4'
+            source.write_bytes(b'video')
+            for responses, message in (([exhausted], 'shared 20 GB'),
+                                       ([active, exhausted], 'shared 20 GB'),
+                                       ([active, throttled], 'temporarily declined')):
+                with self.subTest(message=message, responses=len(responses)), \
+                        patch.object(billing_account, 'post', return_value={'url': url}) as account, \
+                        patch.object(billing_account.httpx, 'Client') as client:
+                    provider = client.return_value.__enter__.return_value
+                    provider.post.side_effect = responses
+                    with self.assertRaisesRegex(ValueError, message):
+                        billing_account.upload_video('job', source, {'size': source.stat().st_size}, 'account-token')
+                    account.assert_called_once_with(billing_account.API, {'action': 'beginMediaUpload', 'id': 'job'}, 'account-token')
+                    self.assertEqual(provider.post.call_count, len(responses))
+
+    def test_large_video_fails_before_quote_when_previous_service_is_live(self):
+        with patch.object(billing_account, 'refresh', return_value={'id_token': 'fixture'}), \
+                patch.object(billing_account, 'post', side_effect=ValueError('Unknown account action.')) as account:
+            with self.assertRaisesRegex(ValueError, 'Large video uploads'):
+                billing_account.approved_result('project', {'size': 9 * 1024 * 1024}, None, Path('fixture.mp4'))
+        account.assert_called_once_with(billing_account.API, {'action': 'uploadCapabilities'}, 'fixture')

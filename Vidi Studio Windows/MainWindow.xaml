@@ -188,14 +188,14 @@
        <views:AccessibilityGroup x:Name="InspectorBillingUsage" AutomationProperties.Name="Billing and usage" AutomationProperties.AutomationId="inspector-billing-usage" Visibility="Collapsed">
         <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="8" Padding="10">
          <StackPanel Spacing="8">
-          <TextBlock Text="Billing and usage" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
+          <TextBlock x:Name="InspectorBillingHeading" Text="Billing and usage" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
           <Grid x:Name="InspectorCreditRow" ColumnSpacing="8">
            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
            <TextBlock Text="Available credits" FontSize="12" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw"/>
            <TextBlock x:Name="InspectorAvailableCredits" Grid.Column="1" TextAlignment="Right" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
           </Grid>
           <TextBlock x:Name="InspectorBillingStatus" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
-          <Border Background="{ThemeResource DividerStrokeColorDefaultBrush}" Height="1" AutomationProperties.AccessibilityView="Raw"/>
+          <Border x:Name="InspectorBillingDivider" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Height="1" AutomationProperties.AccessibilityView="Raw"/>
           <StackPanel Spacing="3">
            <TextBlock Text="AI analysis" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw"/>
            <TextBlock x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>

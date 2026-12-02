@@ -109,7 +109,7 @@ class DesktopMenuParity(unittest.TestCase):
 
     def test_file_gives_video_browsers_a_separate_group(self):
         expected = ['new-project', 'new-youtube-project', 'new-cloud-project', '-',
-                    'open-cloud-videos', 'youtube-browser', '-', 'open-project']
+                    'open-cloud-videos', 'gemini-files-browser', 'youtube-browser', '-', 'open-project']
         rows = self.checker.shortcut_rows(self.mac)
         mac_file = self.checker.swift_group(self.app, 'CommandGroup(replacing: .newItem)', rows)
         mac_file += self.checker.swift_group(self.mac, 'CommandGroup(after: .newItem)', rows)

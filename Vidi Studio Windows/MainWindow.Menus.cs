@@ -145,7 +145,7 @@ public sealed partial class MainWindow
         {
             Menu("File",
                 Command("new-project"), Command("new-youtube-project"), Command("new-cloud-project"), Separator(),
-                Command("open-cloud-videos"), Command("youtube-browser"), Separator(),
+                Command("open-cloud-videos"), Command("gemini-files-browser"), Command("youtube-browser"), Separator(),
                 Command("open-project"), Command("open-gallery-window", libraryOnly: true), Command("youtube-open-browser"),
                 Separator(), Command("export"), Separator(),
                 Command("delete-project"), Command("delete-content"), Separator(), Command("remove-from-list"), Separator(), Command("open-editor-window"), Command("settings"), Command("project-settings"), Command("close-window")),
@@ -700,6 +700,7 @@ public sealed partial class MainWindow
 
     private bool LibraryCommandVisible(string id)
     {
+        if (id == "gemini-files-browser") return PersonalGeminiFilesKey() != null;
         if (id is "new-project" or "new-youtube-project") return true;
         if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;
         if ((id is "delete-project" or "trash-project") && !CanDeleteProjectVideo(ProjectManagementTarget())) return false;
@@ -934,6 +935,7 @@ public sealed partial class MainWindow
         if (id == "youtube-open-browser") return youtubeBrowserCanRun != null ? youtubeBrowserCanRun(id) : ProjectManagementTarget() is { } youtubeProject && YouTubeService.ProjectWatchURL(youtubeProject.YoutubeURL) != null;
         if (id.StartsWith("projects-source-", StringComparison.Ordinal)) return !desktopEditorVisible;
         if (id.StartsWith("projects-sort-", StringComparison.Ordinal)) return !desktopEditorVisible;
+        if (id == "gemini-files-browser") return PersonalGeminiFilesKey() != null;
         if (id == "website") return true;
         if (id == "projects-filter-dialog") return !desktopEditorVisible && !projectFiltersOpen;
         if (id == "projects-reset-filters") return !desktopEditorVisible && (!string.IsNullOrEmpty(GallerySearch.Text)
@@ -1081,6 +1083,7 @@ public sealed partial class MainWindow
             "projects-sort-duration" => "Duration (Longest First)", "projects-sort-type" => "Type (Local, then YouTube)",
             "delete-project" => "Delete Project…", "delete-content" => "Choose What to Delete…",
             "remove-from-list" => "Remove from List",
+            "gemini-files-browser" => "Browse Gemini Files…",
             "open-cloud-videos" => "Open Cloud Videos…", "new-cloud-project" => "New Cloud Project…", "new-youtube-project" => "New YouTube Project…", "new-project" => "New Project…", "open-project" => "Open Project Folder…", "export" => "Export…",
             "open-editor-window" => "Open Editor in New Window", "settings" => "Settings…", "close-window" => "Close Window",
             "help" => "VidiStudio Help", "website" => "VidiStudio Website", "about" => "About VidiStudio",
@@ -1325,6 +1328,7 @@ public sealed partial class MainWindow
                 await ShowLanguageResultsDialogAsync();
                 break;
             case "open-cloud-videos": await OpenCloudVideosAsync(); break;
+            case "gemini-files-browser": await OpenGeminiFilesAsync(); break;
             case "new-cloud-project": await ShowNewProjectDialogAsync(youtube: false, fromStorage: true); break;
             case "new-youtube-project": await ShowNewProjectDialogAsync(youtube: true); break;
             case "new-project": await ShowNewProjectDialogAsync(false); break;

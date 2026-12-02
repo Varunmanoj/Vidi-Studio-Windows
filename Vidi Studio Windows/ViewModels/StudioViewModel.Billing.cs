@@ -26,6 +26,7 @@ public sealed partial class StudioViewModel
     public (long Available, DateTimeOffset Refreshed)? BillingCredits { get; private set; }
     public bool BillingBalanceIsStale { get; private set; }
     private bool billingMonthlyPlan;
+    private string accountVoiceProviders = "";
     private static readonly JsonSerializerOptions CatalogJson = new() { PropertyNameCaseInsensitive = true };
     internal string[] CreditAnalysisOptions(string provider) => Engine.ManagedAnalysisOptions(provider);
     internal string[] CreditTranscriptionOptions => Engine.ManagedTranscriptionOptions;
@@ -37,6 +38,7 @@ public sealed partial class StudioViewModel
         BillingCredits is { Available: > 0 } && !billingMonthlyPlan;
     private string ManagedNarrationFunding(string unavailable)
     {
+        if (!BillingSignedIn) return "Vidi Account";
         var provider = SettingsStore.ManagedNarrationProvider(Settings.Data);
         var name = provider switch { "elevenlabs" => "ElevenLabs", "sarvam" => "Sarvam", _ => "Gemini" };
         var funding = CreditNarrationOptions(provider) != null ? "Vidi credits" :
@@ -49,29 +51,40 @@ public sealed partial class StudioViewModel
             return "AI analysis · " + funding.Analysis + "\nNarration · " + funding.Narration;
         }
     }
-    public (string Analysis, string Narration) BillingFundingSources {
-        get {
-            var vidi = Settings.Get("aiProvider") == "vidi";
-            var vertex = Settings.Get("aiProvider") == "vertex";
-            var express = Settings.Get("vertexAuth") == "express";
-            var ai = vertex ? (express ? "Vertex express" : "Vertex " + Settings.Get("vertexProject")) : "Gemini";
-            var personal = vertex ? (express ? CredentialStore.Vertex.Read()?.Length > 0 : Settings.Get("vertexProject").Length > 0 && Settings.Get("vertexConnected").Equals("true",StringComparison.OrdinalIgnoreCase)) : Settings.Get("apiKey").Length > 0;
-            var unavailable = BillingCredits is not { } balance || BillingBalanceIsStale
-                ? "Credit balance unavailable"
-                : balance.Available <= 0 ? "No available credits" : "Vidi credits unavailable for this provider";
-            var model = Engine.ManagedModel(Settings.Get("aiProvider"));
-            var analysis = !vidi && personal
-                ? ai + (vertex && !express ? " · Your Google Cloud project" : " · Your API key")
-                : model != null ? "Gemini · Vidi credits · " + model : ai + " · " + (vidi ? unavailable : "Personal credentials required");
-            var voice = Settings.Get("ttsMode") switch {
-                "sarvam" => "Sarvam · " + (Settings.Get("sarvamApiKey").Length > 0 ? "Your API key" : "Personal credentials required"),
-                "elevenlabs" => "ElevenLabs · " + (Settings.Get("elevenlabsApiKey").Length > 0 ? "Your API key" : "Personal credentials required"),
-                "gemini" => "Gemini voices · " + (personal ? "Personal connection" : "Personal credentials required"),
-                "vidi" => ManagedNarrationFunding(unavailable),
-                _ => "On device · Free"
-            };
-            return (analysis, voice);
-        }
+    internal (string Analysis, string Narration) BillingProviderNames => (
+        Settings.Get("aiProvider") == "vertex" ? "Vertex AI" : "Gemini",
+        Settings.Get("ttsMode") switch {
+            "vidi" => accountVoiceProviders.Length > 0 ? accountVoiceProviders : "Unavailable",
+            "gemini" => "Gemini",
+            "sarvam" => "Sarvam",
+            "elevenlabs" => "ElevenLabs",
+            _ => "On device"
+        });
+    public (string Analysis, string Narration) BillingFundingSources => GetBillingFundingSources();
+    internal (string Analysis, string Narration) GetBillingFundingSources(bool googleCloudAnalysis = false) {
+        var vidi = Settings.Get("aiProvider") == "vidi";
+        var vertex = Settings.Get("aiProvider") == "vertex";
+        var express = Settings.Get("vertexAuth") == "express";
+        var ai = vertex ? (express ? "Vertex express" : "Vertex " + Settings.Get("vertexProject")) : "Gemini";
+        var personal = vertex ? (express ? CredentialStore.Vertex.Read()?.Length > 0 : Settings.Get("vertexProject").Length > 0 && Settings.Get("vertexConnected").Equals("true",StringComparison.OrdinalIgnoreCase)) : Settings.Get("apiKey").Length > 0;
+        var unavailable = BillingCredits is not { } balance || BillingBalanceIsStale
+            ? "Credit balance unavailable"
+            : balance.Available <= 0 ? "No available credits" : "Vidi credits unavailable for this provider";
+        var model = Engine.ManagedModel(Settings.Get("aiProvider"));
+        var missingCredentials = BillingSignedIn ? " · Personal credentials required" : "";
+        var analysis = googleCloudAnalysis ? "Vertex AI · Your Google Cloud project"
+            : vidi && !BillingSignedIn ? "Vidi Account"
+            : !vidi && personal
+            ? ai + (vertex && !express ? " · Your Google Cloud project" : " · Your API key")
+            : model != null ? "Gemini · Vidi credits · " + model : ai + (vidi ? " · " + unavailable : missingCredentials);
+        var voice = Settings.Get("ttsMode") switch {
+            "sarvam" => "Sarvam" + (Settings.Get("sarvamApiKey").Length > 0 ? " · Your API key" : missingCredentials),
+            "elevenlabs" => "ElevenLabs" + (Settings.Get("elevenlabsApiKey").Length > 0 ? " · Your API key" : missingCredentials),
+            "gemini" => "Gemini voices" + (personal ? " · Personal connection" : missingCredentials),
+            "vidi" => ManagedNarrationFunding(unavailable),
+            _ => "On device · Free"
+        };
+        return (analysis, voice);
     }
     private string? walletRevision;
     private int billingGeneration;
@@ -127,6 +140,12 @@ public sealed partial class StudioViewModel
                 Engine.ManagedSarvam = funded && enabled && flags.TryGetProperty("narration",out var sv) && sv.GetBoolean();
                 billingMonthlyPlan = BillingSignedIn && data.GetProperty("plan").GetString() == "Monthly";
                 Engine.ManagedElevenLabs = funded && enabled && flags.TryGetProperty("elevenlabs",out var el) && el.GetBoolean() && billingMonthlyPlan;
+                bool HasProvider(string flag) => enabled && flags.TryGetProperty(flag, out var option) && option.GetBoolean();
+                accountVoiceProviders = string.Join(", ", new[] {
+                    (Name: "Gemini", Enabled: HasProvider("geminiNarration")),
+                    (Name: "Sarvam", Enabled: HasProvider("narration")),
+                    (Name: "ElevenLabs", Enabled: billingMonthlyPlan && HasProvider("elevenlabs"))
+                }.Where(choice => choice.Enabled).Select(choice => choice.Name));
                 if (!BillingSignedIn) {
                     BillingSummary = "Signed out · Personal providers and device voices available";
                     BillingDetails = BillingActivity = "";
@@ -140,7 +159,7 @@ public sealed partial class StudioViewModel
                 BillingCredits = (available, refreshed);
                 BillingBalanceIsStale = false;
                 BillingDetails = data.GetProperty("plan").GetString() + "\n" + string.Join("\n",data.GetProperty("history").EnumerateArray().Take(10).Select(row =>
-                    (row.TryGetProperty("model",out var model) ? model.GetString() : row.GetProperty("type").GetString()) + " · " + Credits(row.GetProperty("amount").GetInt64()) + " credits"));
+                    row.GetProperty("type").GetString() + " · " + Credits(row.GetProperty("amount").GetInt64()) + " credits"));
             }
         } catch {
             if (generation != billingGeneration || cancellation.IsCancellationRequested) return;

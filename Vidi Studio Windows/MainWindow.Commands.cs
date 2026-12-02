@@ -351,6 +351,21 @@ public sealed partial class MainWindow
         };
     }
 
+    private string? PersonalGeminiFilesKey()
+    {
+        var key = Model.Settings.Get("apiKey").Trim();
+        return Views.GeminiFilesReader.CanBrowse(Model.Settings.Get("aiProvider"), key) ? key : null;
+    }
+
+    private bool geminiFilesOpen;
+    private async Task OpenGeminiFilesAsync()
+    {
+        if (geminiFilesOpen || PersonalGeminiFilesKey() == null) return;
+        geminiFilesOpen = true;
+        try { await Views.GeminiFilesBrowser.ShowAsync(this, Model.Engine, PersonalGeminiFilesKey); }
+        finally { geminiFilesOpen = false; }
+    }
+
     private bool cloudBrowserOpen;
     private async Task OpenCloudVideosAsync()
     {

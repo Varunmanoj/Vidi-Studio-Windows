@@ -142,13 +142,14 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     public bool AiProcessingBlocked => (DeveloperKeyRequired || VertexProjectRestricted || AiIssueMessage != null) && !ReadyAIConnections().Any();
     public bool ConnectionFailure { get; private set; }
     public event Func<string, Task>? ConnectivityNotification;
+    internal event Func<ProcessingException, Task>? ManagedVideoUploadFailed;
     private async Task NotifyConnectivityAsync(string reason)
     {
         ConnectionFailure = true; Status = reason;
         if (ConnectivityNotification is { } notify) await notify(reason);
     }
     internal bool ShowsCloudStorageCommands => Settings.Get("aiProvider") != "vidi" || Settings.GetBool("vertexConnected");
-    private bool UsesSeparateGoogleCloud(StudioProject? project) => Settings.Get("aiProvider") == "vidi" && Settings.GetBool("vertexConnected") && project?.CloudVideo != null;
+    internal bool UsesSeparateGoogleCloud(StudioProject? project) => Settings.Get("aiProvider") == "vidi" && Settings.GetBool("vertexConnected") && project?.CloudVideo != null;
     private bool FundedNarration => Engine.SelectedManagedNarration(Settings.Get("ttsMode"), Project?.IsYouTube == true) != null;
     public bool CanNarrate => Settings.Get("ttsMode") == "vidi" ? FundedNarration : (CurrentNarrationEngine() switch {
         "gemini" => ReadyAIConnections().Any(connection => OnlineRequirements.Supports(connection, false, true)) &&
@@ -838,6 +839,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         var usesAIConnection = command == "vertex-check" || OnlineRequirements.Services(command, Project, Settings, requestArguments).Contains(OnlineService.Gemini);
         var requestProjectID = needsProject ? Project?.Id : null;
         string? connectionFailure = null;
+        ProcessingException? managedUploadFailure = null;
         var completionSucceeded = false;
         var hasExportOutput = false;
         var hasGeneratedProject = false;
@@ -1054,6 +1056,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
                 DetectAiIssue(ex.Diagnostic, requestAIConnection);
             }
             if (throwOnProcessingError) throw;
+            if (ProcessingException.ManagedVideoUploadIssue(ex.Diagnostic) is not null)
+                managedUploadFailure = ex;
         }
         catch (Exception ex)
         {
@@ -1085,6 +1089,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
                 hasExportOutput, hasGeneratedProject, Settings.GetBool("soundAfterAICopy", true));
         }
         if (connectionFailure != null) await NotifyConnectivityAsync(connectionFailure);
+        if (managedUploadFailure != null && ManagedVideoUploadFailed is { } showError)
+            await showError(managedUploadFailure);
         return new();
     }
     /// <summary>Combined processing state for a group of section keys (a tab can surface more than one stage).</summary>

@@ -133,6 +133,7 @@ public sealed partial class MainWindow : Window
         DeletionActivity.Changed += DeletionActivityChanged;
         CloudImportActivity.Changed += DeletionActivityChanged;
         Model.ConnectivityNotification += ShowConnectivityNoticeAsync;
+        Model.ManagedVideoUploadFailed += ShowError;
         Views.WindowAppearance.ApplyIcon(this);
         App.ThemeChanged += ApplyThemeFromApp;
         BuildMenus();
@@ -215,6 +216,7 @@ public sealed partial class MainWindow : Window
             ActiveExports.Detach();
             Model.PropertyChanged -= UpdateStatusFooter;
             Model.ConnectivityNotification -= ShowConnectivityNoticeAsync;
+            Model.ManagedVideoUploadFailed -= ShowError;
             Model.Cancel(); timer.Stop(); integrityTimer.Stop();
             foreach (var cleanup in new Action[] { () => Player.SetMediaPlayer(null), video.Dispose, speech.Dispose, narrationPlayer.Dispose, originalAudioPlayer.Dispose, indicationPlayer.Dispose, onDeviceNarrator.Dispose, readback.Dispose,
                 () => { if (YouTubePlayer.CoreWebView2 != null) YouTubePlayer.Close(); } })

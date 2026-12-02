@@ -21,9 +21,9 @@ public sealed partial class SettingsDialog
         panel.Children.Add(usage);
         var credits = CompactGroup(usage, "Credits and usage");
         var summary = ValueRow(credits, "Available credits", "billing-account-balance");
-        var funding = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var analysis = ValueRow(credits, "AI analysis", "billing-account-analysis");
+        var narration = ValueRow(credits, "Narration", "billing-account-narration");
         var details = new TextBlock { TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true };
-        credits.Children.Add(funding);
         var balanceActions = CompactActions(
             AccountAction("Refresh", "account-dashboard"),
             AccountAction("Open account dashboard", "account-web"));
@@ -43,7 +43,9 @@ public sealed partial class SettingsDialog
             email.Text = model.BillingEmail.Length > 0 ? model.BillingEmail : "Unavailable";
             phone.Text = model.BillingPhone.Length > 0 ? model.BillingPhone : "Not added";
             summary.Text = model.BillingSummary;
-            funding.Text = model.BillingFunding;
+            var providers = model.BillingProviderNames;
+            analysis.Text = providers.Analysis;
+            narration.Text = providers.Narration;
             details.Text = model.BillingDetails;
             signIn.Visibility = model.BillingSignedIn ? Visibility.Collapsed : Visibility.Visible;
             usage.Visibility = signOut.Visibility = delete.Visibility = profile.Visibility;

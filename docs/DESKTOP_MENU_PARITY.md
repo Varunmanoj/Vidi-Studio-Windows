@@ -363,3 +363,5 @@ Managed generation in both desktop editors follows the available balance of the 
 ## Vidi Account and Cloud Storage availability
 
 With Vidi Account selected, File > New Cloud Project and Open Cloud Videos are visible only after separate Google Cloud sign-in. The existing browser shortcuts use the same guarded commands as File. Outside Vidi Account, the existing Google sign-in discovery paths remain available. The native AI and Narration provider pickers expose the matching selected choice in their context menus.
+
+File > Browse Gemini Files… uses `gemini-files-browser` on both desktops. It appears only for Gemini Developer API with the current verified personal key. The browser’s Actions menu mirrors Search files, Refresh, Delete, List View, Table View and Done. Delete from the Actions menu, the row menu, or the selection summary opens the same confirmation with Cancel as the default.

@@ -5,9 +5,9 @@ import re
 from pathlib import Path
 
 MAC_FILES = ('BillingAccount.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
-             'GeminiAPISettingsView.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
+             'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('ViewModels/StudioViewModel.Billing.cs', 'Views/SettingsDialog.Billing.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('ViewModels/StudioViewModel.Billing.cs', 'Views/SettingsDialog.Billing.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/CloudVideosDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Views/ExportDialog.cs')
@@ -56,16 +56,16 @@ def validate(source):
     require('Windows/Views/SettingsDialog.Billing.cs', 'CompactGroup(usage, "Credits and usage")', 'wrap the usage heading and card together')
     require('Windows/Views/SettingsDialog.Billing.cs', 'usage.Visibility = signOut.Visibility = delete.Visibility = profile.Visibility', 'hide the usage section when signed out')
     require('Windows/Views/SettingsDialog.Billing.cs', 'profile.Visibility = model.BillingSignedIn ? Visibility.Visible : Visibility.Collapsed', 'hide private profile rows when signed out')
-    billing_reason = 'the signed-in inspector billing card must scroll with wrapped, labeled rows'
+    billing_reason = 'the inspector provider card must scroll with wrapped, labeled rows and provider-scoped credits'
     mac_inspector = source['Mac/ContentView.swift'].split('struct ProcessingInspector: View {', 1)[1]
     win_inspector = source['Windows/MainWindow.xaml'].split('x:Name="InspectorScrollViewer"', 1)[1].split('</ScrollViewer>', 1)[0]
     if mac_inspector.index('ScrollView {') > mac_inspector.index('InspectorBillingUsage(account:') or 'x:Name="InspectorBillingUsage"' not in win_inspector:
         raise ValueError(billing_reason)
     for path, tokens in (
-        ('Mac/BillingAccount.swift', ('struct InspectorBillingUsage: View {', 'if account.signedIn {\n            GroupBox',
+        ('Mac/BillingAccount.swift', ('struct InspectorBillingUsage: View {', 'let showCredits = account.signedIn && (managedAnalysis || managedNarration)',
                                      'creditRow("Available credits"', 'LabeledContent("Available credits", value: account.summary)',
                                      '.fixedSize(horizontal: false, vertical: true)')),
-        ('Windows/MainWindow.LanguageResults.cs', ('InspectorBillingUsage.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed',
+        ('Windows/MainWindow.LanguageResults.cs', ('var showCredits = signedIn && (managedAnalysis || managedNarration)',
                                                   'SetValue(InspectorAvailableCredits, "Available credits"')),
         ('Windows/MainWindow.xaml', ('x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap"',
                                     'x:Name="InspectorNarrationFunding" FontSize="12" TextWrapping="Wrap"')),
@@ -260,6 +260,14 @@ def validate(source):
         ('Windows/MainWindow.YouTube.cs', 'results.Children.Add(loadingRow)'),
     ):
         require(path, token, 'browser results need centered loading progress')
+    for path, token in (
+        ('Mac/GeminiFilesBrowser.swift', 'ProgressView().progressViewStyle(.circular).controlSize(.small)'),
+        ('Mac/GeminiFilesBrowser.swift', 'announce("Loading Gemini Files…")'),
+        ('Windows/Views/GeminiFilesBrowser.cs', 'refreshRing.IsActive = active;'),
+        ('Windows/Views/GeminiFilesBrowser.cs', 'SetRefreshProgress(true);'),
+        ('Windows/Views/GeminiFilesBrowser.cs', 'RaiseAutomationEvent(AutomationEvents.LiveRegionChanged)'),
+    ):
+        require(path, token, 'Gemini Files refresh must show and announce listing progress')
     for path, token in (
         ('Mac/ContentView.swift', '.sheet(isPresented: $showingYouTubePicker, onDismiss:'),
         ('Mac/ContentView.swift', 'youtubeURL = preview.canonicalURL'),

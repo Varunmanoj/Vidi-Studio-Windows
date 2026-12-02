@@ -116,15 +116,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
                      'creditRow("Available credits", amount: balance.available)\n                        Text("Reserved credits")',
                      'billing presents more than one credit balance')
 
-    def test_billing_inspector_only_shows_signed_in_wrapped_rows(self):
+    def test_billing_inspector_shows_credit_balance_for_signed_in_managed_providers(self):
         for path, marker in (
-            ('Mac/BillingAccount.swift', 'if account.signedIn {\n            GroupBox'),
-            ('Windows/MainWindow.LanguageResults.cs', 'InspectorBillingUsage.Visibility = signedIn ? Visibility.Visible : Visibility.Collapsed'),
+            ('Mac/BillingAccount.swift', 'let showCredits = account.signedIn && (managedAnalysis || managedNarration)'),
+            ('Windows/MainWindow.LanguageResults.cs', 'var showCredits = signedIn && (managedAnalysis || managedNarration)'),
             ('Windows/MainWindow.xaml', 'x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap"'),
             ('Windows/MainWindow.Accessibility.cs', 'VerifyBillingInspectorLayoutForSmokeTest(sections);'),
         ):
             with self.subTest(path=path):
-                self.mutated(path, marker, '', 'signed-in inspector billing card')
+                self.mutated(path, marker, '', 'inspector provider card')
 
     def test_overview_preserves_accessible_section_groups(self):
         self.mutated('Mac/ADOverviewView.swift', 'overviewGroup("Summary")', 'overviewGroup("Details")', 'Overview group')
@@ -215,6 +215,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
                      'browser results need centered loading progress')
         self.mutated('Windows/MainWindow.YouTube.cs', 'results.Children.Add(loadingRow)', '',
                      'browser results need centered loading progress')
+
+    def test_gemini_files_refresh_announces_listing_progress(self):
+        for path, token in (
+            ('Mac/GeminiFilesBrowser.swift', 'announce("Loading Gemini Files…")'),
+            ('Windows/Views/GeminiFilesBrowser.cs', 'SetRefreshProgress(true);'),
+            ('Windows/Views/GeminiFilesBrowser.cs', 'RaiseAutomationEvent(AutomationEvents.LiveRegionChanged)'),
+        ):
+            with self.subTest(path=path, token=token):
+                self.mutated(path, token, '', 'Gemini Files refresh must show and announce listing progress')
 
     def test_signed_out_cloud_browser_opens_with_cloud_sign_in(self):
         for path, token in (

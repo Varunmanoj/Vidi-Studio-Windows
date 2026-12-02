@@ -26,6 +26,9 @@ public partial class App : Application
     private static Views.HelpWindow? helpWindow;
     private static AppInstance? mainInstance;
     internal static event Action<string>? ThemeChanged;
+    internal static event Action? AIAvailabilityChanged;
+    internal static event Action? GeminiFilesChanged;
+    internal static void NotifyGeminiFilesChanged() => GeminiFilesChanged?.Invoke();
     internal static string? ActiveTheme { get; private set; }
     internal static void PreviewTheme(string theme)
     {
@@ -35,11 +38,13 @@ public partial class App : Application
     internal static void RefreshAIAvailability()
     {
         foreach (var window in Windows.ToArray()) window.RefreshAIAvailability();
+        AIAvailabilityChanged?.Invoke();
     }
 
     internal static void ApplySettingsChanges(IReadOnlyCollection<string> changed)
     {
         foreach (var window in Windows.ToArray()) window.ApplySettingsChanges(changed);
+        AIAvailabilityChanged?.Invoke();
     }
     internal static void CommitTheme(string theme)
     {

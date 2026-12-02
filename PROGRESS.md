@@ -1,3 +1,27 @@
+## 2026-12-02 — Gemini Files refresh progress, 1.0.498.0
+
+Refresh shows the native progress ring in its icon slot while Gemini Files is listing. The text label and toolbar geometry stay fixed. Refresh is disabled until the listing finishes, and the polite status raises a UI Automation LiveRegionChanged event for “Loading Gemini Files…”.
+
+The signed ARM64 package was installed with one Start entry and a responsive window. Native automation opened Gemini Files from verified personal Gemini Settings, observed the visible progress ring and disabled Refresh during listing, confirmed its width and restored state, and received the expected live-region event. The 116 menu, layout and Files tests passed. Audible Narrator and x64 runtime were not exercised. Both published Help feeds describe the spinner and screen reader status.
+
+## 2026-12-02 — Provider-scoped inspector and Gemini Files, 1.0.497.0
+
+The editor shows separate AI analysis and narration funding rows. Available credits, balance status and wallet activity appear only when signed in and a selected service uses Vidi Account. Personal keys, separate Google Cloud analysis and device narration keep their own labels. The Gemini Files browser aligns Search, Refresh and Done in the first row and Actions at the right of the second. An empty browser shows a centered icon and message. Delete requires a file selection and confirmation. Managed upload storage failures open an error dialog explaining the shared 20 GB cap and when to retry.
+
+The ARM64 Release package was verified and registered with one Start entry and a responsive window. Native Windows accessibility automation opened the installed browser from verified personal Gemini Settings, checked both toolbar rows and the centered empty message, and confirmed Delete is hidden without a selection. The packaged Debug smoke test verified personal and mixed provider visibility and wrapping at 250 and 310 DIPs in Light and Dark and opened the native 20 GB warning from a simulated upload failure. It restored the verified ARM64 Release registration. Menu, layout and billing checks passed. x64 runtime validation remains open. The updated Windows Help feed is live at website commit eb335bc.
+
+## 2026-12-02 — Managed Gemini Files uploads, 1.0.493.0
+
+Local Vidi Account video requests support resumable upload with a 2 GB per-file cap and the provider’s shared 20 GB project quota. The selected model determines supported duration. The current account service continues to handle small files until deployment.
+
+Verified and installed the ARM64 package with one Start entry and a responsive native window. Native Settings smoke checks passed for funded models, provider and voice controls, Developer mode and the existing 300-credit balance. The 119 paired menu, layout and billing tests passed. The shared desktop upload client passed a 19.1 MB, 10-minute-15-second production fixture with measured billing and confirmed file deletion. Native Windows live upload and x64 remain unverified. The published Windows Help feed was verified.
+
+## 2026-12-02 — Dedicated speech models and provider names, 1.0.492.0
+
+Speech transcription offers dedicated recorded-audio models. Video transcription retains compatible general models. A previously saved general model in the Vidi Account speech slot resolves to the dedicated speech model. Account and billing lists provider names and plan-eligible managed narration providers. Recent activity shows transaction type and credit amount.
+
+The ARM64 package was verified and installed with one Start entry and a passing packaged engine doctor. Native UI Automation verified the funded speech and video pickers, the absence of general models in the speech picker, and Gemini and Sarvam without model IDs or ElevenLabs in the top-up Account and billing panel. The installed account showed 300 available credits. The original provider selections were restored, and 116 desktop parity and funding tests passed. Native x64 was not tested. The guide update is live at website commit 098faef.
+
 ## 2026-12-02 — Vidi Account appears first in Settings, 1.0.491.0
 
 Vidi Account is the first option in the AI and Narration pickers and their context menus. The default for new settings is Vidi Account, and existing provider selections carry forward.

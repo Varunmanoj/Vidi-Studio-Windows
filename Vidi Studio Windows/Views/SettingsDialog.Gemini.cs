@@ -440,6 +440,7 @@ public sealed partial class SettingsDialog
 
     private void BuildGemini(StackPanel panel, bool vertexVerified = false, string vertexMessage = "")
     {
+        updateGeminiFilesSettings = null;
         // These display-only controls belong to the newly constructed page.
         // Unloaded WinUI controls can no longer expose Parent for detachment.
         planPillBadge = new Border(); planDot = new FontIcon();
@@ -605,6 +606,8 @@ public sealed partial class SettingsDialog
         topStack.Children.Insert(1,GeminiRowDivider());
         IconButtonContent.SetDestructive(deleteKeyButton,true);
 
+        AddGeminiFilesSettings(panel);
+
         var accountPlanGroup = new StackPanel();
         var planCardStack = AddGeminiGroup(accountPlanGroup,"Account Plan");
         accountPlanGroup.Visibility = string.IsNullOrWhiteSpace(key.Password) ? Visibility.Collapsed : Visibility.Visible;
@@ -643,6 +646,7 @@ public sealed partial class SettingsDialog
             var hasKey = !string.IsNullOrWhiteSpace(key.Password);
             accountPlanGroup.Visibility = hasKey ? Visibility.Visible : Visibility.Collapsed;
             DeveloperKeyVerification.Invalidate();
+            updateGeminiFilesSettings?.Invoke();
             apiKeyCheckRevision++; // Ignore results for the previously entered key.
             checkingApiKey = false;
             draft.Remove("apiKeyValid");
@@ -1350,6 +1354,7 @@ public sealed partial class SettingsDialog
             if (revision == apiKeyCheckRevision)
             {
                 checkingApiKey = false;
+                updateGeminiFilesSettings?.Invoke();
                 ConnectivityChanged(null, EventArgs.Empty);
             }
         }
@@ -1382,8 +1387,7 @@ public sealed partial class SettingsDialog
     {
         bool Contains(string term) => id.Contains(term, StringComparison.OrdinalIgnoreCase);
         if (stage == "tts_audio") return Contains("tts");
-        if (stage == "transcript" && availableModels.Any(option => option.Id.Contains("transcribe", StringComparison.OrdinalIgnoreCase)))
-            return Contains("transcribe");
+        if (stage == "transcript") return Contains("transcribe") && !Contains("live");
         return !new[] { "tts", "transcribe", "image", "embedding", "live", "computer-use", "robotics", "research" }.Any(Contains);
     }
 
@@ -1457,7 +1461,7 @@ public sealed partial class SettingsDialog
         var models = row.Stage switch
         {
             "tts_audio" => model.CreditNarrationOptions("gemini")?.Models ?? [],
-            "transcript" => model.CreditTranscriptionOptions.Concat(model.CreditAnalysisOptions("gemini")).ToArray(),
+            "transcript" => model.CreditTranscriptionOptions,
             _ => model.CreditAnalysisOptions("gemini")
         };
         return models.Select(id => (id,id)).ToArray();
@@ -1674,8 +1678,8 @@ public sealed partial class SettingsDialog
                 throw new InvalidOperationException("Latest model selection ignored the major-only version.");
             availableModels.RemoveAll(option => option.Id.Contains("transcribe"));
             ApplyGeminiModelChoices();
-            if ((modelSelectors["transcript"].SelectedItem as GeminiModelOption)?.Id != "gemini-3.8-flash")
-                throw new InvalidOperationException("Missing transcription option did not fall back.");
+            if (modelSelectors["transcript"].IsEnabled || modelSelectors["transcript"].Items.Count != 0)
+                throw new InvalidOperationException("Speech transcription must offer only dedicated models for recorded audio.");
             await EnterKeyAsync("");
             CheckControls(false);
         }

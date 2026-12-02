@@ -41,6 +41,7 @@ public static class MenuIcons
             "Open Windows Voice Settings" => "\uE713",
             "Restore Default" or "Restore Defaults" => "\uE7A7",
             "Cloud Storage" or "new-cloud-project" or "projects-source-cloud" => "\uE753",
+            "gemini-files-browser" or "Browse Gemini Files…" => "\uE8A5",
             "open-cloud-videos" => "\uE753",
             "Open in Editor" => "\uE896",
             "cloud-open" => "\uE8A7",

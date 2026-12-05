@@ -128,6 +128,8 @@ public partial class App : Application
         RequireEditorAccess(folder, privateYouTubeApproved);
         var editor = Windows.FirstOrDefault(window => window.IsEditingFolder(folder));
         if (editor == null) return OpenWindow(folder, privateYouTubeApproved);
+        RefreshListedProjectIntegrity(folder);
+        editor.RefreshProjectIntegrity();
         editor.BringToForeground();
         return editor;
     }
@@ -141,7 +143,7 @@ public partial class App : Application
     public static MainWindow OpenWindow(string? folder = null, bool privateYouTubeApproved = false)
     {
         RequireEditorAccess(folder, privateYouTubeApproved);
-        if (folder != null) ProjectLibrary();
+        if (folder != null) ProjectLibrary().Model.RefreshListedProjectIntegrity(folder);
         var window = new MainWindow(folder);
         Windows.Add(window);
         if (Windows.Count == 1) _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
@@ -150,6 +152,12 @@ public partial class App : Application
         window.Closed += (_, _) => { window.Model.PropertyChanged -= changed; Windows.Remove(window); OpenProjectsChanged?.Invoke(); };
         OpenProjectsChanged?.Invoke();
         window.Activate(); return window;
+    }
+
+    internal static void RefreshListedProjectIntegrity(string folder)
+    {
+        foreach (var library in Windows.Where(window => window.IsProjectLibrary))
+            library.Model.RefreshListedProjectIntegrity(folder);
     }
     protected override async void OnLaunched(Microsoft.UI.Xaml.LaunchActivatedEventArgs args)
     {
@@ -175,6 +183,7 @@ public partial class App : Application
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_SHELL_OPEN_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_SHELL_OPEN_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY"));
+            Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_CONTEXT_MENUS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_CONTEXT_MENUS_ONLY"));
             _ = OpenWindow();

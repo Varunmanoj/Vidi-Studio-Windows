@@ -405,6 +405,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         Project.Integrity = ProjectIntegrityAuditor.Audit(Project.ToIntegrityManifest());
         if (Idle) Status = Project.Integrity.IsHealthy ? "Ready" : Project.Integrity.Headline;
         Reload();
+        if (knownProjects.TryGetValue(folder, out var listed) && listed.Id == Project.Id)
+            listed.Integrity = Project.Integrity;
         ProjectReloaded?.Invoke(this, EventArgs.Empty);
     }
     /// <summary>Hides a project from the gallery without changing its files or an open editor.</summary>
@@ -436,6 +438,11 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         if (!includeGallery) return;
         foreach (var project in Projects)
             project.Integrity = ProjectIntegrityAuditor.Audit(project.ToIntegrityManifest());
+    }
+    internal void RefreshListedProjectIntegrity(string folder)
+    {
+        if (knownProjects.TryGetValue(ProjectFolderIdentity.Normalize(folder), out var listed))
+            listed.Integrity = ProjectIntegrityAuditor.Audit(listed.ToIntegrityManifest());
     }
     public StudioProject? ExistingProjectForVideo(string filePath)
     {

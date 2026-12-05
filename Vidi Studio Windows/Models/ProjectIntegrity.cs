@@ -373,8 +373,8 @@ public static class ProjectIntegrityAuditor
                 Severity = ProjectIntegrityLevel.Warning,
                 Title = "Exports are missing",
                 Detail = $"{missingExports.Count} of {exportPaths.Count} exported file{(exportPaths.Count == 1 ? "" : "s")} {(missingExports.Count == 1 ? "is" : "are")} missing or empty.",
-                Impact = "The project still lists these exports, but they cannot be opened or shared until they are recreated.",
-                Recovery = "Use Export to recreate the missing files.",
+                Impact = "The project keeps these export entries while their files are unavailable.",
+                Recovery = "Restore the files to the listed paths, or use Export to recreate them.",
                 MissingFiles = missingExports,
                 ExpectedCount = exportPaths.Count
             });

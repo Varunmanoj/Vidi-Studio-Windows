@@ -1,3 +1,9 @@
+## 2026-12-05 — Clear restored project file warnings, 1.0.503.0
+
+Reopening a project or activating an existing editor rechecks tracked files, including when the project manifest timestamp is unchanged. The refreshed report updates the existing project card and editor. Review Issues rechecks the paths before opening the dialog. A restored file clears its own warning, and empty or still-missing files remain visible.
+
+Installed the Windows 11 ARM64 development package with one registration and Start entry. The native ProjectIntegrityOnly smoke test passed for a missing export, an empty replacement, partial restoration, reopening with the last file restored, and unchanged project.json. The 101 shared menu and layout tests and 12 packaged engine regressions passed. Standalone x64 execution was not exercised. The guide was verified locally.
+
 ## 2026-12-05 — YouTube soundtrack download and export, 1.0.502.0
 
 Audio export for public and unlisted YouTube projects can download the original soundtrack through the bundled engine. The project keeps the verified soundtrack for repeat exports. Supplied audio takes precedence. The Audio tab offers original, narration-only and described audio in WAV, MP3 and M4A. Delete Stored YouTube Data removes saved soundtracks while retaining completed exports.

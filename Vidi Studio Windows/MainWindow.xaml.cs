@@ -1359,7 +1359,7 @@ public sealed partial class MainWindow : Window
         if (Model.Idle) { Model.Reload(); RefreshGalleryCount(); UpdateProjectIntegrityUi(); }
     }
 
-    private void RefreshProjectIntegrity()
+    internal void RefreshProjectIntegrity()
     {
         if (!ready) return;
         if (Model.Project is { IntegrityPlaceholder: true } placeholder && StudioProject.IsManifestReadable(placeholder.Folder))
@@ -1466,22 +1466,29 @@ public sealed partial class MainWindow : Window
 
     private async void OpenInspectorIntegrity_Click(object sender, RoutedEventArgs e)
     {
-        if (Model.Project is not { } p) return;
-        await ShowProjectIntegrityDetailsAsync(p.Integrity ?? ProjectIntegrityAuditor.Audit(p.ToIntegrityManifest()));
+        if (RecheckProjectIntegrity() is { IsHealthy: false } report)
+            await ShowProjectIntegrityDetailsAsync(report);
     }
 
     private async void ProjectIntegrityPrimaryAction_Click(object sender, RoutedEventArgs e)
     {
-        if (Model.Project is not { } p) return;
-        var report = p.Integrity ?? ProjectIntegrityAuditor.Audit(p.ToIntegrityManifest());
+        if (RecheckProjectIntegrity() is not { IsHealthy: false } report || Model.Project is not { } p) return;
         if (report.IsDamaged) await DeleteProjectAsync(p);
         else await ShowProjectIntegrityDetailsAsync(report);
     }
 
     private async void ProjectIntegrityDetails_Click(object sender, RoutedEventArgs e)
     {
-        if (Model.Project is not { } p) return;
-        await ShowProjectIntegrityDetailsAsync(p.Integrity ?? ProjectIntegrityAuditor.Audit(p.ToIntegrityManifest()));
+        if (RecheckProjectIntegrity() is { IsHealthy: false } report)
+            await ShowProjectIntegrityDetailsAsync(report);
+    }
+
+    private ProjectIntegrityReport? RecheckProjectIntegrity()
+    {
+        RefreshProjectIntegrity();
+        if (Model.Project is not { } project) return null;
+        App.RefreshListedProjectIntegrity(project.Folder);
+        return project.Integrity;
     }
 
     private async void ProjectIntegrityRegenerate_Click(object sender, RoutedEventArgs e)

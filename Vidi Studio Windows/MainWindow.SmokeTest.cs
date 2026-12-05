@@ -455,6 +455,12 @@ public sealed partial class MainWindow
             var folder = Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT");
             if (folder == null) throw new InvalidOperationException("Smoke project is required.");
             Model.Open(folder);
+            if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY") == "1")
+            {
+                await VerifyRestoredProjectFilesForSmokeTestAsync(folder);
+                await File.WriteAllTextAsync(report, "PASS: Reopening a project clears the restored export warning from the cached project card and editor. Empty replacements and other missing files still warn.");
+                return;
+            }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_BILLING_INSPECTOR_ONLY") == "1")
             {
                 ShowEditor();
@@ -2086,6 +2092,59 @@ public sealed partial class MainWindow
             await Task.Delay(150);
         }
         finally { MoveTooltipTestCursor(original.X, original.Y); }
+    }
+
+    private async Task VerifyRestoredProjectFilesForSmokeTestAsync(string folder)
+    {
+        var manifestPath = Path.Combine(folder, "project.json");
+        var originalManifest = File.ReadAllBytes(manifestPath);
+        var fixture = "exports/restore-" + Guid.NewGuid().ToString("N");
+        var firstPath = fixture + "/Original description.wav";
+        var secondPath = fixture + "/Other description.wav";
+        var first = Path.Combine(folder, firstPath);
+        var second = Path.Combine(folder, secondPath);
+        var probePath = Path.Combine(folder, "metadata", "probe.json");
+        var needsProbe = !File.Exists(probePath);
+        Directory.CreateDirectory(Path.GetDirectoryName(first)!);
+        try
+        {
+            if (needsProbe)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(probePath)!);
+                File.WriteAllText(probePath, "{}");
+            }
+            var manifest = JsonNode.Parse(originalManifest)!.AsObject();
+            manifest["exports"] = new JsonArray(firstPath, secondPath);
+            File.WriteAllText(manifestPath, manifest.ToJsonString());
+            File.WriteAllText(first, "");
+            Model.Open(folder);
+            if (!await ShowEditorAsync()) throw new InvalidOperationException("Could not open the file issue fixture.");
+            var listed = Model.Projects.Single(p => p.Folder == Model.Project!.Folder);
+            var stamp = File.GetLastWriteTimeUtc(manifestPath);
+            var missingCount = listed.Integrity?.Problems.SingleOrDefault(p => p.Category == Models.ProjectFileCategory.Exports)?.MissingCount;
+            if (!ProjectIntegrityBar.IsOpen || missingCount != 2)
+                throw new InvalidOperationException($"Expected an open banner and two missing exports. Found banner {ProjectIntegrityBar.IsOpen}, missing exports {missingCount}.");
+
+            File.WriteAllText(first, "restored soundtrack");
+            Model.Open(folder);
+            if (!ReferenceEquals(listed, Model.Projects.Single(p => p.Folder == listed.Folder)) ||
+                listed.Integrity?.Problems.Single(p => p.Category == Models.ProjectFileCategory.Exports).MissingFiles.Single().Path != secondPath ||
+                !ProjectIntegrityBar.IsOpen)
+                throw new InvalidOperationException("Reopening must update the existing project entry and preserve the other warning.");
+
+            File.WriteAllText(second, "other soundtrack");
+            if (RecheckProjectIntegrity()?.IsHealthy != true || ProjectIntegrityBar.IsOpen)
+                throw new InvalidOperationException("Review must check whether the export was restored before displaying the dialog.");
+            Model.Open(folder);
+            if (listed.HasIntegrityIssue || File.GetLastWriteTimeUtc(manifestPath) != stamp)
+                throw new InvalidOperationException("Restoring exports must clear the cached warning without rewriting project.json.");
+        }
+        finally
+        {
+            File.WriteAllBytes(manifestPath, originalManifest);
+            if (needsProbe) File.Delete(probePath);
+            Directory.Delete(Path.GetDirectoryName(first)!, recursive: true);
+        }
     }
 
     private async Task VerifyYouTubeLayoutForSmokeTestAsync(string report)

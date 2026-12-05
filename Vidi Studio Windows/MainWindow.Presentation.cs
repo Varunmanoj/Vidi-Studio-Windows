@@ -356,6 +356,7 @@ public sealed partial class MainWindow
             }
         }
         GalleryPanel.Visibility = Visibility.Collapsed; EditorWorkspace.Visibility = Visibility.Visible;
+        UpdateProjectIntegrityUi();
         UpdateMenuBar(true);
         App.NotifyOpenProjectsChanged();
         GalleryToolbar.Visibility = Visibility.Collapsed;

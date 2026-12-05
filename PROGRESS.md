@@ -1,3 +1,21 @@
+## 2026-12-06 — Windows editor opens with the project visible, 1.0.506.0
+
+New editor windows load the selected project, apply the theme, and arrange the maximized layout while hidden. Opening the same project again during startup reuses its pending editor.
+
+Installed Windows 11 ARM64 1.0.506.0 with one package registration and Start entry. The packaged ShellOpenOnly test observed the prepared maximized editor at first visibility with All Projects restored, maximized, and minimized. It verified editor reuse during startup, the external-file handoff, and saved private project opening. ProjectIntegrityOnly and all 101 menu and layout tests also passed. The installed engine passed its doctor check and matched the build. Standalone x64 was not exercised.
+
+## 2026-12-06 — Adjacent actions and dismissible file warnings, 1.0.505.0
+
+The File Explorer icon sits immediately before Review issues in the same warning action row. The banner’s close button and Project > Dismiss File Warning hide the current editor banner while the inspector and project card keep reporting unresolved files. Reopening the editor shows the warning again when needed.
+
+Installed the Windows 11 ARM64 development package with one registration and Start entry. The native ProjectIntegrityOnly suite passed at 1120 and 880 DIPs in light and dark. It checked action alignment, names and contrast, invoked the close button, and verified Project menu dismissal, reopening, and file restoration. The installed engine passed its doctor check and matched the build. All 101 menu and layout checks passed. Standalone x64 was not exercised.
+
+## 2026-12-06 — Project file-warning buttons, 1.0.504.0
+
+The editor banner and inspector show a labeled, native accent Review issues button whenever project files need review. The warning banner's compact folder icon opens File Explorer and provides a tooltip and the accessible name Show in File Explorer.
+
+Installed the Windows 11 ARM64 development package with one registration and Start entry, a responsive normal launch, and a bundled engine matching the build. The packaged ProjectIntegrityOnly suite verified both Review issues controls and the folder icon with the pointer away in light and dark at 1120 and 880 DIPs. It checked accessible names, review text contrast, folder tooltip, and restored-file warnings. Native screenshots confirmed the resting appearance. All 101 shared menu and layout tests passed. Standalone x64 was not exercised. The website guide changes were verified locally.
+
 ## 2026-12-05 — Clear restored project file warnings, 1.0.503.0
 
 Reopening a project or activating an existing editor rechecks tracked files, including when the project manifest timestamp is unchanged. The refreshed report updates the existing project card and editor. Review Issues rechecks the paths before opening the dialog. A restored file clears its own warning, and empty or still-missing files remain visible.

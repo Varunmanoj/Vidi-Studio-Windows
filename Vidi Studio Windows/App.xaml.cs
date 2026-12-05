@@ -104,7 +104,7 @@ public partial class App : Application
         .Select(w => w.SettingsProject).Where(p => p != null).Cast<Models.StudioProject>()
         .GroupBy(p => p.Folder, StringComparer.OrdinalIgnoreCase).Select(g => g.First()).ToList();
     internal static MainWindow EditorForProject(Models.StudioProject project) => Windows.OfType<MainWindow>()
-        .FirstOrDefault(w => string.Equals(w.SettingsProject?.Folder, project.Folder, StringComparison.OrdinalIgnoreCase)) ?? OpenWindow(project.Folder);
+        .FirstOrDefault(w => w.IsEditingFolder(project.Folder)) ?? OpenWindow(project.Folder);
 
     internal static void CloseEditorsForDeletedProject(Models.StudioProject project)
     {
@@ -151,7 +151,8 @@ public partial class App : Application
         window.Model.PropertyChanged += changed;
         window.Closed += (_, _) => { window.Model.PropertyChanged -= changed; Windows.Remove(window); OpenProjectsChanged?.Invoke(); };
         OpenProjectsChanged?.Invoke();
-        window.Activate(); return window;
+        if (folder == null) window.Activate();
+        return window;
     }
 
     internal static void RefreshListedProjectIntegrity(string folder)

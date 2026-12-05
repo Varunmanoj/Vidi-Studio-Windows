@@ -54,6 +54,7 @@ public sealed partial class MainWindow : Window
     private bool windowClosed;
     private readonly System.Threading.CancellationTokenSource billingMonitor = new();
     private readonly bool openedAsEditor;
+    private readonly string? initialProjectFolder;
     private readonly TaskCompletionSource<bool> windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private Segment? highlightedSegment;
     private Segment? previewingSegment;
@@ -90,6 +91,7 @@ public sealed partial class MainWindow : Window
     public MainWindow(string? folder = null)
     {
         openedAsEditor = folder != null;
+        initialProjectFolder = folder == null ? null : ProjectFolderIdentity.Normalize(folder);
         readback = new SummaryReadback(Model.Engine, Model.Settings);
         onDeviceNarrator = new OnDeviceNarrator(Model.Settings, Model.Engine);
         onDeviceNarrator.Failed += message => Model.ReportStatus(message);
@@ -181,7 +183,7 @@ public sealed partial class MainWindow : Window
         readback.SentenceChanged += sentence => DispatcherQueue.TryEnqueue(() => { ReadbackSentence.Text = sentence; HighlightReadbackSentence(sentence); });
         readback.WordChanged += (start, length) => DispatcherQueue.TryEnqueue(() => HighlightReadbackWord(start, length));
         readback.StateChanged += _ => DispatcherQueue.TryEnqueue(UpdateSummaryControls);
-        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.Maximize();
+        if (!openedAsEditor && AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.Maximize();
         Player.SetMediaPlayer(video);
         InitializeOriginalAudio();
         // Any saved project change or a newly started video ends summary playback.
@@ -247,18 +249,36 @@ public sealed partial class MainWindow : Window
                 catch (Exception ex)
                 {
                     windowReady.TrySetResult(false);
-                    if (!windowClosed) await ShowError(ex);
+                    if (!windowClosed)
+                    {
+                        try { await ShowError(ex); }
+                        finally { if (!windowClosed) Close(); }
+                    }
                     return;
                 }
             }
             if (Model.Settings.Get("projectPresentation") == "grid") ToggleGrid_Click(this, new RoutedEventArgs());
             UpdateApiKeyUi();
             UpdateSectionOverlay(Model.IsAnalyzing);
+            if (openedAsEditor && !windowClosed) ShowPreparedEditorWindow();
             windowReady.TrySetResult(true);
         };
 #if DEBUG
         Root.Loaded += async (_, _) => { if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_REPORT") is { } report && System.Threading.Interlocked.CompareExchange(ref smokeTestClaimed, 1, 0) == 0) await RunSmokeTestAsync(report); };
 #endif
+    }
+
+    private void ShowPreparedEditorWindow()
+    {
+        // Arrange the editor at its maximized size before either native window call can show it.
+        var area = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Nearest).WorkArea;
+        var scale = Root.XamlRoot.RasterizationScale;
+        var size = new Windows.Foundation.Size(area.Width / scale, area.Height / scale);
+        Root.Measure(size);
+        Root.Arrange(new Windows.Foundation.Rect(0, 0, size.Width, size.Height));
+        Root.UpdateLayout();
+        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.Maximize();
+        Activate();
     }
     private void AddShortcut(VirtualKey key, VirtualKeyModifiers modifiers, RoutedEventHandler handler, Func<bool>? canExecute = null)
     {
@@ -553,6 +573,7 @@ public sealed partial class MainWindow : Window
     private static extern bool IsIconic(IntPtr hWnd);
     public void BringToForeground(bool restoreMinimized = true)
     {
+        if (openedAsEditor && (!windowReady.Task.IsCompletedSuccessfully || !windowReady.Task.Result)) return;
         try
         {
             var hWnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -1339,8 +1360,13 @@ public sealed partial class MainWindow : Window
         catch (Exception ex) { await ShowError(ex); }
     }
 
-    internal bool IsEditingFolder(string folder) => desktopEditorVisible &&
-        string.Equals(Model.Project?.Folder ?? loadedProject, folder, StringComparison.OrdinalIgnoreCase);
+    internal bool IsEditingFolder(string folder)
+    {
+        if (windowClosed) return false;
+        var activeFolder = desktopEditorVisible ? Model.Project?.Folder ?? loadedProject
+            : !windowReady.Task.IsCompleted ? initialProjectFolder : null;
+        return string.Equals(activeFolder, ProjectFolderIdentity.Normalize(folder), StringComparison.OrdinalIgnoreCase);
+    }
 
     internal void CloseDeletedProjectEditor()
     {
@@ -1377,11 +1403,14 @@ public sealed partial class MainWindow : Window
         UpdateProjectIntegrityUi();
     }
 
+    private string? dismissedFileWarningFolder;
+
     private void UpdateProjectIntegrityUi()
     {
         if (ProjectIntegrityBar == null) return;
         if (EditorWorkspace.Visibility != Visibility.Visible || Model.Project is not { } p)
         {
+            dismissedFileWarningFolder = null;
             ProjectIntegrityBar.IsOpen = false;
             UpdateInspectorIntegrityButton(null);
             return;
@@ -1390,12 +1419,14 @@ public sealed partial class MainWindow : Window
         p.Integrity = report;
         if (report.IsHealthy)
         {
+            dismissedFileWarningFolder = null;
             ProjectIntegrityBar.IsOpen = false;
             UpdateInspectorIntegrityButton(null);
             return;
         }
         UpdateInspectorIntegrityButton(report);
-        ProjectIntegrityBar.IsOpen = true;
+        if (!string.Equals(dismissedFileWarningFolder, p.Folder, StringComparison.OrdinalIgnoreCase))
+            dismissedFileWarningFolder = null;
         ProjectIntegrityBar.Severity = report.IsDamaged ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
         ProjectIntegrityBar.Title = report.IsDamaged
             ? $"“{p.Name}” needs attention"
@@ -1406,9 +1437,16 @@ public sealed partial class MainWindow : Window
         ProjectIntegrityPrimaryAction.Content = report.IsDamaged
             ? (folderExists ? "Delete project…" : "Remove project…")
             : "Review issues…";
-        ProjectIntegrityPrimaryAction.Foreground = report.IsDamaged
-            ? new SolidColorBrush(Windows.UI.Color.FromArgb(255, 229, 43, 50))
-            : null;
+        if (report.IsDamaged)
+        {
+            ProjectIntegrityPrimaryAction.ClearValue(FrameworkElement.StyleProperty);
+            ProjectIntegrityPrimaryAction.Foreground = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 229, 43, 50));
+        }
+        else
+        {
+            ProjectIntegrityPrimaryAction.Style = (Style)Application.Current.Resources["AccentButtonStyle"];
+            ProjectIntegrityPrimaryAction.ClearValue(Control.ForegroundProperty);
+        }
         ProjectIntegrityPrimaryAction.IsEnabled = Model.Idle;
         ProjectIntegrityDetailsButton.Content = $"Review {report.Problems.Count} issue{(report.Problems.Count == 1 ? "" : "s")}…";
         ProjectIntegrityDetailsButton.Visibility = report.IsDamaged ? Visibility.Visible : Visibility.Collapsed;
@@ -1422,6 +1460,21 @@ public sealed partial class MainWindow : Window
         ProjectIntegrityRegenerateButton.Content = narration ? "Regenerate missing narration" : "Regenerate video details & pictures";
         ProjectIntegrityRegenerateButton.Tag = narration ? "narration" : "video";
         ProjectIntegrityRegenerateButton.IsEnabled = Model.Idle;
+        ProjectIntegrityBar.IsOpen = dismissedFileWarningFolder == null;
+    }
+
+    private void ProjectIntegrityBar_Closing(InfoBar sender, InfoBarClosingEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton) DismissFileWarning();
+    }
+
+    private void DismissFileWarning()
+    {
+        if (Model.Project is not { } project || EditorWorkspace.Visibility != Visibility.Visible) return;
+        dismissedFileWarningFolder = project.Folder;
+        ProjectIntegrityBar.IsOpen = false;
+        UpdateDesktopMenuStates();
+        DispatcherQueue.TryEnqueue(() => TopInspectorToggle.Focus(FocusState.Programmatic));
     }
 
     private static string ProjectIntegrityBannerMessage(ProjectIntegrityReport report)
@@ -1451,17 +1504,8 @@ public sealed partial class MainWindow : Window
 
     private void UpdateInspectorIntegrityButton(ProjectIntegrityReport? report)
     {
-        if (InspectorIntegrityButton == null || InspectorIntegrityIcon == null) return;
-        var show = report != null && report.Problems.Count > 1;
-        InspectorIntegrityButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-        if (!show || report == null) return;
-        var tint = report.IsDamaged
-            ? Windows.UI.Color.FromArgb(255, 229, 43, 50)
-            : Windows.UI.Color.FromArgb(255, 199, 122, 0);
-        InspectorIntegrityIcon.Foreground = new SolidColorBrush(tint);
-        var label = $"Show all {report.Problems.Count} project file issues";
-        ToolTipService.SetToolTip(InspectorIntegrityButton, label);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(InspectorIntegrityButton, label);
+        if (InspectorIntegrityButton != null)
+            InspectorIntegrityButton.Visibility = report is { IsHealthy: false } ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async void OpenInspectorIntegrity_Click(object sender, RoutedEventArgs e)

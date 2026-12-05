@@ -182,7 +182,7 @@ public sealed partial class MainWindow
                 Command("open-selected-project"), Separator(),
                 Submenu("Original Video", Command("open-original-video-file"), Command("reveal-original-video-file")),
                 Submenu("Smaller AI Copy", Command("open-ai-copy-file"), Command("reveal-ai-copy-file")),
-                Command("show-in-finder"), Command("regenerate-ai-copy"), Command("language-results"),
+                Command("show-in-finder"), Command("dismiss-file-warning"), Command("regenerate-ai-copy"), Command("language-results"),
                 Submenu("Editor Sections", Command("transcript"), Command("summary"), Command("descriptions"), Command("ad-transcript"), Command("ad-overview")),
                 Submenu("Segments", Command("segment-edit-mode"), Command("add"), Separator(), Command("reanalyze-selection"),
                     Command("segment-select-all"), Command("segment-deselect-all"), Command("segment-edit-selected"), Command("segment-delete-selected"), Separator(),
@@ -766,6 +766,7 @@ public sealed partial class MainWindow
     private bool EditorCommandVisible(string id)
     {
         if (id == "open-search-result") return IsProjectSearching;
+        if (id == "dismiss-file-warning") return ProjectIntegrityBar.IsOpen;
         if (!EditorCommandVisibleInMode(id)) return false;
         if (id == "stop") return videoPlaybackStarted;
         if (id.StartsWith("segment-one-", StringComparison.Ordinal)) return editMode && RowCommandVisible(id, SingleSelectedSegment()?.IsDescription) && (id != "segment-one-preview-stop" || SingleSelectedSegment() is { } selected && ReferenceEquals(previewingSegment, selected));
@@ -897,6 +898,7 @@ public sealed partial class MainWindow
         if (validationShowcaseActive) return false;
         if (windowClosed) return false;
         if (id == "focus-search") return !searchOpening && (desktopEditorVisible ? EditorSearch.Visibility == Visibility.Visible && Model.Project != null : GallerySearchHost.Visibility == Visibility.Visible);
+        if (id == "dismiss-file-warning") return desktopEditorVisible && ProjectIntegrityBar.IsOpen;
         if (id == "clear-search") return !searchOpening && !string.IsNullOrEmpty(desktopEditorVisible ? EditorSearch.Text : GallerySearch.Text);
         if (id == "open-search-result") return IsProjectSearching && Model.Idle && !HasUnsavedLanguageSummary && !searchOpening && SelectedSearchHit != null;
         if (desktopEditorVisible && !EditorCommandVisible(id)) return false;
@@ -1063,6 +1065,7 @@ public sealed partial class MainWindow
             "summary-previous-paragraph" => "Previous Summary Paragraph", "summary-next-paragraph" => "Next Summary Paragraph",
             "summary-from-start" => "Read Summary from Start", "summary-from-selection" => "Read Summary from Selection", "summary-read-selection" => "Read Selected Summary Text",
             "focus-search" => "Search Project…",
+            "dismiss-file-warning" => "Dismiss File Warning",
             "clear-search" => "Clear Search",
             "open-search-result" => SelectedSearchHit is { } hit && Model.Project?.SavedResults.FirstOrDefault(r => r.Id == hit.ResultID)?.State == "draft" ? "Review Draft…" : "Open Result",
             "copy-to" => "Copy and Translate…",
@@ -1119,6 +1122,7 @@ public sealed partial class MainWindow
 
     private IconElement DesktopCommandIcon(string id, Models.Segment? row = null)
     {
+        if (id == "dismiss-file-warning") return new FontIcon { Glyph = "\uE711" };
         if (id == "segment-one-preview") {
             var segment = row ?? SingleSelectedSegment();
             return new FontIcon { Glyph = segment != null && ReferenceEquals(previewingSegment, segment) && !segmentPreviewPaused ? "\uE769" : "\uE768" };
@@ -1241,6 +1245,7 @@ public sealed partial class MainWindow
         var e = new RoutedEventArgs();
         switch (id)
         {
+            case "dismiss-file-warning": DismissFileWarning(); break;
             case "open-gallery-window":
             case "open-selected-project":
                 if (SelectedGalleryProject() is { } openingProject)

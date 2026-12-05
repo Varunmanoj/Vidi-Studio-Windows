@@ -457,8 +457,8 @@ public sealed partial class MainWindow
             Model.Open(folder);
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY") == "1")
             {
-                await VerifyRestoredProjectFilesForSmokeTestAsync(folder);
-                await File.WriteAllTextAsync(report, "PASS: Reopening a project clears the restored export warning from the cached project card and editor. Empty replacements and other missing files still warn.");
+                await VerifyRestoredProjectFilesForSmokeTestAsync(folder, report);
+                await File.WriteAllTextAsync(report, "PASS: The folder icon and Review issues are adjacent in both themes and widths. The close button and Project menu hide the warning until the editor reopens. The inspector and project card keep reporting missing files, and restoration clears the warning.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_BILLING_INSPECTOR_ONLY") == "1")
@@ -504,7 +504,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_SHELL_OPEN_ONLY") == "1")
             {
                 await VerifyShellProjectOpeningForSmokeTestAsync(folder);
-                await File.WriteAllTextAsync(report, "PASS: separate maximized editors, unchanged normal/maximized/minimized All Projects, accessible handoff and editor reuse. Saved private projects open without their owner account, with and without a local playback copy, while remote analysis stays blocked.");
+                await File.WriteAllTextAsync(report, "PASS: the first visible window is the prepared maximized editor. Normal, maximized and minimized All Projects retain their state. Editor reuse and accessible handoff work, and saved private projects open with and without a local playback copy.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY") == "1")
@@ -1715,14 +1715,32 @@ public sealed partial class MainWindow
                     if (presenter.State != expected) throw new InvalidOperationException($"Could not set All Projects to {expected}.");
                     var position = AppWindow.Position;
                     var size = AppWindow.Size;
-                    // Exercise the gallery command path and then the same editor's normal reuse path.
-                    await OpenGalleryProjectAsync(imported, newWindow: true);
-                    deadline = DateTime.UtcNow.AddSeconds(5);
-                    while (!App.OpenEditorProjects.Any(project => project.Folder == imported.Folder) && DateTime.UtcNow < deadline)
-                        await Task.Delay(50);
-                    if (!App.OpenEditorProjects.Any(project => project.Folder == imported.Folder))
-                        throw new InvalidOperationException($"No editor opened with All Projects {expected}.");
+                    // Observe both gallery commands before the new window finishes loading.
+                    await OpenGalleryProjectAsync(imported, newWindow: expected == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized);
                     editor = App.EditorForProject(imported);
+                    var firstVisible = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                    void InspectVisibleEditor()
+                    {
+                        if (!editor.AppWindow.IsVisible) return;
+                        firstVisible.TrySetResult(editor.GalleryPanel.Visibility == Visibility.Collapsed &&
+                            editor.EditorWorkspace.Visibility == Visibility.Visible && editor.EditorWorkspace.ActualWidth > 0 &&
+                            editor.ProjectTitle.Text.StartsWith(imported.Name + " — ", StringComparison.Ordinal) &&
+                            editor.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+                            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized });
+                    }
+                    void OnEditorWindowChanged(Microsoft.UI.Windowing.AppWindow _, Microsoft.UI.Windowing.AppWindowChangedEventArgs args) => InspectVisibleEditor();
+                    editor.AppWindow.Changed += OnEditorWindowChanged;
+                    try
+                    {
+                        InspectVisibleEditor();
+                        await OpenGalleryProjectAsync(imported);
+                        if (App.WindowCountForSmokeTest != count || !ReferenceEquals(editor, App.EditorForProject(imported)))
+                            throw new InvalidOperationException("Opening the project again during startup created a duplicate editor.");
+                        if (!await editor.windowReady.Task.WaitAsync(TimeSpan.FromSeconds(8)) ||
+                            !await firstVisible.Task.WaitAsync(TimeSpan.FromSeconds(5)))
+                            throw new InvalidOperationException($"The new window showed an unprepared editor with All Projects {expected}.");
+                    }
+                    finally { editor.AppWindow.Changed -= OnEditorWindowChanged; }
                     if (editor.AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter
                         { State: Microsoft.UI.Windowing.OverlappedPresenterState.Maximized })
                         throw new InvalidOperationException("A new editor was not maximized in windowed mode.");
@@ -2094,7 +2112,7 @@ public sealed partial class MainWindow
         finally { MoveTooltipTestCursor(original.X, original.Y); }
     }
 
-    private async Task VerifyRestoredProjectFilesForSmokeTestAsync(string folder)
+    private async Task VerifyRestoredProjectFilesForSmokeTestAsync(string folder, string report)
     {
         var manifestPath = Path.Combine(folder, "project.json");
         var originalManifest = File.ReadAllBytes(manifestPath);
@@ -2124,16 +2142,34 @@ public sealed partial class MainWindow
             var missingCount = listed.Integrity?.Problems.SingleOrDefault(p => p.Category == Models.ProjectFileCategory.Exports)?.MissingCount;
             if (!ProjectIntegrityBar.IsOpen || missingCount != 2)
                 throw new InvalidOperationException($"Expected an open banner and two missing exports. Found banner {ProjectIntegrityBar.IsOpen}, missing exports {missingCount}.");
+            await VerifyReviewIssuesButtonForSmokeTestAsync(report);
+
+            UpdateDesktopMenuStates();
+            if (!desktopMenuItems["dismiss-file-warning"].Any(item => item.IsEnabled && item.Visibility == Visibility.Visible))
+                throw new InvalidOperationException("The Project menu does not offer Dismiss File Warning.");
+            await RunDesktopCommandAsync("dismiss-file-warning");
+            CheckDismissed();
+            await ReopenEditorAsync();
+
+            var close = FindBannerCloseButton(ProjectIntegrityBar);
+            var peer = close == null ? null : Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(close);
+            if (close?.Visibility != Visibility.Visible || peer == null || string.IsNullOrWhiteSpace(peer.GetName()) ||
+                peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke) is not Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider invoke)
+                throw new InvalidOperationException("The file warning has no accessible close button.");
+            invoke.Invoke();
+            await Task.Delay(150);
+            CheckDismissed();
+            await ReopenEditorAsync();
 
             File.WriteAllText(first, "restored soundtrack");
             Model.Open(folder);
             if (!ReferenceEquals(listed, Model.Projects.Single(p => p.Folder == listed.Folder)) ||
                 listed.Integrity?.Problems.Single(p => p.Category == Models.ProjectFileCategory.Exports).MissingFiles.Single().Path != secondPath ||
-                !ProjectIntegrityBar.IsOpen)
+                !ProjectIntegrityBar.IsOpen || InspectorIntegrityButton.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("Reopening must update the existing project entry and preserve the other warning.");
 
             File.WriteAllText(second, "other soundtrack");
-            if (RecheckProjectIntegrity()?.IsHealthy != true || ProjectIntegrityBar.IsOpen)
+            if (RecheckProjectIntegrity()?.IsHealthy != true || ProjectIntegrityBar.IsOpen || InspectorIntegrityButton.Visibility != Visibility.Collapsed)
                 throw new InvalidOperationException("Review must check whether the export was restored before displaying the dialog.");
             Model.Open(folder);
             if (listed.HasIntegrityIssue || File.GetLastWriteTimeUtc(manifestPath) != stamp)
@@ -2144,6 +2180,120 @@ public sealed partial class MainWindow
             File.WriteAllBytes(manifestPath, originalManifest);
             if (needsProbe) File.Delete(probePath);
             Directory.Delete(Path.GetDirectoryName(first)!, recursive: true);
+        }
+
+        void CheckDismissed()
+        {
+            if (RecheckProjectIntegrity()?.IsHealthy != false || ProjectIntegrityBar.IsOpen ||
+                CanRunDesktopCommand("dismiss-file-warning") || InspectorIntegrityButton.Visibility != Visibility.Visible ||
+                !Model.Projects.Single(p => p.Folder == Model.Project!.Folder).HasIntegrityIssue)
+                throw new InvalidOperationException("Dismissing must hide only the banner and keep the file report available.");
+        }
+
+        async Task ReopenEditorAsync()
+        {
+            ShowGallery_Click(this, new RoutedEventArgs());
+            Model.Open(folder);
+            if (!await ShowEditorAsync() || !ProjectIntegrityBar.IsOpen)
+                throw new InvalidOperationException("Reopening the editor must show unresolved file warnings again.");
+            await Task.Delay(150);
+        }
+
+        static Button? FindBannerCloseButton(DependencyObject parent)
+        {
+            if (parent is Button { Name: "CloseButton" } button) return button;
+            for (var index = 0; index < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(parent); index++)
+                if (FindBannerCloseButton(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(parent, index)) is { } child) return child;
+            return null;
+        }
+    }
+
+    private async Task VerifyReviewIssuesButtonForSmokeTestAsync(string report)
+    {
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        if (!GetTooltipTestCursor(out var cursor)) throw new InvalidOperationException("Cannot get test pointer position.");
+        var originalTheme = App.ActiveTheme ?? Model.Settings.Get("theme", "system");
+        var originalSize = AppWindow.Size;
+        var originalInspectorOpen = InspectorSplitView.IsPaneOpen;
+        var presenter = AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
+        var maximized = presenter?.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized;
+        try
+        {
+            if (!originalInspectorOpen) await RunDesktopCommandAsync("show-inspector");
+            presenter?.Restore();
+            FocusTooltipTestWindow(handle);
+            var scale = Root.XamlRoot.RasterizationScale;
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                PreviewTheme(theme);
+                // WinUI animates the button background after the theme's text brush updates.
+                await Task.Delay(650);
+                foreach (var width in new[] { 1120, 880 })
+                {
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(560 * scale)));
+                    await Task.Delay(150);
+                    Root.UpdateLayout();
+                    var away = new TooltipTestPoint { X = (int)(16 * scale), Y = (int)((Root.ActualHeight - 20) * scale) };
+                    if (!MapTooltipClientPoint(handle, ref away) || !MoveTooltipTestCursor(away.X, away.Y))
+                        throw new InvalidOperationException("Cannot move the pointer away from Review issues.");
+                    await Task.Delay(150);
+
+                    var folderButton = ProjectIntegrityFinderButton;
+                    var folderPeer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(folderButton);
+                    if (!folderButton.IsEnabled || folderButton.Visibility != Visibility.Visible || folderButton.ActualWidth <= 0 ||
+                        folderButton.Content is not FontIcon { Glyph: "\uE8B7" } || folderPeer?.GetName() != "Show in File Explorer" ||
+                        ToolTipService.GetToolTip(folderButton) as string != "Show the project in File Explorer")
+                        throw new InvalidOperationException($"The file-warning banner lacks its labeled Explorer folder icon in {theme} at {width} DIPs.");
+
+                    var folderBounds = BoundsInEditor(folderButton);
+                    var reviewBounds = BoundsInEditor(ProjectIntegrityPrimaryAction);
+                    var gap = reviewBounds.Left - folderBounds.Right;
+                    if (gap < 0 || gap > 10 || Math.Abs((folderBounds.Top + folderBounds.Bottom) - (reviewBounds.Top + reviewBounds.Bottom)) > 2)
+                        throw new InvalidOperationException($"The Explorer icon is not adjacent to Review issues in {theme} at {width} DIPs.");
+
+                    foreach (var (button, surface, capture) in new (Button, string, FrameworkElement)[]
+                    {
+                        (ProjectIntegrityPrimaryAction, "editor", ProjectIntegrityBar),
+                        (InspectorIntegrityButton, "inspector", InspectorIntegrityButton),
+                    })
+                    {
+                        var bounds = BoundsInEditor(button);
+                        var peer = Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(button);
+                        if (button.Visibility != Visibility.Visible || !button.IsEnabled || bounds.Width <= 0 || bounds.Height <= 0 ||
+                            bounds.Right > Root.ActualWidth || bounds.Bottom >= Root.ActualHeight - 20 || peer?.GetName() != "Review issues…" ||
+                            !ReferenceEquals(button.Style, Application.Current.Resources["AccentButtonStyle"]) ||
+                            button.Foreground is not Microsoft.UI.Xaml.Media.SolidColorBrush text ||
+                            button.Background is not Microsoft.UI.Xaml.Media.SolidColorBrush fill ||
+                            Contrast(text.Color, fill.Color) < 4.5)
+                            throw new InvalidOperationException($"Review issues lacks a readable resting label in the {surface} in {theme} at {width} DIPs.");
+                        await CaptureSmokeImage(capture, Path.Combine(Path.GetDirectoryName(report)!, $"review-issues-{surface}-{theme}-{width}.png"));
+                    }
+                }
+            }
+        }
+        finally
+        {
+            if (InspectorSplitView.IsPaneOpen != originalInspectorOpen) await RunDesktopCommandAsync("show-inspector");
+            PreviewTheme(originalTheme);
+            AppWindow.Resize(originalSize);
+            if (maximized) presenter?.Maximize();
+            MoveTooltipTestCursor(cursor.X, cursor.Y);
+        }
+
+        Windows.Foundation.Rect BoundsInEditor(FrameworkElement element) => element.TransformToVisual(Root)
+            .TransformBounds(new Windows.Foundation.Rect(0, 0, element.ActualWidth, element.ActualHeight));
+
+        static double Contrast(Windows.UI.Color a, Windows.UI.Color b)
+        {
+            static double Channel(byte value)
+            {
+                var channel = value / 255.0;
+                return channel <= 0.04045 ? channel / 12.92 : Math.Pow((channel + 0.055) / 1.055, 2.4);
+            }
+            static double Luminance(Windows.UI.Color color) => 0.2126 * Channel(color.R) + 0.7152 * Channel(color.G) + 0.0722 * Channel(color.B);
+            var first = Luminance(a);
+            var second = Luminance(b);
+            return (Math.Max(first, second) + 0.05) / (Math.Min(first, second) + 0.05);
         }
     }
 

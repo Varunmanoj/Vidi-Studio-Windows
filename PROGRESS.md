@@ -1,3 +1,9 @@
+## 2026-12-05 — API-key Gemini and public YouTube links, 1.0.500.0
+
+Removed desktop YouTube account sign-in, signed-in catalog and caption downloads, plus Vertex AI and Google Cloud Storage. Existing public/unlisted YouTube data lookups, playback, local caption import and saved work are retained. AI Settings and the inspector use Gemini Developer API or Vidi Account. Old provider preferences fall back to Developer. The 2 GB limit and smaller-copy choices are unchanged. Mac and Windows menu and layout checks pass together.
+
+Built and installed the ARM64 development package 1.0.500.0 in Windows 11 with one app registration and Start entry, verified a responsive normal launch, and removed superseded test package copies. The packaged engine doctor passed. Native YouTube layout coverage passed for the public-link preview, inspector metadata and absent account actions. The Billing Inspector suite passed at 250 and 310 DIPs in Light and Dark. The broader Gallery Settings and Dialogs smoke suites timed out after the scoped checks and fixture updates, so full native layout coverage is not claimed. No x64 install or public release.
+
 ## 2026-12-02 — Gemini Files refresh progress, 1.0.498.0
 
 Refresh shows the native progress ring in its icon slot while Gemini Files is listing. The text label and toolbar geometry stay fixed. Refresh is disabled until the listing finishes, and the polite status raises a UI Automation LiveRegionChanged event for “Loading Gemini Files…”.

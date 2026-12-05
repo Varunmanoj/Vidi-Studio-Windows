@@ -346,7 +346,7 @@ public sealed partial class MainWindow
             try {
                 var incoming = new Uri(openingProject.YoutubeURL ?? "");
                 var id = incoming.Query.TrimStart('?').Split('&').FirstOrDefault(v => v.StartsWith("v="))?[2..] ?? "";
-                var current = await YouTubeService.Shared.ProjectVideoAsync(id, null, Model.Settings);
+                var current = await YouTubeService.Shared.VideoAsync(id);
                 if (windowClosed || Model.Project?.Folder != openingProject.Folder) return false;
                 current.RequireAvailable();
             } catch (Exception ex)
@@ -773,7 +773,7 @@ public sealed partial class MainWindow
         OverviewStatistics.Children.Clear(); OriginStatistics.Children.Clear();
         OverviewProjectDetails.Children.Clear();
         AddInfo(OverviewProjectDetails, "Project name", p.Name);
-        AddInfo(OverviewProjectDetails, "Project type", p.IsYouTube ? "YouTube Video" : p.CloudVideo != null ? "Cloud Storage" : "Local Video");
+        AddInfo(OverviewProjectDetails, "Project type", p.IsYouTube ? "YouTube Video" : "Local Video");
         AddInfo(OverviewProjectDetails, "Video duration", p.DurationLabel, NarrationTimeFormat.SpokenProjectDuration(p.Duration));
         AddInfo(OverviewProjectDetails, "Viewing language", OutputLanguage.Label(p.OverviewLanguageCode));
         OverviewTranscript.Children.Clear();
@@ -1051,35 +1051,8 @@ public sealed partial class MainWindow
             AddInfo(AICopyDetails, "AI copy duration", NarrationTimeFormat.ProjectDuration(copy.Duration), NarrationTimeFormat.SpokenProjectDuration(copy.Duration));
             AddInfo(AICopyDetails, "AI copy codecs", $"{copy.Codec} / {copy.Audio}");
         }
-        AddInfo(ProjectDetails, "Name", p.Name); AddInfo(ProjectDetails, "Type", p.IsYouTube ? "YouTube" : p.CloudVideo != null ? "Cloud Storage" : "Local Video");
+        AddInfo(ProjectDetails, "Name", p.Name); AddInfo(ProjectDetails, "Type", p.IsYouTube ? "YouTube" : "Local Video");
         AddInfo(ProjectDetails, "Folder", p.Folder);
-        if (p.CloudVideo is { } cloud) {
-            var bucket = cloud.GetValueOrDefault("bucket") ?? "";
-            var objectName = cloud.GetValueOrDefault("object") ?? "";
-            var thumbnail = p.ThumbnailUri;
-            if (thumbnail != null) {
-                var image = new Image { Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(thumbnail),
-                    Width = 112, Height = 64, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left };
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(image, "Cloud video thumbnail");
-                ProjectDetails.Children.Add(image);
-            }
-            AddInfo(ProjectDetails, "Filename", objectName.Split('/').Last());
-            AddInfo(ProjectDetails, "Storage source", p.ReferencesCloudVideo ? "Existing bucket video" : "Project-owned video");
-            AddInfo(ProjectDetails, "Vertex AI project", cloud.GetValueOrDefault("project") ?? "");
-            AddInfo(ProjectDetails, "Bucket", bucket);
-            AddInfo(ProjectDetails, "Cloud path", $"gs://{bucket}/{objectName}");
-            Views.NewProjectDialog.AddCloudMetadata((label, value) => AddInfo(ProjectDetails, label, value),
-                cloud.GetValueOrDefault("size"), cloud.GetValueOrDefault("contentType"), cloud.GetValueOrDefault("storageClass"),
-                cloud.GetValueOrDefault("created"), cloud.GetValueOrDefault("updated"));
-        }
-        if (ShowsCloudVideoActions(p)) {
-            foreach (var action in CloudActions(p)) {
-                var button = new Button { Content = action.Title };
-                ToolTipService.SetToolTip(button, action.Title);
-                button.Click += async (_,_) => await CloudActionAsync(action.Id,p);
-                ProjectDetails.Children.Add(button);
-            }
-        }
         AddVideoSourceInformation(VideoDetails, p);
         if (!p.IsYouTube && p.AnalysisCopy is { } previewCopy)
         {
@@ -1113,8 +1086,6 @@ public sealed partial class MainWindow
                     AddInfo(VideoDetails, "Container", Value(format, "format_long_name"));
             }
             if (p.HasLocalSource) AddInfo(VideoDetails, "Source Size", FormatInspectorFileSize(new FileInfo(p.Resolve(p.Source)).Length));
-            if (p.OriginalCloudVideo is { } original)
-                AddInfo(VideoDetails, "Original bucket object", $"gs://{original.GetValueOrDefault("bucket")}/{original.GetValueOrDefault("object")}");
             PopulateExportGroups(InspectorExports, p);
             UpdateAvailability();
             var bytes = await Task.Run(() => Directory.EnumerateFiles(p.Folder, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length));
@@ -1222,8 +1193,7 @@ public sealed partial class MainWindow
         bool vertex = Model.Settings.Get("aiProvider") == "vertex";
         PrepareAnalysisButton.Visibility = RefreshAnalysisButton.Visibility = vertex ? Visibility.Collapsed : Visibility.Visible;
         if (vertex && !p.IsYouTube) {
-            AnalysisAvailability.Text = p.CloudVideo != null ? "Private Cloud Storage video" :
-                Model.Settings.Get("vertexAuth") == "express" ? "Local video for Vertex AI express mode" : "Upload to Cloud Storage for Vertex AI";
+            AnalysisAvailability.Text = "Local video";
             return;
         }
         if (p.IsYouTube) { AnalysisAvailability.Text = "YouTube is accessed through its public link."; return; }

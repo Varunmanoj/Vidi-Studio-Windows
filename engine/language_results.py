@@ -39,8 +39,7 @@ EDIT_KINDS = {'save-summary': 'summary', 'save-cues': 'descriptions', 'undo-cues
               'delete-segment-audio': 'descriptions'}
 AI_PROVIDER_LABELS = {
     'gemini-developer': 'Gemini Developer API',
-    'vertex-ai': 'Vertex AI',
-    'vertex-express': 'Vertex AI Express',
+    'vidi': 'Vidi Account',
 }
 AI_TEXT_KINDS = ('transcript', 'summary', 'descriptions')
 PARTIAL_RESULT_COMMANDS = ('reanalyze-transcript-segment', 'reanalyze-segment', 'rewrite-cue',

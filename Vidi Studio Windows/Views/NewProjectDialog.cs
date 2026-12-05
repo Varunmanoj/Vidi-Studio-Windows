@@ -28,14 +28,9 @@ namespace Vidi_Studio_Windows.Views;
 public sealed class NewProjectDialog : ContentDialog
 {
     internal const int WindowWidth = 760;
-    internal const int WindowHeight = 544;
+    internal const int WindowHeight = 488;
 
-    internal Func<Window, Task<(YouTubeVideo Video, bool OpenInEditor)?>>? BrowseYouTubeVideo { get; set; }
     internal YouTubeVideo? SelectedYouTubeVideo { get; private set; }
-    internal bool OpenSelectedYouTubeInEditor { get; private set; }
-    internal bool PrivateYouTubeOpenApproved { get; private set; }
-    public bool ChooseYouTubeCaptions => chooseYouTubeCaptions.IsChecked == true && IsYouTube;
-    private readonly CheckBox chooseYouTubeCaptions = new() { Content = "Choose YouTube captions after creating" };
     private readonly Window owner;
     private readonly SettingsStore settings;
     private readonly CompactActionsPanel sourceOptions = new() { VerticalAlignment = VerticalAlignment.Center };
@@ -47,18 +42,10 @@ public sealed class NewProjectDialog : ContentDialog
         VerticalScrollBarVisibility = ScrollBarVisibility.Auto
     };
     private readonly RadioButton local = new() { GroupName = "project-source" };
-    private readonly RadioButton cloud = new() { GroupName = "project-source", Content = "Cloud Storage" };
-    private readonly StackPanel cloudModeFields = new();
     private readonly Grid videoFileRow = new() { ColumnSpacing = 12 };
     private readonly Button chooseVideo = new() { HorizontalAlignment = HorizontalAlignment.Right };
     private bool choosingVideo;
-    private readonly ComboBox cloudMode = new() { Header = "Video source", ItemsSource = new[] { "Upload Local Video", "Choose from Cloud Storage" }, SelectedIndex = 0 };
-    private readonly Button browseCloud = new() { HorizontalAlignment = HorizontalAlignment.Right };
-    private bool browsing;
     internal Window? CompanionWindow { get; set; }
-    internal Func<Window, string, Task<StudioProject?>>? BrowseCloudVideo { get; set; }
-    internal StudioProject? ImportedCloudProject { get; private set; }
-    public bool IsCloud => cloud.IsChecked == true;
     private readonly RadioButton youtube = new() { GroupName = "project-source" };
     private readonly StackPanel localFields = new() { Spacing = 12 };
     private readonly StackPanel youtubeFields = new() { Spacing = 12 };
@@ -96,9 +83,8 @@ public sealed class NewProjectDialog : ContentDialog
     private CancellationTokenSource? inspection;
     private CancellationTokenSource? youtubeInspection;
     private string? fetchedYouTubeId;
-    internal enum VideoImportChoice { Local, Cloud, Reduce, Smaller, Cancel }
+    internal enum VideoImportChoice { Local, Reduce, Smaller, Cancel }
     internal const long MaximumLocalVideoBytes = 2_000_000_000;
-    internal const long MaximumCloudVideoBytes = 2L * 1024 * 1024 * 1024 - 500 * 1024;
 
     private bool validLocal;
     private bool videoRequiresCloud;
@@ -107,69 +93,22 @@ public sealed class NewProjectDialog : ContentDialog
     public string? VideoPath { get; private set; }
     public string YouTubeUrl => youtubeUrl.Text.Trim();
 #if DEBUG
-    internal Task BrowseYouTubeForSmokeTestAsync() => BrowseYouTubeVideosAsync();
-    internal void SetYouTubeCaptionsForSmokeTest() => chooseYouTubeCaptions.IsChecked = true;
     internal void VerifyInitialSourceForSmokeTest(string command)
     {
         bool matches = command switch {
             "new-project" => local.IsChecked == true && videoFileRow.Visibility == Visibility.Visible,
             "new-youtube-project" => IsYouTube && youtubeFields.Visibility == Visibility.Visible,
-            "new-cloud-project" => IsCloud && cloudMode.SelectedIndex == 1 && browseCloud.Visibility == Visibility.Visible,
             _ => false
         };
         if (!matches || IsPrimaryButtonEnabled)
             throw new InvalidOperationException("New Project opened with the wrong source or enabled creation prematurely: " + command);
     }
 
-    internal async Task VerifyCloudBrowserForSmokeTestAsync(bool connected, StudioProject project)
-    {
-        if (cloud.Visibility != Visibility.Visible || cloud.IsEnabled != connected)
-            throw new InvalidOperationException("Cloud Storage must be visible and enabled only after Google sign-in.");
-        if (!connected) {
-            if (cloudModeFields.Visibility != Visibility.Collapsed || browseCloud.Visibility != Visibility.Collapsed)
-                throw new InvalidOperationException("Cloud transfer controls shown before sign-in.");
-            return;
-        }
-        var attempts = 0;
-        BrowseCloudVideo = async (window, library) =>
-        {
-            if (library != LibraryPath) throw new InvalidOperationException("Cloud import lost the selected project location.");
-            if (++attempts == 1) return null;
-            var browser = new CloudVideosDialog(window, ActualTheme, settings, selectConfiguredBucket: true);
-            browser.UseFixtureForSmokeTest();
-            var showing = WindowedDialog.ShowAsync(browser, window, 820, 820);
-            try { await browser.VerifyConfiguredImportForSmokeTestAsync(project); }
-            finally { browser.Hide(); await showing; }
-            return browser.ImportedProject;
-        };
-        cloud.IsChecked = true;
-        cloudMode.SelectedIndex = 1;
-        await Task.Yield();
-        if (attempts != 1 || browseCloud.Visibility != Visibility.Visible || videoFileRow.Visibility != Visibility.Collapsed || IsPrimaryButtonEnabled)
-            throw new InvalidOperationException("Choosing an existing cloud video must open the separate browser.");
-        if (ImportedCloudProject != null)
-            throw new InvalidOperationException("Cancelling the browser must keep New Project available to retry.");
-        await BrowseCloudVideosAsync();
-        if (attempts != 2 || ImportedCloudProject != project)
-            throw new InvalidOperationException("New Project did not accept the project from the separate browser.");
-    }
     internal Task InspectVideoForSmokeTestAsync(string path) => InspectVideoAsync(path);
     internal string DetailsForSmokeTest => details.Text;
     internal void VerifyLocalAccessibilityForSmokeTest(bool selected)
     {
         var expectedChooser = selected ? "Choose Different Video…" : "Choose Video…";
-        var connected = settings.GetBool("vertexConnected");
-        var cloudVisible = connected || settings.Get("aiProvider") != "vidi";
-        if (cloud.IsEnabled != connected || (cloud.Visibility == Visibility.Visible) != cloudVisible)
-            throw new InvalidOperationException("Cloud Storage availability does not follow the AI provider and Google sign-in.");
-        if (cloudVisible)
-        {
-            var cloudPeer = FrameworkElementAutomationPeer.CreatePeerForElement(cloud);
-            if (cloudPeer == null || cloudPeer.GetName() != "Cloud Storage" ||
-                cloudPeer.GetAutomationControlType() != AutomationControlType.RadioButton ||
-                (connected && cloudPeer.GetPattern(PatternInterface.SelectionItem) == null))
-                throw new InvalidOperationException("New Project must identify Cloud Storage and expose its selection action after sign-in.");
-        }
         foreach (var (control, name, kind, pattern) in new (Control, string, AutomationControlType, PatternInterface)[] {
             (local, "Video File", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (youtube, "YouTube Video", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
@@ -191,13 +130,12 @@ public sealed class NewProjectDialog : ContentDialog
     internal FrameworkElement YouTubeFieldsForSmokeTest => youtubeFields;
     internal void SetAssetsForSmokeTest(ImportAssetSelection selection) { importDescription.IsChecked = true; assets.SetFilesForSmokeTest(selection); }
     internal void ScrollToAssetsForSmokeTest() => form.ChangeView(null, form.ScrollableHeight, null, true);
-    internal FrameworkElement[] SourceLabelsForSmokeTest => new FrameworkElement[] { sourceLabel, local, youtube, cloud, sourceHeading };
+    internal FrameworkElement[] SourceLabelsForSmokeTest => new FrameworkElement[] { sourceLabel, local, youtube, sourceHeading };
     internal bool LocalFormFitsForSmokeTest => form.ScrollableHeight <= 1;
     internal async Task VerifySourceSwitchesForSmokeTestAsync(Func<string, Task> verifyBounds)
     {
-        foreach (var (name, choice, mode) in new[] { ("youtube", youtube, 0), ("upload", cloud, 0), ("bucket", cloud, 1), ("local", local, 0) })
+        foreach (var (name, choice, mode) in new[] { ("youtube", youtube, 0), ("local", local, 0) })
         {
-            cloudMode.SelectedIndex = mode;
             choice.IsChecked = true;
             await Task.Delay(150);
             if (choice == youtube && form.ScrollableHeight <= 0)
@@ -222,7 +160,7 @@ public sealed class NewProjectDialog : ContentDialog
             ["visibility"] = "unlisted",
             ["duration"] = 30.0
         };
-        await FetchYouTubeDetailsAsync((id, _, _) => Task.FromResult(new YouTubeVideo(data)));
+        await FetchYouTubeDetailsAsync((id, _) => Task.FromResult(new YouTubeVideo(data)));
         if (!IsPrimaryButtonEnabled || SelectedYouTubeVideo?.Visibility != "unlisted" ||
             youtubeError.Visibility != Visibility.Collapsed ||
             youtubePreview.Child is not Grid previewCard ||
@@ -231,7 +169,7 @@ public sealed class NewProjectDialog : ContentDialog
 
         foreach (var message in new[] { YouTubeVideo.PrivateVideoMessage, YouTubeLinkIssueException.UnavailableMessage })
         {
-            await FetchYouTubeDetailsAsync((_, _, _) => Task.FromException<YouTubeVideo>(new YouTubeLinkIssueException(message)));
+            await FetchYouTubeDetailsAsync((_, _) => Task.FromException<YouTubeVideo>(new YouTubeLinkIssueException(message)));
             if (IsPrimaryButtonEnabled || SelectedYouTubeVideo != null || youtubePreview.Visibility != Visibility.Collapsed ||
                 youtubeError.Visibility != Visibility.Visible || youtubeStatus.Text != message)
                 throw new InvalidOperationException("Fetch Details did not clear the preview and block creation for an inaccessible link.");
@@ -247,7 +185,7 @@ public sealed class NewProjectDialog : ContentDialog
     }
 #endif
 
-    public NewProjectDialog(Window owner, ElementTheme theme, SettingsStore settings, bool openYouTube = false, bool openCloud = false)
+    public NewProjectDialog(Window owner, ElementTheme theme, SettingsStore settings, bool openYouTube = false)
     {
         this.owner = owner; this.settings = settings;
         Loaded += (_, _) => ConnectivityService.Shared.Changed += ConnectivityChanged;
@@ -262,13 +200,8 @@ public sealed class NewProjectDialog : ContentDialog
         DefaultButton = ContentDialogButton.Primary;
         local.VerticalContentAlignment = VerticalAlignment.Center;
         youtube.VerticalContentAlignment = VerticalAlignment.Center;
-        cloud.VerticalContentAlignment = VerticalAlignment.Center;
         SetIconLabel(local, "\uE8B2", "Video File");
         SetIconLabel(youtube, "\uE768", "YouTube Video");
-        SetIconLabel(cloud, "\uE753", "Cloud Storage");
-        cloud.IsEnabled = settings.GetBool("vertexConnected");
-        cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled ? Visibility.Visible : Visibility.Collapsed;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(cloud, "Cloud Storage requires Google sign-in in AI settings.");
         SetIconLabel(chooseVideo, "\uE8B7", "Choose Video…");
         chooseVideo.Click += async (_, _) => await ChooseVideoAsync();
         var videoMenu = MenuAccessKeys.Create();
@@ -286,21 +219,6 @@ public sealed class NewProjectDialog : ContentDialog
         fileRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         fileRow.Children.Add(new TextBlock { Text = "Video file", VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(chooseVideo, 1); fileRow.Children.Add(chooseVideo);
-        cloudModeFields.Children.Add(cloudMode);
-        SetIconLabel(browseCloud, "\uE753", "Choose from Cloud Storage…");
-        browseCloud.Click += async (_, _) => await BrowseCloudVideosAsync();
-        var cloudMenu = MenuAccessKeys.Create();
-        var browseItem = new MenuFlyoutItem { Text = "Choose from Cloud Storage…", Icon = MenuIcons.Create("open-cloud-videos") };
-        browseItem.Click += async (_, _) => await BrowseCloudVideosAsync();
-        cloudMenu.Opening += (_, _) => browseItem.IsEnabled = CanBrowseCloud;
-        cloudMenu.Items.Add(browseItem);
-        browseCloud.ContextFlyout = cloudMenu;
-        cloudModeFields.Children.Add(browseCloud);
-        localFields.Children.Add(cloudModeFields);
-        localFields.Children.Add(fileRow);
-        localFields.Children.Add(selectedFile);
-        localFields.Children.Add(preview);
-        localFields.Children.Add(details);
         var youtubeRow = new Grid { ColumnSpacing = 8 };
         youtubeRow.ColumnDefinitions.Add(new ColumnDefinition());
         youtubeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -308,20 +226,6 @@ public sealed class NewProjectDialog : ContentDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(youtubeUrl,"YouTube video URL");
         youtubeRow.Children.Add(youtubeUrl);
         Grid.SetColumn(fetchDetails,1); youtubeRow.Children.Add(fetchDetails);
-        var browseYouTube = new Button();
-        SetIconLabel(browseYouTube, "\uE768", "My YouTube Videos…");
-        browseYouTube.Click += async (_, _) => await BrowseYouTubeVideosAsync();
-        var youtubeMenu = MenuAccessKeys.Create();
-        var browseYouTubeItem = new MenuFlyoutItem { Text = "My YouTube Videos…", Icon = MenuIcons.Create("youtube-browser") };
-        browseYouTubeItem.Click += async (_, _) => await BrowseYouTubeVideosAsync();
-        var captionsItem = new ToggleMenuFlyoutItem { Text = "Choose YouTube captions after creating", Icon = MenuIcons.Create("youtube-captions") };
-        youtubeMenu.Opening += (_, _) => captionsItem.IsChecked = ChooseYouTubeCaptions;
-        captionsItem.Click += (_, _) => chooseYouTubeCaptions.IsChecked = captionsItem.IsChecked;
-        youtubeMenu.Items.Add(browseYouTubeItem);
-        youtubeMenu.Items.Add(captionsItem);
-        youtubeFields.ContextFlyout = youtubeMenu;
-        youtubeFields.Children.Add(browseYouTube);
-        youtubeFields.Children.Add(chooseYouTubeCaptions);
         SettingsDialog.CompactRow(youtubeFields,"YouTube video URL",youtubeRow,true);
         youtubeFields.Children.Add(youtubePreview);
         youtubeLoading.Children.Add(youtubeLoadingRing);
@@ -347,15 +251,8 @@ public sealed class NewProjectDialog : ContentDialog
             """);
         youtubeStatus = (TextBlock)((Grid)youtubeError.Child).Children[1];
         youtubeFields.Children.Add(youtubeError);
-        fetchDetails.Click += async (_, _) => await FetchYouTubeDetailsAsync(YouTubeService.Shared.VideoForNewProjectAsync);
+        fetchDetails.Click += async (_, _) => await FetchYouTubeDetailsAsync(YouTubeService.Shared.VideoAsync);
         sourceOptions.Children.Add(local); sourceOptions.Children.Add(youtube);
-        sourceOptions.Children.Add(cloud);
-        cloud.Checked += (_,_) => UpdateSource();
-        cloudMode.SelectionChanged += async (_, _) =>
-        {
-            UpdateSource();
-            if (IsLoaded && cloudMode.SelectedIndex == 1) await BrowseCloudVideosAsync();
-        };
         var sourceChoices = new Grid { ColumnSpacing=16, Tag="dialog-form-row", MinHeight=36 };
         sourceChoices.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
         sourceChoices.ColumnDefinitions.Add(new ColumnDefinition());
@@ -443,10 +340,9 @@ public sealed class NewProjectDialog : ContentDialog
         Opened += (_, _) =>
         {
             UpdateSource();
-            (IsYouTube ? youtube : IsCloud ? cloud : local).Focus(FocusState.Programmatic);
+            (IsYouTube ? youtube : local).Focus(FocusState.Programmatic);
         };
-        if (openCloud && cloud.IsEnabled) { cloudMode.SelectedIndex = 1; cloud.IsChecked = true; }
-        else if (openYouTube) youtube.IsChecked = true; else local.IsChecked = true;
+        if (openYouTube) youtube.IsChecked = true; else local.IsChecked = true;
         UpdateSource();
     }
 
@@ -463,19 +359,13 @@ public sealed class NewProjectDialog : ContentDialog
     }
     private void UpdateSource()
     {
-        var selectObject = IsCloud && cloudMode.SelectedIndex == 1;
-        cloudModeFields.Visibility = IsCloud ? Visibility.Visible : Visibility.Collapsed;
-        browseCloud.Visibility = selectObject ? Visibility.Visible : Visibility.Collapsed;
-        browseCloud.IsEnabled = CanBrowseCloud;
-        selectedFile.Visibility = selectObject ? Visibility.Collapsed : Visibility.Visible;
-        preview.Visibility = !selectObject && validLocal && preview.Source != null ? Visibility.Visible : Visibility.Collapsed;
-        videoFileRow.Visibility = selectObject ? Visibility.Collapsed : Visibility.Visible;
+        selectedFile.Visibility = Visibility.Visible;
+        preview.Visibility = true && validLocal && preview.Source != null ? Visibility.Visible : Visibility.Collapsed;
+        videoFileRow.Visibility = Visibility.Visible;
         UpdateLocalDetailsVisibility();
         localCard.Visibility = IsYouTube ? Visibility.Collapsed : Visibility.Visible;
         youtubeCard.Visibility = IsYouTube ? Visibility.Visible : Visibility.Collapsed;
-        youtubeLoadingRing.IsActive = IsYouTube && youtubeInspection != null;
-        youtubeLoading.Visibility = youtubeLoadingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
-        sourceHeading.Text = IsCloud ? "Cloud Storage" : IsYouTube ? "YouTube Video" : "Video File";
+        sourceHeading.Text = IsYouTube ? "YouTube Video" : "Video File";
         if (IsYouTube) preview.MediaPlayer?.Pause();
         fetchDetails.IsEnabled = ValidYouTubeId(YouTubeUrl) != null && youtubeInspection == null && ConnectivityService.Shared.Available(OnlineService.YouTube);
         ToolTipService.SetToolTip(fetchDetails, ConnectivityService.Shared.Reason(OnlineService.YouTube) ?? "Check the video's availability and visibility.");
@@ -488,28 +378,6 @@ public sealed class NewProjectDialog : ContentDialog
         details.Visibility = videoFileRow.Visibility == Visibility.Visible && !string.IsNullOrEmpty(details.Text)
             ? Visibility.Visible : Visibility.Collapsed;
     }
-    private bool CanBrowseCloud => !browsing && IsCloud && cloudMode.SelectedIndex == 1 &&
-        settings.GetBool("vertexConnected") && BrowseCloudVideo != null && CompanionWindow != null;
-
-    private async Task BrowseCloudVideosAsync()
-    {
-        if (!CanBrowseCloud || BrowseCloudVideo is not { } browse || CompanionWindow is not { } window) return;
-        browsing = true;
-        form.IsEnabled = local.IsEnabled = youtube.IsEnabled = cloud.IsEnabled = browseCloud.IsEnabled = false;
-        try
-        {
-            ImportedCloudProject = await browse(window, LibraryPath);
-            if (ImportedCloudProject != null) Hide();
-        }
-        finally
-        {
-            browsing = false;
-            form.IsEnabled = local.IsEnabled = youtube.IsEnabled = true;
-            cloud.IsEnabled = settings.GetBool("vertexConnected");
-            UpdateSource();
-        }
-    }
-
     internal static string CloudFileSize(string? value) =>
         long.TryParse(value, out var bytes) ? $"{bytes:N0} bytes" : "—";
 
@@ -532,9 +400,6 @@ public sealed class NewProjectDialog : ContentDialog
         originalAssetsCard.Visibility = IsYouTube ? Visibility.Visible : Visibility.Collapsed;
         descriptionGuidance.Text = ImportAssetsAfterCreation ? "Choose existing files below. Text timing is reviewed before import. Combining audio is optional." : "Generate a transcript, summary, and descriptions after creating the project.";
         var sourceReady = IsYouTube ? fetchedYouTubeId != null && fetchedYouTubeId == ValidYouTubeId(YouTubeUrl) && ConnectivityService.Shared.Available(OnlineService.YouTube) : validLocal && !videoRequiresCloud;
-        if (IsYouTube && SelectedYouTubeVideo is { Visibility: "private" } video)
-            sourceReady &= YouTubeService.Shared.PrivateConnection(video.ChannelId, settings) != null;
-        if (IsCloud) sourceReady = CanUploadCloudVideo(settings) && cloudMode.SelectedIndex == 0 && validLocal;
         var assetsReady = !ImportAssetsAfterCreation || !assets.Selection.HasAny || assets.CanImport;
         IsPrimaryButtonEnabled = !choosingVideo && sourceReady && assetsReady && !string.IsNullOrWhiteSpace(LibraryPath);
         PrimaryButtonText = ImportAssetsAfterCreation ? "Create Project & Open Editor" : "Create Project";
@@ -560,34 +425,11 @@ public sealed class NewProjectDialog : ContentDialog
         var path = uri.AbsolutePath.Trim('/').Split('/');
         return path.Length == 2 && (path[0] is "shorts" or "embed" or "live") && Regex.IsMatch(path[1], "^[A-Za-z0-9_-]{11}$") ? path[1] : null;
     }
-    private async Task BrowseYouTubeVideosAsync()
-    {
-        if (browsing || !IsYouTube || youtubeInspection != null ||
-            BrowseYouTubeVideo is not { } browse || CompanionWindow is not { } window) return;
-        browsing = true;
-        try
-        {
-            if (await browse(window) is { } result && CompanionWindow == window)
-            {
-                youtubeUrl.Text = result.Video.Url;
-                ApplyYouTubePreview(result.Video);
-                UpdateCreationState();
-                if (result.Video.Visibility == "private" || result.OpenInEditor && IsPrimaryButtonEnabled)
-                {
-                    OpenSelectedYouTubeInEditor = true;
-                    Hide();
-                }
-            }
-        }
-        catch (Exception ex) { youtubeStatus.Text = ex.Message; }
-        finally { browsing = false; UpdateSource(); }
-    }
-
     private void ApplyYouTubePreview(YouTubeVideo video)
     {
         SelectedYouTubeVideo = video;
         fetchedYouTubeId = video.Id;
-        ShowYouTubePreview(video.Id, video.Title, video.Channel, video.Thumbnail, video.Visibility, video.PreviewAccount);
+        ShowYouTubePreview(video.Id, video.Title, video.Channel, video.Thumbnail, video.Visibility);
         youtubeStatus.Text = "";
     }
 
@@ -596,12 +438,11 @@ public sealed class NewProjectDialog : ContentDialog
         // The picker sets the URL and its fetched preview together.
         if (SelectedYouTubeVideo?.Url == YouTubeUrl) return;
         youtubeInspection?.Cancel(); youtubeInspection = null;
-        SelectedYouTubeVideo = null;
         fetchedYouTubeId = null; youtubePreview.Visibility = Visibility.Collapsed;
         youtubeStatus.Text = "";
         UpdateSource();
     }
-    private async Task FetchYouTubeDetailsAsync(Func<string, SettingsStore, CancellationToken, Task<YouTubeVideo>> fetchVideo)
+    private async Task FetchYouTubeDetailsAsync(Func<string, CancellationToken, Task<YouTubeVideo>> fetchVideo)
     {
         if (!ConnectivityService.Shared.Available(OnlineService.YouTube)) { youtubeStatus.Text = ConnectivityService.Shared.Reason(OnlineService.YouTube); return; }
         var id = ValidYouTubeId(YouTubeUrl);
@@ -610,21 +451,13 @@ public sealed class NewProjectDialog : ContentDialog
         var request = new CancellationTokenSource(); youtubeInspection = request;
         SelectedYouTubeVideo = null;
         fetchedYouTubeId = null; youtubePreview.Visibility = Visibility.Collapsed;
-        youtubeStatus.Text = ""; UpdateSource();
+        youtubeStatus.Text = "Fetching video details…"; UpdateSource();
         try
         {
-            var video = await fetchVideo(id, settings, request.Token);
+            var video = await fetchVideo(id, request.Token);
             if (youtubeInspection != request || request.IsCancellationRequested || id != ValidYouTubeId(YouTubeUrl)) return;
-            if (video.Visibility == "private")
-            {
-                if (CompanionWindow is not { } window || !await MainWindow.ConfirmPrivateYouTubeOpenAsync(window) ||
-                    youtubeInspection != request || request.IsCancellationRequested || id != ValidYouTubeId(YouTubeUrl)) return;
-                PrivateYouTubeOpenApproved = true;
-                ApplyYouTubePreview(video);
-                OpenSelectedYouTubeInEditor = true;
-                Hide();
-                return;
-            }
+            if (video.Visibility == "private") throw new YouTubeLinkIssueException(YouTubeVideo.PrivateVideoMessage);
+            video.RequireAvailable();
             ApplyYouTubePreview(video);
         }
         catch (OperationCanceledException) { }
@@ -643,7 +476,7 @@ public sealed class NewProjectDialog : ContentDialog
             request.Dispose();
         }
     }
-    private void ShowYouTubePreview(string id, string title, string author, string thumbnail, string visibility = "", YouTubeAccount? account = null)
+    private void ShowYouTubePreview(string id, string title, string author, string thumbnail, string visibility = "")
     {
         var card = new Grid { ColumnSpacing = 10 };
         card.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(148) }); card.ColumnDefinitions.Add(new ColumnDefinition());
@@ -654,15 +487,14 @@ public sealed class NewProjectDialog : ContentDialog
         information.Children.Add(new TextBlock { Text = "Project name", Opacity = .65, FontSize = 12 });
         information.Children.Add(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap });
         information.Children.Add(new TextBlock { Text = "YouTube channel: " + (author.Length > 0 ? author : "Unavailable"), TextWrapping = TextWrapping.Wrap });
-        information.Children.Add(new TextBlock { Text = "Connected account: " + (account == null ? "Not connected" : string.IsNullOrWhiteSpace(account.Name) ? account.Email : account.Name), TextWrapping = TextWrapping.Wrap });
         if (visibility.Length > 0) information.Children.Add(new TextBlock { Text = "Visibility: " + CultureInfo.InvariantCulture.TextInfo.ToTitleCase(visibility), TextWrapping = TextWrapping.Wrap });
         information.Children.Add(new TextBlock { Text = "https://www.youtube.com/watch?v=" + id, Opacity = .7, FontSize = 12, TextWrapping = TextWrapping.Wrap });
         Grid.SetColumn(information, 1); card.Children.Add(information);
         youtubePreview.Child = card; youtubePreview.Visibility = Visibility.Visible;
     }
     private string ChooseVideoTitle => VideoPath == null ? "Choose Video…" : "Choose Different Video…";
-    private bool CanChooseVideo => !choosingVideo && !browsing && !IsYouTube &&
-        (!IsCloud || cloudMode.SelectedIndex == 0) && CompanionWindow != null;
+    private bool CanChooseVideo => !choosingVideo && !IsYouTube &&
+        CompanionWindow != null;
     private static readonly string[] videoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm" };
 
     private async Task ChooseVideoAsync()
@@ -676,14 +508,9 @@ public sealed class NewProjectDialog : ContentDialog
             foreach (var extension in videoExtensions) picker.FileTypeFilter.Add(extension);
             while (await picker.PickSingleFileAsync() is { Path: { Length: > 0 } path } && CompanionWindow == pickerOwner)
             {
-                var choice = await CheckVideoSizeAsync(pickerOwner, settings, path, IsCloud);
+                var choice = await CheckVideoSizeAsync(pickerOwner, settings, path);
                 if (CompanionWindow != pickerOwner || choice == VideoImportChoice.Cancel) return;
                 if (choice == VideoImportChoice.Smaller) continue;
-                if (choice == VideoImportChoice.Cloud)
-                {
-                    cloudMode.SelectedIndex = 0;
-                    cloud.IsChecked = true;
-                }
                 await InspectVideoAsync(path, choice == VideoImportChoice.Reduce);
                 return;
             }
@@ -717,10 +544,6 @@ public sealed class NewProjectDialog : ContentDialog
         return await picker.PickSingleFileAsync();
     }
 
-    internal static bool CanUploadCloudVideo(SettingsStore settings) =>
-        CredentialStore.HasGoogleSignIn &&
-        !string.IsNullOrWhiteSpace(settings.Get("vertexProject")) &&
-        !string.IsNullOrWhiteSpace(settings.Get("vertexBucket"));
 
     internal static string AnalysisSizeWarning(long size) =>
         $"This video ({size / 1_000_000_000d:0.00} GB) exceeds the analysis limit. Create a smaller AI copy and keep the original for playback.";
@@ -740,10 +563,7 @@ public sealed class NewProjectDialog : ContentDialog
             return VideoImportChoice.Cancel;
         }
 
-        if (asCloud && size <= MaximumLocalVideoBytes) return VideoImportChoice.Cloud;
-        if (!asCloud && size <= MaximumLocalVideoBytes) return VideoImportChoice.Local;
-        var fitsCloud = size <= MaximumCloudVideoBytes;
-        var offerUpload = fitsCloud && CanUploadCloudVideo(settings);
+        if (size <= MaximumLocalVideoBytes) return VideoImportChoice.Local;
         var message = AnalysisSizeWarning(size);
         var alert = new ContentDialog
         {
@@ -754,24 +574,7 @@ public sealed class NewProjectDialog : ContentDialog
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary
         };
-        bool uploadSelected = false;
-        if (offerUpload)
-        {
-            var upload = new Button { Content = "Upload to Cloud Storage" };
-            void ChooseUpload() { uploadSelected = true; alert.Hide(); }
-            upload.Click += (_, _) => ChooseUpload();
-            var menu = new MenuFlyout();
-            var item = new MenuFlyoutItem { Text = "Upload to Cloud Storage", Icon = MenuIcons.Create("cloud-upload") };
-            item.Click += (_, _) => ChooseUpload();
-            menu.Items.Add(item);
-            upload.ContextFlyout = menu;
-            var content = new StackPanel { Spacing = 12 };
-            content.Children.Add(new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap });
-            content.Children.Add(upload);
-            alert.Content = content;
-        }
         var result = await WindowedDialog.ShowAsync(alert, owner, 720, 340);
-        if (uploadSelected) return VideoImportChoice.Cloud;
         return result switch
         {
             ContentDialogResult.Primary => VideoImportChoice.Smaller,

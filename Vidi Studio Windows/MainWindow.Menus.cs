@@ -31,7 +31,7 @@ public sealed partial class MainWindow
     private bool desktopPlaybackWasStarted;
     private static readonly (string Title, string[] Commands)[] ShortcutReferenceGroups =
     {
-        ("Projects and Windows", new[] { "new-project", "open-cloud-videos", "youtube-browser", "open-project", "settings", "project-settings", "close-window", "help" }),
+        ("Projects and Windows", new[] { "new-project", "open-project", "youtube-open-browser", "settings", "project-settings", "close-window", "help" }),
         ("Editor Navigation", new[] { "focus-search", "show-projects", "show-inspector", "project-list", "project-grid", "transcript", "summary", "descriptions", "ad-transcript", "ad-overview" }),
         ("Video Playback", new[] { "preview", "fullscreen", "play", "stop", "back", "forward", "jump-to-time", "narration" }),
         ("Transcript Overlay", new[] { "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript" }),
@@ -39,7 +39,6 @@ public sealed partial class MainWindow
         ("Segment Editing", new[] { "segment-edit-mode", "reanalyze-selection", "add", "segment-select-all", "segment-deselect-all", "segment-edit-selected", "segment-delete-selected", "follow", "undo", "redo" }),
         ("Generation and Narration", new[] { "analyze", "transcribe", "generate-summary", "generate-ad-cues", "synthesize-tts", "delete-narration" }),
         ("Import and Export", new[] { "import-assets", "import-transcript", "import-summary", "import-descriptions", "export" }),
-        ("YouTube Browser", new[] { "youtube-accounts", "youtube-open-editor", "youtube-open-browser", "youtube-refresh-list", "youtube-load-videos", "youtube-load-playlists" })
     };
 
     internal IEnumerable<(string Title, IEnumerable<(string Label, string Shortcut)> Rows)> DesktopShortcutReference =>
@@ -144,9 +143,9 @@ public sealed partial class MainWindow
         MenuBarItem[] Layout() => new[]
         {
             Menu("File",
-                Command("new-project"), Command("new-youtube-project"), Command("new-cloud-project"), Separator(),
-                Command("open-cloud-videos"), Command("gemini-files-browser"), Command("youtube-browser"), Separator(),
-                Command("open-project"), Command("open-gallery-window", libraryOnly: true), Command("youtube-open-browser"),
+                Command("new-project"), Command("new-youtube-project"), Separator(),
+                Command("gemini-files-browser"), Separator(),
+                Command("open-project"), Command("open-gallery-window", libraryOnly: true), Separator(), Command("youtube-open-browser"),
                 Separator(), Command("export"), Separator(),
                 Command("delete-project"), Command("delete-content"), Separator(), Command("remove-from-list"), Separator(), Command("open-editor-window"), Command("settings"), Command("project-settings"), Command("close-window")),
             Menu("Edit", Command("focus-search"), Command("clear-search"), Command("open-search-result"), Separator(), Command("rename-project", libraryOnly: true),
@@ -155,7 +154,7 @@ public sealed partial class MainWindow
                 Command("segment-one-edit"), Command("segment-one-play"), Command("segment-one-skip"), Command("segment-one-synthesize"), Command("segment-one-rewrite"), Command("segment-one-import-audio"), Command("segment-one-delete-audio"), Command("segment-one-reanalyze"), Command("segment-delete-selected")),
             Menu("View",
                 Command("projects-filter-dialog", libraryOnly: true),
-                Submenu("Filter Projects by Source", Command("projects-source-all"), Command("projects-source-local"), Command("projects-source-youtube"), Command("projects-source-cloud")),
+                Submenu("Filter Projects by Source", Command("projects-source-all"), Command("projects-source-local"), Command("projects-source-youtube")),
                 LibraryLanguageMenu(),
                 LibraryAIProviderMenu(),
                 Submenu("Sort Projects", Command("projects-sort-opened"), Command("projects-sort-name"), Command("projects-sort-duration"), Command("projects-sort-type")),
@@ -180,7 +179,6 @@ public sealed partial class MainWindow
                     Command("summary-previous-paragraph"), Command("summary-next-paragraph"), Separator(),
                     Command("summary-from-start"), Command("summary-from-selection"), Command("summary-read-selection"))),
             Menu("Project",
-                Submenu("Cloud Storage", Command("cloud-upload"), Command("cloud-open"), Command("cloud-rename"), Command("cloud-remove")),
                 Command("open-selected-project"), Separator(),
                 Submenu("Original Video", Command("open-original-video-file"), Command("reveal-original-video-file")),
                 Submenu("Smaller AI Copy", Command("open-ai-copy-file"), Command("reveal-ai-copy-file")),
@@ -190,7 +188,7 @@ public sealed partial class MainWindow
                     Command("segment-select-all"), Command("segment-deselect-all"), Command("segment-edit-selected"), Command("segment-delete-selected"), Separator(),
                     Command("follow"), Command("undo"), Command("redo")),
                 Submenu("Analysis", Command("analyze"), Separator(), Command("prepare-video"), Command("transcribe"), Command("generate-summary"), Command("generate-ad-cues", libraryOnly: true)),
-                Submenu("YouTube", Command("youtube-details"), Command("youtube-refresh"), Command("youtube-captions")),
+                Submenu("YouTube", Command("youtube-details"), Command("youtube-refresh")),
                 Submenu("Narration",
                     Submenu("AD Segment Generation", Command("generate-ad-cues"), Separator(), Command("delete-descriptions")),
                     Submenu("Narration Audio", Command("synthesize-tts"), Command("synthesize-changed"), Command("review-narration-issues"), Command("review-narration-voices"), Separator(), Command("delete-narration"))),
@@ -198,7 +196,6 @@ public sealed partial class MainWindow
                 Submenu("Import", Command("import-transcript"), Command("import-summary"), Command("import-descriptions"), Command("import-original-audio"), Command("remove-original-audio"), Command("choose-playback-video"), Command("remove-playback-video"), Command("import-ad-audio"), Separator(), Command("import-assets")),
                 Command("open-configuration"),
                 Separator(), Command("rename-project"), Command("trash-project")),
-            Menu("YouTube", Command("youtube-browser"), Command("youtube-accounts"), Separator(), Command("youtube-list"), Command("youtube-table"), Separator(), Command("youtube-open-editor"), Command("youtube-open-direct"), Command("youtube-open-browser"), Command("youtube-open-studio"), Command("youtube-project-open-studio"), Separator(), Command("youtube-refresh-list"), Command("youtube-load-videos"), Command("youtube-load-playlists")),
             Menu("Help", Command("help"), Command("website"), Command("about"))
         };
         galleryMenus.AddRange(Layout());
@@ -286,8 +283,6 @@ public sealed partial class MainWindow
     private static readonly Dictionary<string, (VirtualKey Key, VirtualKeyModifiers Modifiers, string Text)> DesktopShortcuts = new()
     {
         ["new-project"] = (VirtualKey.N, VirtualKeyModifiers.Control, "Ctrl+N"),
-        ["open-cloud-videos"] = (VirtualKey.G, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+G"),
-        ["youtube-browser"] = (VirtualKey.Y, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+Y"),
         ["open-project"] = (VirtualKey.O, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "Ctrl+Shift+O"),
         ["export"] = (VirtualKey.E, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "Ctrl+Shift+E"),
         ["settings"] = ((VirtualKey)188, VirtualKeyModifiers.Control, "Ctrl+,"),
@@ -345,12 +340,7 @@ public sealed partial class MainWindow
         ["import-transcript"] = (VirtualKey.I, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+I"),
         ["import-summary"] = (VirtualKey.M, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+M"),
         ["import-descriptions"] = (VirtualKey.D, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+D"),
-        ["youtube-accounts"] = (VirtualKey.Y, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+Y"),
-        ["youtube-open-editor"] = (VirtualKey.Enter, VirtualKeyModifiers.Control, "Ctrl+Enter"),
         ["youtube-open-browser"] = (VirtualKey.Enter, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "Ctrl+Shift+Enter"),
-        ["youtube-refresh-list"] = (VirtualKey.R, VirtualKeyModifiers.Control, "Ctrl+R"),
-        ["youtube-load-videos"] = (VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+L"),
-        ["youtube-load-playlists"] = (VirtualKey.L, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+L"),
         ["import-assets"] = (VirtualKey.I, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+I")
     };
 
@@ -643,12 +633,6 @@ public sealed partial class MainWindow
                 : (name is "Filter Projects by Source" or "Sort Projects" or "Analysis" ? Visibility.Visible : Visibility.Collapsed);
             if (name is "Filter Projects by Source" or "Sort Projects") group.IsEnabled = !desktopEditorVisible;
             if (name == "Analysis" && !desktopEditorVisible) group.IsEnabled = SelectedGalleryProject() != null && Model.Idle;
-            if (name == "Cloud Storage")
-            {
-                var visible = ProjectManagementTarget() is { } target && ShowsCloudVideoActions(target);
-                group.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-                group.IsEnabled = visible && Model.Idle;
-            }
             if (name == "Summary Reading") {
                 group.Visibility = desktopEditorVisible && Section.SelectedIndex == 1 && !summaryEditMode ? Visibility.Visible : Visibility.Collapsed;
                 group.IsEnabled &= !summaryEditMode;
@@ -702,23 +686,11 @@ public sealed partial class MainWindow
     {
         if (id == "gemini-files-browser") return PersonalGeminiFilesKey() != null;
         if (id is "new-project" or "new-youtube-project") return true;
-        if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;
         if ((id is "delete-project" or "trash-project") && !CanDeleteProjectVideo(ProjectManagementTarget())) return false;
-        if (id.StartsWith("cloud-"))
-        {
-            return ProjectManagementTarget() is { } project && CloudActions(project).Any(action => action.Id == id);
-        }
-        if (id == "youtube-browser") return !desktopEditorVisible && youtubeBrowserCanRun == null;
-        if (id.StartsWith("youtube-", StringComparison.Ordinal)) {
-            if (!YouTubeMenusVisible) return false;
-            if (id is "youtube-list" or "youtube-table" or "youtube-open-editor" or "youtube-refresh-list" or "youtube-load-videos" or "youtube-load-playlists") return youtubeBrowserCanRun != null;
-            if (id == "youtube-open-direct") return youtubeBrowserCanRun?.Invoke("youtube-choose-mode") == true;
-            if (id == "youtube-open-studio") return youtubeBrowserCanRun != null;
-            if (id == "youtube-open-browser") return youtubeBrowserCanRun != null || ProjectManagementTarget()?.IsYouTube == true;
-        }
+        if (id == "youtube-open-browser") return ProjectManagementTarget()?.IsYouTube == true;
         if (id is "focus-search" or "clear-search") return true;
         if (desktopEditorVisible) return !id.StartsWith("projects-", StringComparison.Ordinal) && id != "open-selected-project" && EditorCommandVisible(id);
-        return id is "new-project" or "open-project" or "youtube-browser" or "youtube-accounts" or "youtube-open-browser"
+        return id is "new-project" or "open-project"
             or "export" or "delete-project" or "delete-content" or "remove-from-list" or "settings" or "project-settings"
             or "close-window" or "help" or "website" or "about" or "project-list" or "project-grid" or "open-selected-project" or "open-gallery-window" or "generate-ad-cues"
             or "analyze" or "prepare-video" or "transcribe" or "generate-summary" or "show-in-finder" or "open-configuration"
@@ -800,7 +772,7 @@ public sealed partial class MainWindow
         if (id.StartsWith("summary-", StringComparison.Ordinal)) return Section.SelectedIndex == 1;
         return id switch
         {
-            "analyze" or "youtube-browser" => false,
+            "analyze" => false,
             "transcribe" or "import-transcript" or "delete-transcript" => Section.SelectedIndex == 0,
             "generate-summary" or "import-summary" or "delete-summary" => Section.SelectedIndex == 1,
             "generate-ad-cues" or "import-descriptions" or "delete-descriptions" => Section.SelectedIndex == 2,
@@ -812,8 +784,7 @@ public sealed partial class MainWindow
                 or "caption-cycle" or "caption-off" or "caption-transcript" => Section.SelectedIndex is 0 or 2 or 3,
             "copy-to" or "segment-edit-mode" => Section.SelectedIndex is 0 or 1 or 2 or 3,
             "delete-current" => Section.SelectedIndex is 0 or 1 or 2,
-            "youtube-captions" => Model.Project?.IsYouTube == true && Section.SelectedIndex == 0,
-            "youtube-details" or "youtube-refresh" or "youtube-project-open-studio" => Model.Project?.IsYouTube == true,
+            "youtube-details" or "youtube-refresh" => Model.Project?.IsYouTube == true,
             "import-original-audio" => Model.Project?.IsYouTube == true,
             "remove-original-audio" => Model.Project is { IsYouTube: true, OriginalAudio: not null },
             "open-original-video-file" or "reveal-original-video-file" => ProjectVideoPath(Model.Project, isCopy: false) != null,
@@ -919,12 +890,10 @@ public sealed partial class MainWindow
         return true;
     }
 
-    private bool YouTubeMenusVisible => !desktopEditorVisible || Model.Project?.IsYouTube == true || youtubeBrowserCanRun != null;
+    private bool YouTubeMenusVisible => !desktopEditorVisible || Model.Project?.IsYouTube == true;
 
     private bool CanRunDesktopCommand(string id)
     {
-        if (id.StartsWith("cloud-"))
-            return ProjectManagementTarget() is { } cloudProject && Model.Idle && CloudActions(cloudProject).Any(action => action.Id == id);
         if (validationShowcaseActive) return false;
         if (windowClosed) return false;
         if (id == "focus-search") return !searchOpening && (desktopEditorVisible ? EditorSearch.Visibility == Visibility.Visible && Model.Project != null : GallerySearchHost.Visibility == Visibility.Visible);
@@ -932,7 +901,7 @@ public sealed partial class MainWindow
         if (id == "open-search-result") return IsProjectSearching && Model.Idle && !HasUnsavedLanguageSummary && !searchOpening && SelectedSearchHit != null;
         if (desktopEditorVisible && !EditorCommandVisible(id)) return false;
         if (!YouTubeMenusVisible && id.StartsWith("youtube-", StringComparison.Ordinal)) return false;
-        if (id == "youtube-open-browser") return youtubeBrowserCanRun != null ? youtubeBrowserCanRun(id) : ProjectManagementTarget() is { } youtubeProject && YouTubeService.ProjectWatchURL(youtubeProject.YoutubeURL) != null;
+        if (id == "youtube-open-browser") return ProjectManagementTarget() is { } youtubeProject && YouTubeService.ProjectWatchURL(youtubeProject.YoutubeURL) != null;
         if (id.StartsWith("projects-source-", StringComparison.Ordinal)) return !desktopEditorVisible;
         if (id.StartsWith("projects-sort-", StringComparison.Ordinal)) return !desktopEditorVisible;
         if (id == "gemini-files-browser") return PersonalGeminiFilesKey() != null;
@@ -960,21 +929,14 @@ public sealed partial class MainWindow
                 _ => true
             };
         }
-        if (id == "new-cloud-project" && cloudBrowserOpen) return false;
-        if (id == "new-cloud-project") return Model.Settings.GetBool("vertexConnected");
-        if (id == "open-cloud-videos") return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;
-        if (id is "new-project" or "new-youtube-project") return !cloudBrowserOpen;
+        if (id is "new-project" or "new-youtube-project") return true;
         if (id is "rename-project" or "trash-project" or "show-in-finder" or "open-configuration") return CanManageProject(id);
         if (id == "remove-from-list") return SelectedBrowserProject() != null;
         if (id is "open-project" or "close-window") return true;
         if (id is "project-list" or "project-grid") return !desktopEditorVisible || !(Section.SelectedIndex == 1 && summaryEditMode);
-        if (id == "youtube-accounts") return true;
-        if (id is "youtube-list" or "youtube-table" or "youtube-open-editor" or "youtube-open-direct" or "youtube-open-studio" or "youtube-refresh-list" or "youtube-load-videos" or "youtube-load-playlists") return youtubeBrowserCanRun?.Invoke(id) == true;
-        if (id == "youtube-browser") return Model.Idle;
-        if (id is "youtube-details" or "youtube-refresh" or "youtube-captions") return desktopEditorVisible && Model.Idle && Model.Project?.IsYouTube == true;
+        if (id is "youtube-details" or "youtube-refresh") return desktopEditorVisible && Model.Idle && Model.Project?.IsYouTube == true;
         if (!desktopEditorVisible || Model.Project is not { } p) return false;
         if (id.StartsWith("segment-one-", StringComparison.Ordinal)) return CanRunSingleSegmentCommand(id);
-        if (id == "youtube-project-open-studio") return ProjectYouTubeStudioUrl(p) != null;
         if (id is ("play" or "stop" or "back" or "forward" or "jump-to-time" or "fullscreen" or "narration" or
                    "caption-cycle" or "caption-off" or "caption-transcript" or "caption-ad-transcript") &&
             (!VideoTransportAvailable || (p.UsesYouTubePlayer && !ConnectivityService.Shared.Available(OnlineService.YouTube)))) return false;
@@ -1069,14 +1031,12 @@ public sealed partial class MainWindow
 
     private string DesktopCommandTitle(string id, Models.StudioProject? contextProject = null)
     {
-        if (id == "youtube-open-editor" && youtubeBrowserCanRun?.Invoke("youtube-choose-mode") == true) return "Choose Video";
         if (id.StartsWith("segment-one-", StringComparison.Ordinal)) return SegmentCommandTitle(id);
         var p = contextProject ?? ProjectManagementTarget();
         return id switch
         {
             "open-selected-project" => "Open Selected Project", "open-gallery-window" => "Open in New Window",
-            "cloud-upload" => "Upload Video to Cloud Storage…", "cloud-open" => "Open Video in Google Cloud Console", "cloud-rename" => "Rename Cloud Video…", "cloud-remove" => "Remove Cloud Video…",
-            "projects-source-all" => "All Projects", "projects-source-local" => "Local Videos", "projects-source-cloud" => "Cloud Storage Videos", "projects-source-youtube" => "YouTube Videos",
+            "projects-source-all" => "All Projects", "projects-source-local" => "Local Videos", "projects-source-youtube" => "YouTube Videos",
             "projects-reset-filters" => "Reset Project Filters",
             "projects-filter-dialog" => "Filter Projects…",
             "projects-sort-opened" => "Last Opened", "projects-sort-name" => "Name (A–Z)",
@@ -1084,7 +1044,7 @@ public sealed partial class MainWindow
             "delete-project" => "Delete Project…", "delete-content" => "Choose What to Delete…",
             "remove-from-list" => "Remove from List",
             "gemini-files-browser" => "Browse Gemini Files…",
-            "open-cloud-videos" => "Open Cloud Videos…", "new-cloud-project" => "New Cloud Project…", "new-youtube-project" => "New YouTube Project…", "new-project" => "New Project…", "open-project" => "Open Project Folder…", "export" => "Export…",
+            "new-youtube-project" => "New YouTube Project…", "new-project" => "New Project…", "open-project" => "Open Project Folder…", "export" => "Export…",
             "open-editor-window" => "Open Editor in New Window", "settings" => "Settings…", "close-window" => "Close Window",
             "help" => "VidiStudio Help", "website" => "VidiStudio Website", "about" => "About VidiStudio",
             "preview" => PreviewPanel.Visibility == Visibility.Visible ? "Hide Preview" : "Show Preview",
@@ -1128,12 +1088,8 @@ public sealed partial class MainWindow
             "review-narration-voices" => "Review Narration Voices…",
             "delete-descriptions" => "Delete Descriptions…",
             "delete-current" => Section.SelectedIndex switch { 0 => "Delete Transcript…", 1 => "Delete Summary…", 2 => "Delete Descriptions…", _ => "Delete Current Page…" },
-            "youtube-list" => "List View", "youtube-table" => "Table View", "youtube-accounts" => "YouTube Accounts…",
-            "youtube-open-editor" => "Open in Editor",
-            "youtube-open-direct" => "Open in Editor", "youtube-open-browser" => "Open in YouTube", "youtube-open-studio" => "Open in YouTube Studio", "youtube-project-open-studio" => "Open in YouTube Studio",
-            "youtube-refresh-list" => "Refresh Videos", "youtube-load-videos" => "Load More Videos", "youtube-load-playlists" => "Load More Playlists",
             "project-settings" => "Open Project Settings…",
-            "youtube-browser" => "My YouTube Videos…", "youtube-details" => "Video Details…", "youtube-refresh" => "Refresh YouTube Details", "youtube-captions" => "Import YouTube Captions…",
+            "youtube-details" => "Video Details…", "youtube-refresh" => "Refresh YouTube Details", "youtube-open-browser" => "Open in YouTube",
             "import-transcript" => "Import Transcript…", "import-summary" => "Import Summary…",
             "import-descriptions" => "Import Descriptions…", "import-assets" => "Import Existing Assets…",
             "open-original-video-file" => "Open File",
@@ -1181,13 +1137,10 @@ public sealed partial class MainWindow
             return Views.MenuIcons.Create("Preparing summary…");
         var checkedItem = id switch
         {
-            "youtube-list" => Model.Settings.Get("youtubeVideoLayout", "list") == "list",
-            "youtube-table" => Model.Settings.Get("youtubeVideoLayout", "list") == "table",
             "narration" => Narration.IsOn, "follow" => Follow.IsOn,
             "caption-off" => Model.Settings.Get("captionDisplayMode", "off") == "off",
             "caption-transcript" => Model.Settings.Get("captionDisplayMode") == "transcript",
             "projects-source-all" => gallerySourceFilter == "all",
-            "projects-source-cloud" => gallerySourceFilter == "cloud",
             "projects-source-local" => gallerySourceFilter == "local",
             "projects-source-youtube" => gallerySourceFilter == "youtube",
             "projects-sort-opened" => Model.ProjectSort == "opened", "projects-sort-name" => Model.ProjectSort == "name",
@@ -1210,13 +1163,8 @@ public sealed partial class MainWindow
             "toggle-thumbnail-images" => "Show / hide thumbnail images",
             "show-projects" => "Show / hide projects", "show-inspector" => "Show / hide inspector",
             "project-list" => "Project list", "project-grid" => "List / Grid projects",
-            "YouTube" or "youtube-browser" => "My YouTube Videos…",
-            "youtube-accounts" => "YouTube Accounts…", "youtube-list" => "Project list", "youtube-table" => "Table View",
-            "youtube-open-editor" => "Edit selected", "youtube-open-direct" => "Open in Editor",
-            "youtube-open-browser" => "Open in YouTube", "youtube-open-studio" => "Open in YouTube Studio", "youtube-project-open-studio" => "Open in YouTube Studio",
-            "youtube-refresh" or "youtube-refresh-list" => "Refresh video details",
-            "youtube-load-videos" or "youtube-load-playlists" => "Add segment",
-            "youtube-details" => "Video Details…", "youtube-captions" => "Import transcript",
+            "youtube-refresh" => "Refresh video details",
+            "youtube-details" => "Video Details…", "youtube-open-browser" => "Open in YouTube",
             "Editor Sections" => "Editor sections", "Segments" => "Segments",
             "Transcript Overlay" => "Transcript overlay",
             "caption-cycle" or "caption-off" or "caption-transcript" or "caption-ad-transcript" => "Transcript overlay",
@@ -1282,11 +1230,6 @@ public sealed partial class MainWindow
     private async Task RunDesktopCommandAsync(string id, bool copyCurrentSectionOnly = false)
     {
         if (!CanRunDesktopCommand(id)) return;
-        switch (id) {
-            case "cloud-open": case "cloud-rename": case "cloud-remove": case "cloud-upload":
-                if (ProjectManagementTarget() is { } cloudProject) await CloudActionAsync(id, cloudProject);
-                return;
-        }
         if (id == "focus-search") { FocusSearch(); return; }
         if (id == "clear-search") { ClearSearch(); return; }
         if (id == "open-search-result") { if (SelectedSearchHit is { } hit) await OpenSearchHitAsync(hit); return; }
@@ -1306,9 +1249,8 @@ public sealed partial class MainWindow
             case "focus-search": FocusSearch(); break;
             case "clear-search": ClearSearch(); break;
             case "open-search-result": if (SelectedSearchHit is { } searchHit) await OpenSearchHitAsync(searchHit); break;
-            case "projects-source-all":
-            case "projects-source-cloud":
             case "projects-source-local":
+            case "projects-source-all":
             case "projects-source-youtube":
                 ApplyGalleryFilters(id["projects-source-".Length..], Model.LanguageFilter, Model.AIProviderFilter); break;
             case "projects-sort-opened": Model.ProjectSort = "opened"; FilterGallery(); break;
@@ -1327,30 +1269,16 @@ public sealed partial class MainWindow
             case "language-results":
                 await ShowLanguageResultsDialogAsync();
                 break;
-            case "open-cloud-videos": await OpenCloudVideosAsync(); break;
             case "gemini-files-browser": await OpenGeminiFilesAsync(); break;
-            case "new-cloud-project": await ShowNewProjectDialogAsync(youtube: false, fromStorage: true); break;
             case "new-youtube-project": await ShowNewProjectDialogAsync(youtube: true); break;
             case "new-project": await ShowNewProjectDialogAsync(false); break;
-            case "youtube-accounts":
-                if (youtubeBrowserRun != null) youtubeBrowserRun(id);
-                else await ShowSettingsSectionAsync(8);
-                break;
             case "youtube-open-browser":
-                if (youtubeBrowserRun != null) youtubeBrowserRun(id); else if (ProjectManagementTarget() is { } youtubeProject) OpenProjectInYouTube(youtubeProject); break;
-            case "youtube-list": case "youtube-table": case "youtube-open-editor": case "youtube-open-direct": case "youtube-open-studio":
-            case "youtube-refresh-list": case "youtube-load-videos": case "youtube-load-playlists":
-                if (youtubeBrowserCanRun?.Invoke(id) == true) youtubeBrowserRun?.Invoke(id); break;
-            case "youtube-browser": await ShowYouTubeBrowserAsync(); break;
+                if (ProjectManagementTarget() is { } youtubeProject) OpenProjectInYouTube(youtubeProject); break;
             case "youtube-details": await ShowYouTubeDetailsAsync(); break;
             case "youtube-refresh":
                 if (!InspectorSplitView.IsPaneOpen) ToggleInspector_Click(this, e);
                 await RefreshYouTubeInspectorAsync();
                 break;
-            case "youtube-project-open-studio":
-                if (Model.Project is { } studioProject) OpenProjectInYouTubeStudio(studioProject);
-                break;
-            case "youtube-captions": await ShowYouTubeDetailsAsync(true); break;
             case "open-project": OpenProject_Click(this, e); break;
             case "remove-from-list":
                 if (SelectedBrowserProject() is { } listedProject) RemoveProjectFromList(listedProject);

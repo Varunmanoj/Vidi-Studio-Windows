@@ -76,8 +76,7 @@ def speech_segments(result, offset=0):
 
 def transcribe_audio(client,model,path,offset=0,emit=lambda *_:None):
     import billing_account
-    import vertex_ai
-    if isinstance(client, (vertex_ai.VertexSession, billing_account.ManagedAnalysis)):
+    if isinstance(client, billing_account.ManagedAnalysis):
         return client.transcribe_audio(model, path, offset)
     f=ready_file(client,path,emit)
     try:

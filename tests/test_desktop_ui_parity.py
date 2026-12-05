@@ -30,6 +30,10 @@ class DesktopUILayoutParityTests(unittest.TestCase):
     def test_separate_account_destination_stays_valid(self):
         self.mutated('Mac/SettingsView.swift', 'item == accountSection || sections.contains(item)',
                      'sections.contains(item)', 'keep the account destination valid')
+        self.mutated('Windows/Views/SettingsDialog.cs', 'AccountSection = 8;', 'AccountSection = 9;',
+                     'keep the account destination valid')
+        self.mutated('Windows/Views/SettingsDialog.cs', 'Enumerable.Range(0, AccountSection)',
+                     'Enumerable.Range(0, labels.Length)', 'keep the pinned account destination')
 
     def test_shortcut_search_opens_matches_and_syncs_bulk_commands(self):
         for path, before, after, message in (
@@ -87,7 +91,7 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Windows/Views/ImportAssetsDialog.cs', 'CanChoosePlaybackVideo => !hasSavedOriginalAudio && originalAudio == null'),
         ):
             with self.subTest(path=path):
-                self.mutated(path, marker, '', 'YouTube account preview, playback, deletion and export controls')
+                self.mutated(path, marker, '', 'YouTube playback, deletion and export controls')
 
     def test_project_settings_shares_youtube_and_deletion_controls(self):
         for path, marker in (
@@ -156,15 +160,6 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             with self.subTest(path=path, marker=marker):
                 self.mutated(path, marker, '', 'shared project progress')
 
-    def test_open_editor_displays_cloud_download_progress(self):
-        for path, token in (
-            ('Mac/ContentView.swift', 'CloudImportProgressBanner()'),
-            ('Windows/MainWindow.xaml.cs', 'CloudImportActivity.Current'),
-            ('Windows/MainWindow.xaml.cs', 'Cloud video download progress'),
-        ):
-            with self.subTest(path=path, token=token):
-                self.mutated(path, token, '', 'Open editors must display accessible Cloud Storage download progress')
-
     def test_external_projects_keep_all_projects_available(self):
         self.mutated('Mac/VidiStudioApp.swift', 'MainWindowLifetime(isLibrary: true)', 'MainWindowLifetime()', 'library window')
         self.mutated('Mac/VidiStudioApp.swift', 'func application(_ application: NSApplication, open urls: [URL])', '', 'must not promote the minimized library')
@@ -188,34 +183,6 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             with self.subTest(path=path, marker=marker):
                 self.mutated(path, marker, '', expected)
 
-    def test_both_video_browsers_keep_checkbox_selection(self):
-        self.mutated('Mac/ContentView.swift', 'VideoBrowserRowCheckbox(title: video.filename, id: video.id, selection: $videoID)', '',
-                     'both video browsers need the shared checkbox selection')
-        self.mutated('Mac/YouTubeViews.swift', 'VideoBrowserRowCheckbox(title: video.title, id: video.id, selection: $selectedVideoID)', '',
-                     'both video browsers need the shared checkbox selection')
-        for path in ('Windows/Views/CloudVideosDialog.cs', 'Windows/MainWindow.YouTube.cs'):
-            self.mutated(path, 'videoSelection.ModeItem(', '', 'both video browsers need the shared checkbox selection')
-
-    def test_double_click_respects_video_selection_mode(self):
-        for path, token in (
-            ('Mac/ContentView.swift', 'guard !selectingVideos, selection.count == 1,'),
-            ('Mac/YouTubeViews.swift', 'guard !selectingVideos, selection.count == 1,'),
-            ('Windows/Views/CloudVideosDialog.cs', 'videoSelection.AddPrimaryAction(OpenSelectedVideoAsync)'),
-            ('Windows/MainWindow.YouTube.cs', 'videoSelection.AddPrimaryAction('),
-            ('Windows/Views/VideoBrowserSelection.cs', 'if (Enabled || !list.IsEnabled) return;'),
-        ):
-            self.mutated(path, token, '', 'double-click must run the selected video action only outside Select mode')
-
-    def test_loading_indicators_stay_in_the_video_results(self):
-        self.mutated('Mac/ContentView.swift', 'if let listingMessage { VideoBrowserLoadingIndicator(message: listingMessage) }', '',
-                     'browser results need centered loading progress')
-        self.mutated('Mac/YouTubeViews.swift', 'if loading { VideoBrowserLoadingIndicator(message: loadingMessage) }', '',
-                     'browser results need centered loading progress')
-        self.mutated('Windows/Views/CloudVideosDialog.cs', 'results.Children.Add(centeredLoading)', '',
-                     'browser results need centered loading progress')
-        self.mutated('Windows/MainWindow.YouTube.cs', 'results.Children.Add(loadingRow)', '',
-                     'browser results need centered loading progress')
-
     def test_gemini_files_refresh_announces_listing_progress(self):
         for path, token in (
             ('Mac/GeminiFilesBrowser.swift', 'announce("Loading Gemini Files…")'),
@@ -225,82 +192,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             with self.subTest(path=path, token=token):
                 self.mutated(path, token, '', 'Gemini Files refresh must show and announce listing progress')
 
-    def test_signed_out_cloud_browser_opens_with_cloud_sign_in(self):
-        for path, token in (
-            ('Mac/ContentView.swift', 'else { signedOutBrowser }'),
-            ('Windows/Views/CloudVideosDialog.cs', 'signedOutBrowser.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;'),
-        ):
-            self.mutated(path, token, '', 'the signed-out Cloud browser must open and offer Cloud sign-in')
-
-    def test_cloud_browser_matches_youtube_layout_and_thumbnail_table(self):
-        for path, token in (
-            ('Mac/ContentView.swift', 'TableColumn("Thumbnail")'),
-            ('Windows/Views/CloudVideosDialog.cs', 'videoScroll.HorizontalScrollMode'),
-            ('Windows/Views/CloudVideosDialog.cs', 'CompactActions(actions, openEditor, cancel)'),
-        ):
-            with self.subTest(path=path, token=token):
-                self.mutated(path, token, '', 'the Cloud browser must match the YouTube browser layout')
-
-    def test_youtube_account_controls_coexist_with_link_metadata(self):
-        for path, token in (
-            ('Mac/SettingsView.swift', 'YouTubeAccountsView()'),
-            ('Windows/Views/SettingsDialog.cs', 'new YouTubeAccountsPanel(this)'),
-            ('Mac/VidiStudioApp.swift', 'Window("My YouTube Videos", id: "youtube-browser")'),
-            ('Windows/MainWindow.YouTube.cs', 'ShowYouTubeBrowserAsync'),
-        ):
-            with self.subTest(path=path):
-                self.mutated(path, token, '', 'YouTube account, browser or caption control is missing')
-        self.mutated('Mac/YouTubeProjectPreview.swift', 'YouTubeService.shared.videoForNewProject(', 'missing(', 'must retain metadata lookup')
-        self.mutated('Windows/Views/NewProjectDialog.cs', 'FetchYouTubeDetailsAsync(YouTubeService.Shared.VideoForNewProjectAsync)', 'missing', 'must retain metadata lookup')
-        self.mutated('Mac/YouTubeInspectorInformationView.swift', 'YouTubeService.shared.refreshedProjectVideo(', 'missing(', 'must retain metadata lookup')
-        self.mutated('Windows/MainWindow.YouTube.cs', 'YouTubeService.Shared.RefreshedProjectVideoAsync(', 'missing(', 'must retain metadata lookup')
-
-    def test_youtube_link_preview_requires_visibility_and_private_owner_guard(self):
+    def test_youtube_link_preview_requires_visibility_and_private_link_guard(self):
         for path, token in (
             ('Mac/ContentView.swift', 'Visibility: \\(youtubePreview.video.visibility.capitalized)'),
-            ('Mac/ContentView.swift', 'YouTubeService.shared.privateConnection(video.channelID, settings: studio.settings) != nil'),
+            ('Mac/ContentView.swift', 'return ["public", "unlisted"].contains(video.visibility)'),
             ('Windows/Views/NewProjectDialog.cs', '"Visibility: " + '),
-            ('Windows/Views/NewProjectDialog.cs', 'sourceReady &= YouTubeService.Shared.PrivateConnection(video.ChannelId, settings) != null;'),
+            ('Windows/Views/NewProjectDialog.cs', 'if (video.Visibility == "private") throw new YouTubeLinkIssueException'),
         ):
             with self.subTest(path=path, token=token):
                 self.mutated(path, token, '', 'pasted YouTube links must show visibility and gate private project creation')
-
-    def test_cloud_and_youtube_settings_use_separate_sign_in_actions(self):
-        workspace = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', ROOT.parent))
-        mac = workspace / 'VidiStudio Mac' / 'VidiStudio'
-        windows = workspace / 'Vidi-Studio-Windows' / 'Vidi Studio Windows'
-        for settings, accounts, service, cloud_call, youtube_call, cloud_remove, youtube_remove in (
-            (mac / 'GeminiAPISettingsView.swift', mac / 'YouTubeViews.swift', mac / 'YouTubeService.swift',
-             'signInToCloud()', 'signIn()', 'disconnectCloudAccount()', 'private func removeYouTubeAccount'),
-            (windows / 'Views/SettingsDialog.Gemini.cs', windows / 'Views/YouTubeAccountsPanel.cs',
-             windows / 'Services/YouTubeService.cs', 'SignInToCloudAsync(', 'SignInAsync(',
-             'DisconnectCloudAccountAsync()', 'private void RemoveYouTubeAccount'),
-        ):
-            with self.subTest(platform=settings.parent):
-                self.assertIn(cloud_call, settings.read_text(encoding='utf-8'))
-                self.assertIn(youtube_call, accounts.read_text(encoding='utf-8'))
-                self.assertNotIn(cloud_call, accounts.read_text(encoding='utf-8'))
-                service_text = service.read_text(encoding='utf-8')
-                self.assertNotIn('oauth2.googleapis.com/revoke', service_text)
-                youtube_section = service_text.split(youtube_remove, 1)[1].split(cloud_remove, 1)[0]
-                self.assertNotIn('updateCloudCredential', youtube_section)
-                self.assertNotIn('UpdateCloudCredentialAsync', youtube_section)
-
-    def test_youtube_picker_returns_to_new_project(self):
-        self.mutated('Mac/ContentView.swift', 'youtubeURL = preview.canonicalURL', '',
-                     'the YouTube picker must return its video to the open New Project form')
-        self.mutated('Windows/Views/NewProjectDialog.cs', 'youtubeUrl.Text = result.Video.Url', '',
-                     'the YouTube picker must return its video to the open New Project form')
-
-    def test_video_tables_have_leading_selection_and_row_actions(self):
-        self.mutated('Mac/YouTubeViews.swift', 'TableColumn("Select")', 'TableColumn("Wrong")',
-                     'selection must precede the thumbnail')
-        self.mutated('Windows/Views/CloudVideosDialog.cs', 'videoSelection.AddRowActions(', 'missing(',
-                     'video tables need per-row Actions')
-        self.mutated('Mac/ContentView.swift', 'TableColumn("Actions")', 'TableColumn("Wrong")',
-                     'video tables need per-row Actions')
-        self.mutated('Windows/MainWindow.YouTube.cs', '"Captions", "Actions" };', '"Actions", "Captions" };',
-                     'Actions must be the last video table column')
 
     def test_new_project_youtube_error_presentation(self):
         self.mutated('Mac/ContentView.swift', 'Image(systemName: "xmark.circle.fill")',
@@ -341,16 +241,6 @@ class DesktopUILayoutParityTests(unittest.TestCase):
                      'All Projects must stage filters in an accessible dialog')
         self.mutated('Windows/MainWindow.xaml', 'x:Name="GalleryFilterProjects"', '',
                      'All Projects must stage filters in an accessible dialog')
-
-    def test_cloud_sources_require_google_sign_in(self):
-        for path, token in (
-            ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                    .disabled(true)'),
-            ('Windows/Views/NewProjectDialog.cs', 'cloud.IsEnabled = settings.GetBool("vertexConnected");'),
-            ('Windows/Views/NewProjectDialog.cs', 'sourceOptions.Children.Add(cloud);'),
-            ('Windows/MainWindow.Menus.cs', 'if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;'),
-        ):
-            with self.subTest(path=path, token=token):
-                self.mutated(path, token, '', 'Cloud project controls require Google sign-in')
 
     def test_gallery_toolbar_has_no_separate_cloud_creation_action(self):
         for path, token in (
@@ -461,14 +351,16 @@ class DesktopUILayoutParityTests(unittest.TestCase):
     def test_help_button_cannot_drift_into_an_extra_labeled_row(self):
         self.mutated('Windows/Views/SettingsDialog.Information.cs', 'guide.Children.Add(openHelp);', 'CompactRow(guide,"VidiStudio Help",openHelp);', 'match Mac placement')
 
-    def test_vidi_account_cloud_and_narration_stay_in_parity(self):
+    def test_vidi_account_and_narration_stay_in_parity(self):
         for path, token in (
-            ('Mac/VidiStudioApp.swift', 'if studio.showsCloudStorageCommands {'),
-            ('Windows/Views/NewProjectDialog.cs', 'cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled'),
-            ('Mac/GeminiAPISettingsView.swift', 'vertexSettings(cloudOnly: true)'),
-            ('Windows/Views/SettingsDialog.Gemini.cs', 'BuildVertex(panel, vertexVerified, vertexMessage, cloudOnly: true);'),
             ('Mac/SettingsView.swift', 'Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")'),
             ('Windows/Views/SettingsDialog.cs', 'new("vidi", "Vidi Account")'),
         ):
             with self.subTest(path=path):
-                self.mutated(path, token, '', 'Vidi Account must expose managed controls and gate Cloud Storage')
+                self.mutated(path, token, '', 'Vidi Account must expose managed controls and narration')
+
+    def test_retired_provider_cannot_return_to_inspector(self):
+        self.mutated('Mac/BillingAccount.swift', 'Gemini Developer API', 'Vertex AI ·', 'a retired Google account or provider action')
+
+    def test_public_metadata_does_not_use_account_authorization(self):
+        self.mutated('Windows/Services/YouTubeService.cs', 'http.GetAsync(endpoint, ct)', 'http.GetAsync(Authorization, ct)', 'a retired Google account or provider action')

@@ -33,13 +33,13 @@ class LibraryLanguageFilters(unittest.TestCase):
         provider_choices=declaration(src,'var projectFilterAIProviders:')
         provider_match=declaration(src,'func matchesAIProvider(')
         stubs='''import SwiftUI
-struct Row: Codable {var text:String; var origin:String?; var audio:String?; var resolvedAudioEngine:String?}
-struct ImportedAD: Codable {var segments:[Row]}
-struct Audio: Codable {var path:String}
-struct SavedSourceAsset: Codable {}
+struct Row: Codable {var text:String; var origin:String?; var audio:String?; var resolvedAudioEngine:String?;var originSource:String?}
+struct ImportedAD: Codable {var segments:[Row];var sourceName:String?}
+struct Audio: Codable {var path:String;var sourceName:String?}
+struct SavedSourceAsset: Codable {var sourceName:String?}
 struct SavedLanguagePayload: Codable {
  var transcript:[Row]?;var summary:String?;var cues:[Row]?;var importedADTranscript:ImportedAD?;var importedAudioDescription:Audio?
- var narrationEngine:String?
+ var narrationEngine:String?;var summaryOriginSource:String?
 }
 '''
         harness=stubs+output+'\n'+providers+'\n'+saved+'\nstruct StudioProject { var savedLanguageResults:[SavedLanguageResult]; var integrityPlaceholder:Bool?\n'+codes+'\n'+match+'\n'+provider_choices+'\n'+provider_match+'\n}\n@main struct Main { static func main() {\nvar rows=[SavedLanguageResult]()\n'
@@ -52,19 +52,20 @@ struct SavedLanguagePayload: Codable {
 var gemini = rows[0]
 gemini.aiProcessing = ["text": SavedAIProcessing(provider:"gemini-developer", source:"recorded")]
 var vertex = rows[4]
-vertex.aiProcessing = ["text": SavedAIProcessing(provider:"vertex-ai", source:"assigned")]
+vertex.aiProcessing = ["text": SavedAIProcessing(provider:"vidi", source:"assigned")]
 var expressDraft = gemini
 expressDraft.state = "draft"
 expressDraft.aiProcessing = ["text": SavedAIProcessing(provider:"vertex-express", source:"recorded")]
 var legacy = rows[0]
 legacy.origin = "ai"
+legacy.aiProcessing = ["text": SavedAIProcessing(provider:"vertex-ai", source:"recorded")]
 let mixed = StudioProject(savedLanguageResults:[gemini,vertex,expressDraft,legacy])
-for filter in ["all","gemini-developer","vertex-ai","unknown"] { precondition(mixed.matchesAIProvider(filter)) }
-for filter in ["vertex-express","none"] { precondition(!mixed.matchesAIProvider(filter)) }
+for filter in ["all","gemini-developer","vidi","unknown"] { precondition(mixed.matchesAIProvider(filter)) }
+for filter in ["vertex-ai","vertex-express","none"] { precondition(!mixed.matchesAIProvider(filter)) }
 let unprocessed = StudioProject(savedLanguageResults:[])
 precondition(SavedAIProvider.projectFilterOptions([]) == ["all"])
 precondition(SavedAIProvider.projectFilterOptions([mixed,unprocessed,mixed]) ==
-    ["all","gemini-developer","vertex-ai","none","unknown"])
+    ["all","gemini-developer","vidi","none","unknown"])
 precondition(SavedAIProvider.projectFilterOptions([unprocessed]) == ["all","none"])
 var manual = vertex
 manual.aiProcessing = ["narration": SavedAIProcessing(provider:"vertex-ai", source:"recorded")]
@@ -105,20 +106,21 @@ public bool IntegrityPlaceholder {get;set;}
 var gemini = rows[0];
 gemini.AIProcessing = new() {["text"]=new(){Provider="gemini-developer",Source="recorded"}};
 var vertex = rows[4];
-vertex.AIProcessing = new() {["text"]=new(){Provider="vertex-ai",Source="assigned"}};
+vertex.AIProcessing = new() {["text"]=new(){Provider="vidi",Source="assigned"}};
 var express = rows[8];
 express.AIProcessing = new() {["text"]=new(){Provider="vertex-express",Source="recorded"}};
 var legacy = rows[11];
 legacy.Origin = "ai";
+legacy.AIProcessing = new() {["text"]=new(){Provider="vertex-ai",Source="recorded"}};
 var mixed = new StudioProject {SavedResults=new(){gemini,vertex,express,legacy}};
-foreach (var filter in new[]{"all","gemini-developer","vertex-ai","unknown"})
+foreach (var filter in new[]{"all","gemini-developer","vidi","unknown"})
     if (!mixed.MatchesAIProvider(filter)) throw new Exception("Missing provider " + filter);
-foreach (var filter in new[]{"vertex-express","none"})
+foreach (var filter in new[]{"vertex-ai","vertex-express","none"})
     if (mixed.MatchesAIProvider(filter)) throw new Exception("Incorrect provider " + filter);
 var unprocessed = new StudioProject();
 if (!SavedAIProcessing.ProjectFilterOptions(Array.Empty<StudioProject>()).SequenceEqual(new[]{"all"}) ||
     !SavedAIProcessing.ProjectFilterOptions(new[]{mixed,unprocessed,mixed}).SequenceEqual(
-        new[]{"all","gemini-developer","vertex-ai","none","unknown"}) ||
+        new[]{"all","gemini-developer","vidi","none","unknown"}) ||
     !SavedAIProcessing.ProjectFilterOptions(new[]{unprocessed}).SequenceEqual(new[]{"all","none"}))
     throw new Exception("Provider choices must follow the loaded projects");
 vertex.AIProcessing = new() {["narration"]=new(){Provider="vertex-ai",Source="recorded"}};

@@ -49,7 +49,7 @@ internal sealed class ProcessingException : Exception
         if (failureKind == "youtube-video-access")
             return ("AI Analysis Unavailable", "AI could not access this YouTube video. " + YouTubeVideo.PrivateAnalysisMessage);
         if (diagnostic == YouTubeVideo.PrivateVideoMessage && command == "update-youtube-metadata")
-            return ("YouTube Details Could Not Be Refreshed", YouTubeVideo.PrivateRefreshSignInMessage);
+            return ("YouTube Details Could Not Be Refreshed", YouTubeVideo.PrivateRefreshMessage);
         if (diagnostic == YouTubeVideo.PrivateVideoMessage)
             return ("Video Unavailable", YouTubeVideo.PrivateVideoMessage);
         if (IsCloudVideoAccessFailure(diagnostic))

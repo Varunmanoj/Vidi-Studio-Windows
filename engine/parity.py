@@ -1,5 +1,4 @@
 import youtube_metadata
-import vertex_ai
 """Project operations shared by the native UI and portable command line."""
 import contextlib
 import base64, copy, json, math, re, shutil, time, uuid
@@ -93,7 +92,7 @@ def prepare_video(root,p,e):
         e.emit('YouTube details and picture refreshed',progress=1)
         return
     if not p.get('source'):raise ValueError('This project has no local video source.')
-    source=e.local(root,p['source']);e.ensure_supported_local_video(e.analysis_source(root, p), cloud=bool(p.get('cloudVideo')))
+    source=e.local(root,p['source']);e.ensure_supported_local_video(e.analysis_source(root, p))
     e.emit('Reading video details',progress=.1)
     info=e.probe(source);streams=info['streams'];video=next((s for s in streams if s.get('codec_type')=='video'),None)
     if not video:raise ValueError('The selected file has no video stream.')
@@ -226,10 +225,7 @@ def execute(args,root,p,e):
                 args, 'duplicate-youtube', 'Project Already Exists',
                 'A project for this YouTube video already exists. Import Anyway creates a separate project. The existing one is unchanged.',
                 diagnostic=str(exc), context=[str(args.library), url])
-        verify_owner = vertex_ai.require_private_youtube_owner
-        details = youtube_metadata.read(args.youtube_metadata, ident, verify_owner) if getattr(args, 'youtube_metadata', None) else None
-        if details and details['visibility'] == 'private' and not getattr(args, 'open_private_youtube', False):
-            raise ValueError(youtube_metadata.PRIVATE_MESSAGE)
+        details = youtube_metadata.read(args.youtube_metadata, ident) if getattr(args, 'youtube_metadata', None) else None
         if details:
             if not args.name: name = details.get('title') or name
         else:
@@ -239,7 +235,7 @@ def execute(args,root,p,e):
                     if title and not args.name:name=title[:200]
         root=args.library.resolve()/('YouTube-'+ident+'-'+uuid.uuid4().hex[:8])
         root.mkdir(parents=True,exist_ok=True)
-        thumbnail=None if details and details["visibility"] == "private" else download_youtube_thumbnail(root,ident)
+        thumbnail=download_youtube_thumbnail(root,ident)
         p=dict(schemaVersion=2,id=str(uuid.uuid4()),name=name,source='',sourceType='youtube',youtubeURL=url,duration=args.duration or 0,width=0,height=0,hasAudio=True,createdAt=time.time(),updatedAt=time.time(),thumbnails=[thumbnail] if thumbnail else [],transcript=[],summary='',cues=[],exports=[],exportMediaInfo={},status='Imported')
         if details: youtube_metadata.store(p, details)
         p['transcriptGenerated']=False;p['summaryGenerated']=False;p['descriptionsGenerated']=False
@@ -250,8 +246,7 @@ def execute(args,root,p,e):
         for path in removed: path.unlink(missing_ok=True)
         return
     if command=='update-youtube-metadata':
-        verify_owner = vertex_ai.require_private_youtube_owner
-        details=youtube_metadata.read(args.youtube_metadata, youtube_url(p['youtubeURL']).split('=')[-1], verify_owner)
+        details=youtube_metadata.read(args.youtube_metadata, youtube_url(p['youtubeURL']).split('=')[-1])
         previous=p.get('youtubeMetadata') or {}
         for key in ('playlists', 'openedFromPlaylist', 'playlistChannelTitle', 'playlistLookupStatus'):
             if details.get(key) is None and key in previous: details[key]=previous[key]

@@ -595,7 +595,7 @@ public sealed partial class MainWindow : Window
             }
             if (choice == Views.NewProjectDialog.VideoImportChoice.Cancel) return null;
             if (Model.ExistingProjectForVideo(candidate) is { } replacementProject) return replacementProject.Folder;
-            var command = choice == Views.NewProjectDialog.VideoImportChoice.Cloud ? "cloud-create" : "import-video";
+            const string command = "import-video";
             var imported = await RunImportWithWarningsAsync(command,
                 new[] { "--video", candidate, "--library", Model.Settings.Get("libraryPath") }.Concat(choice == Views.NewProjectDialog.VideoImportChoice.Reduce ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
             return imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
@@ -694,9 +694,9 @@ public sealed partial class MainWindow : Window
     private async void OpenProject_Click(object sender, RoutedEventArgs e)
     { if (Model.Busy) return; try { if (await PickFolder() is { } folder) { Model.Open(folder); App.OpenOrActivateEditor(folder); } } catch (Exception ex) { await ShowError(ex); } }
     private async void YouTube_Click(object sender, RoutedEventArgs e) => await ShowNewProjectDialogAsync(true);
-    private async Task ShowNewProjectDialogAsync(bool youtube, bool fromStorage = false)
+    private async Task ShowNewProjectDialogAsync(bool youtube)
     {
-        if (Model.Busy || cloudBrowserOpen || (fromStorage && !Model.Settings.GetBool("vertexConnected"))) return;
+        if (Model.Busy) return;
         if (summaryEditMode)
         {
             if (!await SaveSummaryChangesAsync()) return;
@@ -704,39 +704,14 @@ public sealed partial class MainWindow : Window
         }
         try
         {
-            var dialog = new Views.NewProjectDialog(this, Root.ActualTheme, Model.Settings, youtube, fromStorage)
-            {
-                BrowseCloudVideo = (owner, library) => BrowseCloudVideosAsync(owner, library, selectConfiguredBucket: true),
-                BrowseYouTubeVideo = owner => ShowYouTubeBrowserAsync(owner)
-            };
+            var dialog = new Views.NewProjectDialog(this, Root.ActualTheme, Model.Settings, youtube);
             var result = await ShowDialogAsync(dialog, Views.NewProjectDialog.WindowWidth, Views.NewProjectDialog.WindowHeight);
             var imports = dialog.AssetSelection;
-            if (dialog.ImportedCloudProject is { } cloudProject)
-            {
-                var cloudEditor = App.OpenWindow(cloudProject.Folder);
-                if (imports.HasAny && await cloudEditor.windowReady.Task && !cloudEditor.windowClosed)
-                    await cloudEditor.ImportSelectedAssetsAsync(imports, false);
-                return;
-            }
-            if (result is not (ContentDialogResult.Primary or ContentDialogResult.Secondary) && !dialog.OpenSelectedYouTubeInEditor) return;
+            if (result is not (ContentDialogResult.Primary or ContentDialogResult.Secondary)) return;
             List<EngineEvent>? created = null;
             StudioProject? projectToOpen = null;
-            var privateYouTubeApproved = false;
             if (dialog.IsYouTube)
             {
-                if (dialog.SelectedYouTubeVideo is { Visibility: "private" } privateVideo)
-                {
-                    if (!dialog.PrivateYouTubeOpenApproved && !await ConfirmPrivateYouTubeOpenAsync(this)) return;
-                    privateYouTubeApproved = true;
-                    projectToOpen = await ExistingYouTubeProjectForEditorAsync(privateVideo);
-                }
-                else if (dialog.OpenSelectedYouTubeInEditor)
-                {
-                    Model.Reload();
-                    projectToOpen = Model.ExistingProjectForYouTube(dialog.YouTubeUrl);
-                }
-                if (projectToOpen == null)
-                {
                     var arguments = new List<string> { "--url", dialog.YouTubeUrl, "--library", dialog.LibraryPath };
                     string? metadata = null;
                     try
@@ -746,27 +721,22 @@ public sealed partial class MainWindow : Window
                             metadata = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
                             File.WriteAllText(metadata, chosen.Data.ToJsonString());
                             arguments.AddRange(new[] { "--youtube-metadata", metadata });
-                            if (privateYouTubeApproved) arguments.Add("--open-private-youtube");
                         }
                         created = await RunImportWithWarningsAsync("import-youtube", arguments, needsProject: false);
                     }
                     finally { if (metadata != null) File.Delete(metadata); }
-                }
             }
             else if (dialog.VideoPath is { } path)
-                created = await RunImportWithWarningsAsync(dialog.IsCloud ? "cloud-create" : "import-video", new[] { "--video", path, "--library", dialog.LibraryPath }.Concat(dialog.SmallerAICopy ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
+                created = await RunImportWithWarningsAsync("import-video", new[] { "--video", path, "--library", dialog.LibraryPath }.Concat(dialog.SmallerAICopy ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
             else return;
             // Cancelled processing returns no events and leaves the previous project selected.
             // Never apply the new files to that previous project.
             if (projectToOpen == null && created?.Any(item => item.Data.TryGetProperty("project", out _)) == true)
                 projectToOpen = Model.Project;
             if (projectToOpen == null) return;
-            var editor = dialog.OpenSelectedYouTubeInEditor || privateYouTubeApproved
-                ? App.OpenOrActivateEditor(projectToOpen.Folder, privateYouTubeApproved) : App.OpenWindow(projectToOpen.Folder);
+            var editor = App.OpenWindow(projectToOpen.Folder);
             if (imports.HasAny && await editor.windowReady.Task && !editor.windowClosed)
                 await editor.ImportSelectedAssetsAsync(imports, dialog.CombineRequested);
-            if (dialog.ChooseYouTubeCaptions && await editor.windowReady.Task && !editor.windowClosed)
-                await editor.ShowYouTubeDetailsAsync(true);
         }
         catch (Exception ex) { await ShowError(ex); }
     }
@@ -1335,15 +1305,6 @@ public sealed partial class MainWindow : Window
 
     private async Task DeleteProjectAsync(StudioProject p)
     {
-        if (p.OwnsCloudVideo && !VerifiedCloudPermissions(p).Delete)
-        {
-            await CheckProjectCloudPermissionsAsync(p);
-            if (!VerifiedCloudPermissions(p).Delete)
-            {
-                await ShowErrorMessage("Cloud Video Permission Required", "Google Cloud must confirm permission to delete the project’s video.");
-                return;
-            }
-        }
         var folderExists = Directory.Exists(p.Folder);
         var damaged = p.Integrity?.IsDamaged == true || p.IntegrityPlaceholder;
         var title = folderExists
@@ -1355,24 +1316,12 @@ public sealed partial class MainWindow : Window
                 : $"Move {p.Name} and all its media to the Recycle Bin?")
             : $"The project folder for {p.Name} no longer exists. Remove its entry from VidiStudio?";
         var action = folderExists ? "Move to Recycle Bin" : "Remove project";
-        if (p.OwnsCloudVideo) message += " The project-owned video will also be deleted from Google Cloud Storage.";
-        else if (p.ReferencesCloudVideo) message += " The original Cloud Storage video will remain in its bucket.";
+        if (p.CloudVideo != null) message += " Only the local project is removed. The remote video is unchanged.";
         if (!await Confirm(title, message, action)) return;
         try
         {
-            if (p.OwnsCloudVideo && p.CloudVideo is { } cloud)
-            {
-                var events = await Model.RunAsync("cloud-delete-project-video", new[]
-                {
-                    "--project", p.Folder, "--cloud-owner", p.Id,
-                    "--source-project", cloud["project"], "--source-bucket", cloud["bucket"],
-                    "--name", cloud["object"], "--source-generation", cloud["generation"]
-                }, needsProject: false, throwOnProcessingError: true);
-                if (!events.Any(e => e.Data.TryGetProperty("cloudProjectVideoDeleted", out var deleted) &&
-                    deleted.ValueKind == JsonValueKind.True)) return;
-            }
             if (StudioProject.TryLoad(p.Folder) is { } currentProject &&
-                (currentProject.Id != p.Id || currentProject.OwnsCloudVideo))
+                currentProject.Id != p.Id)
             {
                 await ShowErrorMessage("Project Changed", "Refresh the local project before trying again.");
                 return;
@@ -2459,11 +2408,6 @@ public sealed partial class MainWindow : Window
     }
     internal void ApplySettingsChanges(System.Collections.Generic.IReadOnlyCollection<string> changed)
     {
-        if (changed.Any(name => name.StartsWith("vertex", StringComparison.Ordinal)))
-        {
-            cloudPermissionSession++;
-            projectCloudPermissions.Clear();
-        }
         Model.Settings.Reload();
         Model.NotifySettingsChanged();
         if (changed.Contains("theme")) App.PreviewTheme(Model.Settings.Get("theme", "system"));
@@ -2474,14 +2418,6 @@ public sealed partial class MainWindow : Window
             if (Model.Project is { } project) RenderTimelineThumbnails(project);
         }
         if (changed.Contains("libraryPath") || changed.Contains("projectLocations")) Filter();
-        if (changed.Any(name => name.StartsWith("vertex", StringComparison.Ordinal)) && Model.Project is { } cloudProject)
-            UpdateInspector(cloudProject);
-        if (changed.Contains("youtubeAccounts") && Model.Project is { IsYouTube: true } youtubeProject)
-        {
-            YouTubeInspectorDetails.Children.Clear();
-            PopulateYouTubeInspector(youtubeProject);
-            UpdateDesktopMenuStates();
-        }
         UpdateApiKeyUi();
         UpdateCaptions();
         UpdateSectionPresentation();
@@ -2507,7 +2443,7 @@ public sealed partial class MainWindow : Window
         var section = ((sender as FrameworkElement)?.Tag as string) switch
         {
             "Projects" => 1, "Narration" => 2, "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,
-            "Storage" => 5, "Help" => 6, "About" => 7, "YouTube Accounts" => 8, _ => 0
+            "Storage" => 5, "Help" => 6, "About" => 7, _ => 0
         };
         await ShowSettingsSectionAsync(section);
     }

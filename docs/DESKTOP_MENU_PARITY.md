@@ -113,13 +113,8 @@ Both desktops use the same command requirements for toolbar buttons, Project/Pla
 
 The Check Connection action is on the connection banner on both platforms. Connectivity and API-key/quota validation are separate. Windows Summary Reading can use the selected Gemini provider and therefore requires internet when creating cloud speech; Mac summary reading uses its existing local Apple/Piper path.
 
-YouTube commands: File > My YouTube Videos…; Project > YouTube > Video Details…, Refresh Details, Import YouTube Captions…. Stable IDs: youtube-browser, youtube-details, youtube-refresh, youtube-captions. No new keyboard shortcuts.
-
-YouTube browser commands now have a dedicated YouTube menu and selected-video editor/browser actions. Shortcuts: Cmd/Ctrl+Option/Alt+Y (videos), +Shift+Y (accounts); Cmd/Ctrl+Return (editor), +Shift+Return (YouTube); Cmd/Ctrl+R (refresh); Cmd/Ctrl+Option/Alt+L (more videos), +Shift+L (more playlists). Browser actions are guarded by the focused browser and selection.
-
 Project > YouTube > Refresh YouTube Details (stable ID youtube-refresh) now refreshes the inspector and saved project metadata directly. The inspector button shares that action. Both routes can refresh a video that has become private through its connected owning channel. Video Details and caption import remain separate commands.
 
-YouTube > List View/Table View change the remembered YouTube browser layout. File > Open in YouTube and YouTube > Open in YouTube share youtube-open-browser and resolve the focused YouTube browser selection, otherwise the selected/current imported YouTube project. Project context menus and inspector use the same saved canonical URL.
 
 File has adjacent Settings… and Open Project Settings… commands. Open Project Settings uses stable ID `project-settings`, is enabled in an active usable editor, and opens Settings directly to Projects for that project. Project context menus target the clicked project. On Mac, Settings… also remains in the application menu.
 
@@ -191,7 +186,7 @@ Clear Filter (`clear-segment-filter`) is conditional directly below Filter in Vi
 
 Both desktops hide unrelated commands and reject them through the shared menu/shortcut dispatch. Transcript: transcription/import/delete; Summary: summary generation/import/delete, Summary Reading/Zoom, Edit Summary; Descriptions: AD generation/import/delete and narration; Overview: narration tools; AD Transcript: combined-segment and narration tools. Segments is limited to timed tabs, with Add/Re-Analyze/Undo/Redo only on Transcript and Descriptions. AD Transcript overlay and narration playback choices appear only on AD timed tabs. All Editor Sections navigation remains available. Shared project management, source preparation, export and generic existing-asset import remain project-wide. Full-project Analyze Video is scoped to the gallery.
 
-Local-video editors hide YouTube from Project, File and the top-level bar. YouTube project details and refresh remain source-scoped; caption import additionally requires Transcript. Original-audio import requires a YouTube project. The library is still reachable from All Projects, and library-only layout/list commands require the library window. Relevant actions stay visible while disabled by prerequisites, busy state or selection; hidden actions cannot run through accelerators. Windows normalizes separators after filtering; Mac conditionally declares the same groups and actions.
+Local-video editors hide YouTube from Project, File and the top-level bar. YouTube project details and refresh remain source-scoped. Original-audio import requires a YouTube project. The library is still reachable from All Projects, and library-only layout/list commands require the library window. Relevant actions stay visible while disabled by prerequisites, busy state or selection; hidden actions cannot run through accelerators. Windows normalizes separators after filtering; Mac conditionally declares the same groups and actions.
 
 Edit/View filtering uses the same visibility predicate as command dispatch. Bulk selection and selected-row edit/delete require timed-section Edit mode. Re-analysis and Undo/Redo require Edit mode on Transcript/Descriptions. Add remains available in both modes as in the toolbar. Summary reading/zoom, generation/import/delete require viewing mode; Edit/Done remains accessible in both. Windows editor background action menus also filter through this predicate to avoid exposing hidden commands as disabled entries.
 
@@ -199,17 +194,15 @@ All Projects Edit contains Search Projects…, Clear Search, a separator, and Re
 
 Project language filters (All Projects toolbar, View > Filter Projects by Language and the editor project-list dropdown) share the library’s unfiltered saved-content language set on both desktops. Include All Languages, plus only distinct languages with saved nonempty transcript/summary/description/imported-AD content. Empty results, drafts and configured-only languages do not add options. Auto requires actual saved Auto content; unknown legacy labels remain accessible when they have content. Clearing/removing the final matching content resets stale selections to All Languages. Reset Project Filters still clears search/source/language. Creation, import and edit-language pickers keep the supported catalog. Native action icons cover static and dynamic menu actions and nested groups; Mac preserves existing images and applies explicit visibility only when needed, while Windows uses the matching Fluent action icons.
 
-YouTube > YouTube Accounts… uses the shared Settings window outside the YouTube browser on both desktops. It selects YouTube Accounts and reuses an existing Settings window. Sidebar order is Appearance, Projects, Narration, Gemini, YouTube Accounts, optional Developer prompts, Storage, Help, About; stable Windows page IDs remain independent of visual order.
 
 ## All Projects sorting and website
 
 View > Sort Projects appears only in All Projects, after the language filter, with checked Last Opened (default), Name (A–Z), Duration (Longest First), and Type (Local, then YouTube) choices. Stable IDs projects-sort-opened/name/duration/type share guarded dispatch; sorting requires no selection or API key and remains available during processing. Choices affect list/grid presentation, preserve selection and filters, and last for the window. Reset Project Filters preserves sort. Local opening history persists outside projects, falling back to updatedAt for older projects. Help > VidiStudio Website (website) opens https://vidistudio.varunmanojkumar.in/ in the default browser on both desktops, including during processing; no shortcut. VidiStudio Help stays offline. Windows retains About after the website item; Mac retains native About placement.
 
-YouTube Accounts uses Disconnect YouTube Account… followed by a Cancel-default Disconnect confirmation on both desktops. Settings and My YouTube Videos share the same account panel and confirmation. Settings > AI has its own Remove Google sign-in action and confirmation for Cloud access.
 
 ## Matching context menus (1.0.287)
 
-Mac is the reference for All Projects list/grid, the editor project browser, timed rows, Summary reading/text, editor background and YouTube rows. Windows gallery now mirrors the opening separator, Rename/source/settings/folder/configuration order, nested Analysis with its separators and dynamic labels, Export…, Remove from List, and the two final deletion commands. Editor browser uses only its seven applicable entries (including the source-specific YouTube item), with existing open-project-here/open-editor-window/trash-project IDs. Gallery uses open-gallery-window/delete-project. Export has no AI-key gate; description generation retains saved transcript/summary requirements. Captured targets, mode, busy, connection and developer prerequisites are checked at execution. Blank project/segment space never falls back to a previous pointer selection.
+Mac is the reference for All Projects list/grid, the editor project browser, timed rows, Summary reading/text, and editor background. Windows gallery now mirrors the opening separator, Rename/source/settings/folder/configuration order, nested Analysis with its separators and dynamic labels, Export…, Remove from List, and the two final deletion commands. Editor browser uses only its seven applicable entries (including the source-specific YouTube item), with existing open-project-here/open-editor-window/trash-project IDs. Gallery uses open-gallery-window/delete-project. Export has no AI-key gate; description generation retains saved transcript/summary requirements. Captured targets, mode, busy, connection and developer prerequisites are checked at execution. Blank project/segment space never falls back to a previous pointer selection.
 
 Windows mirrors the Mac Summary Play/text menus; Overview background omits Copy and Translate instead of disabling it. Row/menu actions retain shared guarded handlers. Native text commands, OS chrome, menu rendering and Bin/Recycle Bin destinations are genuine platform differences. Right-click and native keyboard context invocation are supported. The focused Windows ContextMenusOnly smoke checks order, nesting, separators, dynamic labels, source/developer scopes, offline export and stale context rejection using temporary fixtures.
 
@@ -270,10 +263,6 @@ Mac text controls retain the app-owned Edit menu, including Search Project… / 
 
 SwiftUI owns the Mac main menu and supplies the focused actions. AppMenuController finalizes the focused Edit command list during native menu validation. SwiftUI retains the original actions, shortcuts, guards and VoiceOver labels. Application menus refresh their command icons after the original update delegate populates the rows.
 
-YouTube layout and scope (1.0.323): My YouTube Videos (`youtube-browser`, Command/Ctrl-Option/Alt-Y) is visible and executable only in All Projects, in File and YouTube and the gallery button. No editor, including a YouTube project editor, exposes it. The browser itself omits this self-opening command. Other YouTube source-specific commands keep their scope. Account rows expose Switch Account and Disconnect YouTube Account… in matching context menus; Add Account, pending Cancel Sign-in and both account links also have matching context-menu access. Native Done/Escape/system Close dismiss companion windows. Windows uses Fluent controls and wraps account/filter rows and profile actions at narrow widths.
-
-YouTube dismissal (1.0.325): Done/Escape closes My YouTube Videos on both desktops. On Mac, the browser Done button shares the standard cancelAction shortcut and explicitly dismisses the youtube-browser Window scene. Its YouTube Accounts sheet retains its own Done/Escape dismissal; that closes the sheet first. These are native window/dialog dismissal actions, with no new application command ID or modifier shortcut.
-
 ## Sarvam and Summary voice settings
 
 Sarvam and independent Summary settings use matching control context menus: model, language, voice, sample rate and audio format choices; Increase, Decrease and Restore Default for voice controls; Normalize text; API-key editing, deletion and dashboard; Play Sample and Stop Sample; and Summary voice management. Choices and availability share control state. Mac offers Apple Voices/Piper; Windows substitutes OneCore/SAPI 5/Piper. Menu identifiers use the shared sarvam-* and summary-* families. Windows opens focused context menus with Menu/Shift+F10.
@@ -298,25 +287,13 @@ Windows Help > About VidiStudio and global Settings/Help remain available from a
 
 ## Cloud video actions (1.0.362)
 
-Project > Cloud Storage and project context menus expose Upload Video to Cloud Storage for local projects. All cloud videos expose Open Video in Google Cloud Console. For app-owned uploads, Rename Cloud Video, Remove Cloud Video and Delete Project require verified object permissions. For projects referencing an existing bucket video, Delete Project acts on the local project and preserves the original bucket object. The All Projects source choices include Cloud Storage Videos. Settings provides context menus for AI connection choices and for copying or clearing each cloud resource field.
-
-The File menu keeps New Project…, New YouTube Project… and New Cloud Project… together. A divider separates the creation commands from Open Cloud Videos… and My YouTube Videos…. A second divider separates the video browsers from the project-opening commands. My YouTube Videos… appears in All Projects. File > New Project… opens Video File. File > New YouTube Project… opens YouTube Video. File > New Cloud Project… stays visible and is disabled until Google sign-in. Once enabled, it opens New Project with Cloud Storage and Choose from Cloud Storage selected. That action opens the shared browser with the configured bucket selected. The All Projects toolbar uses one New Project button for all sources. File > Open Cloud Videos… opens the dedicated browser. Command-Option-G on Mac and Ctrl-Alt-G on Windows invoke the same command. Signed-out users see the Google Cloud sign-in action and Done in the browser. Both video browser shortcuts appear together in Settings > Help.
-
-In Settings > AI > Vertex AI, each model picker and its context menu share the task’s allowed choices, group order and current selection.
+File > New Project… opens Video File. File > New YouTube Project… opens YouTube Video. That action opens the shared browser with the configured bucket selected. The All Projects toolbar uses one New Project button for all sources.
 
 The Gemini Developer API model menus also group compatible Gemini 4 versions under Gemini 4.
 
-The Cloud Storage browser exposes its List and Table choices through both File view and context menus. Load Thumbnail has the same selection requirements from its button and context menu.
-
-Cloud Storage commands use native icons in the project context menus and menu bar on both desktops. The folder browser also shows icons for List, Table, Refresh and Load Thumbnail in its context menus.
-
 The shared [design system](../../DESIGN.md) defines the icon requirement. The menu parity command checks icon declarations before comparing menu behavior. The native Mac icon suite and packaged Windows smoke checks exercise runtime presentation.
 
-Settings > AI model pickers on both desktops use the same source sections, task names, model family groups and icon-bearing checked context menus. The Cloud Storage group is available under Vertex AI with Google sign-in selected. Each source and connection saves its choices independently.
-
 View > Filter Projects… opens the same dialog as the All Projects toolbar button on both desktops. The direct Source, Language, AI Provider and Sort Projects submenus remain in the same order and reflect the applied choice. The dialog context menu accesses all four draft choices, Filter and Cancel. The AI Provider submenu and picker share All AI Providers and the categories represented across the loaded library. The checked choice returns to All AI Providers when its last matching project leaves the library. Reset Project Filters restores All AI Providers and preserves the sort.
-
-Both video browsers use their existing opening action when a video row is double-clicked in List View or Table View. My YouTube Videos from New Project chooses the video for the form. The standalone YouTube browser and the Cloud Storage browser open the editor through their existing workflows. In Select mode, the checked video requires an explicit Choose Video or Open in Editor action. Existing buttons, menus and keyboard access use the same eligibility checks.
 
 ## YouTube playback
 
@@ -348,7 +325,7 @@ View > Video Player and the local preview context menu list Play Original Video 
 
 The Smaller AI Copy filename and eye button expose Smaller AI Copy Information, Open File and Open Folder from a scoped context menu. The information dialog offers the same two file actions. Open Folder selects the copy in Finder on Mac and File Explorer on Windows.
 
-Both original and AI-copy rows expose the same file information eye button, context actions and Project submenus. Open Project in Finder or File Explorer opens the project root. Create Smaller AI Copy stays visible and disabled at 2 GB or below for local projects with no copy. Both creation and regeneration require an original over 2 GB. For projects with a copy, show Regenerate Smaller AI Copy only above that limit. Project Cloud Storage actions appear for bucket-backed video projects with Google sign-in and a configured project and destination bucket. Upload is offered for a bucket source with no project-owned cloud copy.
+Both original and AI-copy rows expose the same file information eye button, context actions and Project submenus. Open Project in Finder or File Explorer opens the project root. Create Smaller AI Copy stays visible and disabled at 2 GB or below for local projects with no copy. Both creation and regeneration require an original over 2 GB. For projects with a copy, show Regenerate Smaller AI Copy only above that limit. Upload is offered for a bucket source with no project-owned cloud copy.
 
 When Gemini Developer API is selected, editor AI commands, their keyboard shortcuts and their matching controls require verification of the current key. Changing or clearing the key disables them across open project windows. Local playback, editing, speech and exports retain their own availability rules.
 
@@ -360,8 +337,15 @@ Personal Gemini, Sarvam and ElevenLabs key trash buttons and their delete menu e
 
 Managed generation in both desktop editors follows the available balance of the signed-in Vidi account. A zero or negative balance disables provider-funded generation without personal credentials. Account top-ups and monthly charges refresh the matching controls, context menus and shortcuts automatically. Local voices, editing and saved results remain available.
 
-## Vidi Account and Cloud Storage availability
-
 With Vidi Account selected, File > New Cloud Project and Open Cloud Videos are visible only after separate Google Cloud sign-in. The existing browser shortcuts use the same guarded commands as File. Outside Vidi Account, the existing Google sign-in discovery paths remain available. The native AI and Narration provider pickers expose the matching selected choice in their context menus.
 
 File > Browse Gemini Files… uses `gemini-files-browser` on both desktops. It appears only for Gemini Developer API with the current verified personal key. The browser’s Actions menu mirrors Search files, Refresh, Delete, List View, Table View and Done. Delete from the Actions menu, the row menu, or the selection summary opens the same confirmation with Cancel as the default.
+
+
+## Public YouTube details and Gemini configuration
+
+File > New Project opens with Video File selected. File > New YouTube Project opens with YouTube Video selected. Paste a public or unlisted link and choose Fetch Details. The preview has visible and screen-reader-accessible metadata and leaves Create Project disabled for an inaccessible link. Settings and New Project have no Google account or remote bucket actions. The same layout and guards apply on Mac and Windows.
+
+Project > YouTube retains Video Details and Refresh YouTube Details. The Inspector keeps caption availability, the saved URL, and metadata refresh. File > Open in YouTube opens that link with Command-Shift-Return on Mac or Ctrl-Shift-Enter on Windows. Local caption file import and caption export remain available. Saved ASCII or Unicode transcripts are unchanged. Existing private projects can still be edited locally and used with a matching local playback video.
+
+Settings > AI and inspector provider assignments retain Gemini Developer API and Vidi Account. Older results remain saved without offering a retired provider as a choice. The 2 GB video limit and the existing smaller-copy actions are unchanged.

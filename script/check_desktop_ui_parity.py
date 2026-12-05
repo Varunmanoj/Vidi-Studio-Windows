@@ -4,13 +4,13 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('BillingAccount.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('BillingAccount.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
 WIN_FILES = ('ViewModels/StudioViewModel.Billing.cs', 'Views/SettingsDialog.Billing.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
-             'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/CloudVideosDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Views/ExportDialog.cs')
+             'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
 
 def sources(workspace):
     workspace = Path(workspace)
@@ -52,6 +52,16 @@ def validate(source):
     require('Mac/SettingsView.swift', '.safeAreaInset(edge: .bottom, spacing: 0) { accountNavigation }', 'anchor account navigation at the bottom')
     require('Mac/SettingsView.swift', 'item == accountSection || sections.contains(item)', 'keep the account destination valid outside the settings list')
     require('Windows/Views/SettingsDialog.cs', 'Grid.SetRow(accountButton, 3);', 'anchor account navigation at the bottom')
+    settings = source['Windows/Views/SettingsDialog.cs']
+    labels = re.search(r'var labels = new\[\] \{([^}]+)\}', settings)
+    glyphs = re.search(r'var glyphs = new\[\] \{([^}]+)\}', settings)
+    account_index = re.search(r'const int AccountSection = (\d+);', settings)
+    label_values = re.findall(r'"([^"]+)"', labels.group(1)) if labels else []
+    glyph_values = re.findall(r'"([^"]+)"', glyphs.group(1)) if glyphs else []
+    if (not account_index or not label_values or label_values[-1] != 'Account and billing'
+            or int(account_index.group(1)) != len(label_values) - 1 or len(label_values) != len(glyph_values)):
+        raise ValueError('Windows Settings must keep the account destination valid and its label and icon aligned')
+    require('Windows/Views/SettingsDialog.cs', 'Enumerable.Range(0, AccountSection)', 'keep the pinned account destination outside the Settings list')
     require('Mac/BillingAccount.swift', '}.textSelection(.enabled)\n                Section("Credits and usage")', 'keep the usage section with the signed-in profile')
     require('Windows/Views/SettingsDialog.Billing.cs', 'CompactGroup(usage, "Credits and usage")', 'wrap the usage heading and card together')
     require('Windows/Views/SettingsDialog.Billing.cs', 'usage.Visibility = signOut.Visibility = delete.Visibility = profile.Visibility', 'hide the usage section when signed out')
@@ -112,33 +122,8 @@ def validate(source):
         ('Windows/MainWindow.xaml.cs', '"shared-youtube-opening"'),
     ):
         require(path, marker, 'shared project progress must cover video files and YouTube links')
-    for title in ('Copy ', 'Clear ', 'Google account connected', 'Remove Google sign-in', 'Google Cloud project ID', 'Cloud Storage bucket', 'vertex-signin-status', 'vertex-test-status', 'Vertex AI connection verified'):
-        require('Mac/GeminiAPISettingsView.swift', title, 'Cloud connection field or sign-in action is missing')
-        require('Windows/Views/SettingsDialog.Gemini.cs', title, 'Cloud connection field or sign-in action is missing')
-    for path, markers in (
-        ('Mac/GeminiAPISettingsView.swift', ('CloudSettingsPicker(label: "Google Cloud project ID"', 'CloudSettingsPicker(label: "Cloud Storage bucket"', 'Picker("", selection: $selection)', 'studio.settings.selectVertexProject(id)')),
-        ('Windows/Views/SettingsDialog.Gemini.cs', ('AddCloudPicker(rows, "Google Cloud project ID"', 'AddCloudPicker(rows, "Cloud Storage bucket"', 'AddChoiceMenu(field)', 'reloadBuckets?.Invoke()')),
-    ):
-        for marker in markers:
-            require(path, marker, 'Cloud Settings needs project and dependent bucket choices')
-    require('Mac/GeminiAPISettingsView.swift', '.disabled(!canSelect() || choices.isEmpty)', 'All signed-in Vertex model pickers require the current project catalog')
     require('Mac/GeminiAPISettingsView.swift', '.disabled(!studio.canChooseDeveloperModels || groups.isEmpty)', 'Developer model pickers require a verified key and task models')
-    require('Windows/Views/SettingsDialog.Gemini.cs', 'selector.IsEnabled = CanSelectVertexModels() && items.Count > 0', 'Vertex selectors require confirmed project access')
     require('Windows/Views/SettingsDialog.Gemini.cs', 'selector.IsEnabled = CanChooseDeveloperModels && choices.Count > 0', 'Developer selectors require a verified catalog')
-    require('Mac/GeminiAPISettingsView.swift', 'VertexProjectAPIStatus(project: project.wrappedValue', 'API status belongs beside the project picker')
-    require('Windows/Views/SettingsDialog.Gemini.cs', 'SetAutomationId(projectStatus, "vertex-project-api-status")', 'API status belongs beside the project picker')
-    require('Mac/GeminiAPISettingsView.swift', 'studio.execute("vertex-check", vertexSettingsCheck: true)', 'Settings connection checks must keep errors in the window')
-    require('Mac/GeminiAPISettingsView.swift', 'accessibilityIdentifier("vertex-connection-warning")', 'The Settings warning must be accessible')
-    require('Windows/Views/SettingsDialog.Gemini.cs', 'SetAutomationId(result, "vertex-connection-result")', 'The Settings warning must be accessible')
-    require('Mac/GeminiAPISettingsView.swift', '.disabled(!studio.settings.canTestVertexConnection)', 'Vertex Test Connection must require the selected credential')
-    require('Mac/GeminiAPISettingsView.swift', 'testVertexConnection.contextMenu { testVertexConnection }', 'The Vertex context menu must share the guarded button')
-    require('Windows/Views/SettingsDialog.Gemini.cs', 'IsEnabled = CanTestConnection()', 'Vertex Test Connection must require the selected credential')
-    require('Windows/Views/SettingsDialog.Gemini.cs', 'testItem.SetBinding(MenuFlyoutItem.IsEnabledProperty', 'The Vertex context menu must track the button availability')
-    for path in ('Mac/GeminiAPISettingsView.swift', 'Windows/Views/SettingsDialog.Gemini.cs'):
-        for token in ('Gemini 4', 'vertexModelPolicy', 'vertex-model-', 'Unavailable in express mode', 'No compatible models',
-                      'SignInOnly' if path.startswith('Windows/') else 'signInOnly',
-                      'ProjectModelGroups' if path.startswith('Windows/') else 'projectModelGroups'):
-            require(path, token, 'Vertex pickers must use the shared capability rules and identify empty choices')
     require('Mac/VidiStudioApp.swift', 'MainWindowLifetime(isLibrary: true)', 'All Projects must register as the library window')
     require('Mac/VidiStudioApp.swift', 'func application(_ application: NSApplication, open urls: [URL])', 'external activation must not promote the minimized library scene')
     require('Mac/VidiStudioApp.swift', 'andEventID: AEEventID(kAEGetURL)', 'project URLs must bypass the default reopen of minimized All Projects')
@@ -160,17 +145,6 @@ def validate(source):
     require('Windows/MainWindow.Presentation.cs', 'PrivateYouTubeChannel: null, ActiveLocalYouTubePlaybackPath: null', 'opening saved private projects must not require remote YouTube access')
     require('Windows/MainWindow.xaml.cs', 'PrivateYouTubeAccessException => "Video Unavailable"', 'private-video recovery must show an unsupported-video notice')
     for path, token in (
-        ('Mac/SettingsView.swift', 'YouTubeAccountsView()'),
-        ('Windows/Views/SettingsDialog.cs', 'new YouTubeAccountsPanel(this)'),
-        ('Mac/VidiStudioApp.swift', 'Window("My YouTube Videos", id: "youtube-browser")'),
-        ('Windows/MainWindow.YouTube.cs', 'ShowYouTubeBrowserAsync'),
-        ('Mac/ContentView.swift', 'Choose YouTube captions after creating'),
-        ('Windows/Views/NewProjectDialog.cs', 'Choose YouTube captions after creating'),
-    ):
-        require(path, token, 'YouTube account, browser or caption control is missing')
-    for path, token in (
-        ("Mac/ContentView.swift", 'label: "Connected account"'),
-        ("Windows/Views/NewProjectDialog.cs", '"Connected account: "'),
         ("Mac/YouTubeInspectorInformationView.swift", '"Replace Local Playback Video…" : "Choose Local Playback Video…"'),
         ("Windows/MainWindow.xaml", 'x:Name="ChoosePrivatePlaybackVideo"'),
         ("Mac/GeneratedContentDeletionView.swift", '"delete-local-playback-video"'),
@@ -235,31 +209,7 @@ def validate(source):
         ('Windows/Views/ImportAssetsDialog.cs', 'CanChooseOriginalAudio => !hasSavedPlaybackVideo && localPlaybackVideo == null'),
         ('Windows/Views/ImportAssetsDialog.cs', 'CanChoosePlaybackVideo => !hasSavedOriginalAudio && originalAudio == null'),
     ):
-        require(path, token, 'YouTube account preview, playback, deletion and export controls must stay aligned')
-    for path, token in (
-        ('Mac/ContentView.swift', 'VideoBrowserRowCheckbox(title: video.filename, id: video.id, selection: $videoID)'),
-        ('Mac/YouTubeViews.swift', 'VideoBrowserRowCheckbox(title: video.title, id: video.id, selection: $selectedVideoID)'),
-        ('Windows/Views/CloudVideosDialog.cs', 'videoSelection.ModeItem('),
-        ('Windows/MainWindow.YouTube.cs', 'videoSelection.ModeItem('),
-    ):
-        require(path, token, 'both video browsers need the shared checkbox selection')
-    for path, token in (
-        ('Mac/ContentView.swift', 'guard !selectingVideos, selection.count == 1,'),
-        ('Mac/YouTubeViews.swift', 'guard !selectingVideos, selection.count == 1,'),
-        ('Windows/Views/CloudVideosDialog.cs', 'videoSelection.AddPrimaryAction(OpenSelectedVideoAsync)'),
-        ('Windows/MainWindow.YouTube.cs', 'videoSelection.AddPrimaryAction('),
-        ('Windows/Views/VideoBrowserSelection.cs', 'list.AddHandler(UIElement.DoubleTappedEvent'),
-        ('Windows/Views/VideoBrowserSelection.cs', 'if (Enabled || !list.IsEnabled) return;'),
-        ('Windows/Views/VideoBrowserSelection.cs', 'ReferenceEquals(list.SelectedItem, target)'),
-    ):
-        require(path, token, 'double-click must run the selected video action only outside Select mode')
-    for path, token in (
-        ('Mac/ContentView.swift', 'if let listingMessage { VideoBrowserLoadingIndicator(message: listingMessage) }'),
-        ('Mac/YouTubeViews.swift', 'if loading { VideoBrowserLoadingIndicator(message: loadingMessage) }'),
-        ('Windows/Views/CloudVideosDialog.cs', 'results.Children.Add(centeredLoading)'),
-        ('Windows/MainWindow.YouTube.cs', 'results.Children.Add(loadingRow)'),
-    ):
-        require(path, token, 'browser results need centered loading progress')
+        require(path, token, 'YouTube playback, deletion and export controls must stay aligned')
     for path, token in (
         ('Mac/GeminiFilesBrowser.swift', 'ProgressView().progressViewStyle(.circular).controlSize(.small)'),
         ('Mac/GeminiFilesBrowser.swift', 'announce("Loading Gemini Files…")'),
@@ -268,52 +218,12 @@ def validate(source):
         ('Windows/Views/GeminiFilesBrowser.cs', 'RaiseAutomationEvent(AutomationEvents.LiveRegionChanged)'),
     ):
         require(path, token, 'Gemini Files refresh must show and announce listing progress')
-    for path, token in (
-        ('Mac/ContentView.swift', '.sheet(isPresented: $showingYouTubePicker, onDismiss:'),
-        ('Mac/ContentView.swift', 'youtubeURL = preview.canonicalURL'),
-        ('Windows/Views/NewProjectDialog.cs', 'await browse(window) is { } result'),
-        ('Windows/Views/NewProjectDialog.cs', 'youtubeUrl.Text = result.Video.Url'),
-        ('Windows/MainWindow.xaml.cs', 'BrowseYouTubeVideo = owner => ShowYouTubeBrowserAsync(owner)'),
-    ):
-        require(path, token, 'the YouTube picker must return its video to the open New Project form')
-    new_project = source['Mac/ContentView.swift'].split('private struct NewProjectView:', 1)[1].split('final class SharedVideoProgressPanel', 1)[0]
-    for path, token in (
-        ('Mac/ContentView.swift', 'CloudVideosView(studio: studio, selectConfiguredBucket: true)'),
-        ('Mac/ContentView.swift', 'AICopyProgressView(studio: studio)'),
-        ('Windows/Views/NewProjectDialog.cs', 'ImportedCloudProject = await browse(window, LibraryPath);'),
-        ('Windows/Views/CloudVideosDialog.cs', 'buckets.SelectedItem = configured;'),
-        ('Windows/Views/CloudVideosDialog.cs', 'UpdateImportProgress'),
-        ('Windows/MainWindow.xaml.cs', 'if (dialog.ImportedCloudProject is { } cloudProject)'),
-    ):
-        require(path, token, 'New Project must use the shared Cloud browser and show import progress')
-    for path, token in (
-        ('Mac/ContentView.swift', 'CloudImportProgressBanner()'),
-        ('Windows/MainWindow.xaml.cs', 'CloudImportActivity.Current'),
-        ('Windows/MainWindow.xaml.cs', 'Cloud video download progress'),
-    ):
-        require(path, token, 'Open editors must display accessible Cloud Storage download progress')
-    if 'Source bucket' in new_project or 'private readonly ListView bucketVideo' in source['Windows/Views/NewProjectDialog.cs']:
-        raise ValueError('The New Project form must not contain an inline Cloud bucket browser')
+    new_project = source['Mac/ContentView.swift'].split('private struct NewProjectView', 1)[1].split('private struct AICopyProgressView', 1)[0]
     if not all(token in new_project for token in ('.accessibilityIdentifier("new-project-title")',
             '.fixedSize(horizontal: false, vertical: true)', '.frame(minHeight: 0, maxHeight: .infinity)',
             'maxHeight: preferredHeight, alignment: .topLeading')):
         raise ValueError('New Project must keep its title inset while the form shrinks and scrolls')
     for path, token in (
-        ('Mac/ContentView.swift', 'sourcePicker([.cloud], selection: .constant(.videoFile))\n                                    .disabled(true)'),
-        ('Mac/VidiStudioApp.swift', '.disabled(!studio.canBeginNewProject || !studio.settings.vertexConnected)'),
-        ('Windows/Views/NewProjectDialog.cs', 'sourceOptions.Children.Add(cloud);'),
-        ('Windows/Views/NewProjectDialog.cs', 'cloud.IsEnabled = settings.GetBool("vertexConnected");'),
-        ('Windows/MainWindow.Menus.cs', 'if (id is "new-cloud-project" or "open-cloud-videos") return Model.ShowsCloudStorageCommands;'),
-        ('Windows/MainWindow.Menus.cs', 'if (id == "new-cloud-project") return Model.Settings.GetBool("vertexConnected");'),
-    ):
-        require(path, token, 'Cloud project controls require Google sign-in and hide in Vidi Account mode')
-    for path, token in (
-        ('Mac/VidiStudioApp.swift', 'if studio.showsCloudStorageCommands {'),
-        ('Mac/ContentView.swift', 'if studio.showsCloudStorageCommands {'),
-        ('Windows/Views/NewProjectDialog.cs', 'cloud.Visibility = settings.Get("aiProvider") != "vidi" || cloud.IsEnabled'),
-        ('Windows/MainWindow.Menus.cs', 'return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;'),
-        ('Mac/GeminiAPISettingsView.swift', 'vertexSettings(cloudOnly: true)'),
-        ('Windows/Views/SettingsDialog.Gemini.cs', 'BuildVertex(panel, vertexVerified, vertexMessage, cloudOnly: true);'),
         ('Mac/SettingsView.swift', 'Label("Vidi Account", systemImage: "person.crop.circle").tag("vidi")'),
         ('Windows/Views/SettingsDialog.cs', 'new("vidi", "Vidi Account")'),
         ('Mac/BillingAccount.swift', 'key: "narration.provider"'),
@@ -322,7 +232,7 @@ def validate(source):
         ('Mac/ContentView.swift', 'BillingAccount.shared.needsSignInOrCredits'),
         ('Windows/MainWindow.xaml.cs', 'Model.BillingNeedsSignInOrCredits'),
     ):
-        require(path, token, 'Vidi Account must expose managed controls and gate Cloud Storage consistently')
+        require(path, token, 'Vidi Account must expose managed controls and narration consistently')
     for path, start, end in (
         ('Mac/ProjectBrowserPage.swift', '.toolbar {', '.safeAreaInset(edge: .bottom)'),
         ('Windows/MainWindow.xaml', 'x:Name="GalleryToolbarActions"', '</StackPanel>'),
@@ -378,35 +288,6 @@ def validate(source):
         ('Windows/Views/ProgressOverlay.xaml', 'AutomationProperties.AutomationId="ProcessingStatus"'),
     ):
         require(path, token, 'Processing must be announced where it appears without moving focus')
-    for path in ('Mac/ContentView.swift', 'Windows/Views/CloudVideosDialog.cs'):
-        for token in ('Open Cloud Videos', 'Google Cloud project', 'Source bucket', 'Search videos',
-                      'Recently Modified', 'Largest First', 'Open in Editor', 'Load Thumbnail', 'Rename Video…', 'Delete Video…'):
-            require(path, token, 'the dedicated Cloud browser must support browsing and video actions')
-    for path, tokens in (
-        ('Mac/ContentView.swift', ('Picker("Video layout"', 'Text("List View")', 'Text("Table View")', 'TableColumn("Thumbnail")')),
-        ('Windows/Views/CloudVideosDialog.cs', ('Content = "List View"', 'Content = "Table View"', "Text='Thumbnail'",
-                                              'CompactActions(actions, openEditor, cancel)', 'videoScroll.HorizontalScrollMode')),
-    ):
-        for token in tokens:
-            require(path, token, 'the Cloud browser must match the YouTube browser layout and thumbnail table')
-    for path in ('Mac/ContentView.swift', 'Mac/YouTubeViews.swift'):
-        view = source[path]
-        if not 0 <= view.find('TableColumn("Select")') < view.find('TableColumn("Thumbnail")'):
-            raise ValueError(path + ': video table selection must precede the thumbnail')
-        require(path, 'TableColumn("Actions")', 'video tables need per-row Actions')
-        if re.findall(r'TableColumn\("([^"]+)"', view)[-1] != 'Actions':
-            raise ValueError(path + ': Actions must be the last video table column')
-        if 'Label("Select Video"' in view:
-            raise ValueError(path + ': video row menus must use one Select option')
-    for path in ('Windows/MainWindow.YouTube.cs', 'Windows/Views/CloudVideosDialog.cs'):
-        require(path, 'videoSelection.AddRowActions(', 'video tables need per-row Actions')
-        if 'videoSelection.TargetItem(' in source[path]:
-            raise ValueError(path + ': video row menus must use one Select option')
-    for path, token in (
-        ('Windows/MainWindow.YouTube.cs', '"Captions", "Actions" };'),
-        ('Windows/Views/CloudVideosDialog.cs', "Grid.Column='5' Text='Actions'"),
-    ):
-        require(path, token, 'Actions must be the last video table column')
     for path, tokens in (
         ('Mac/ContentView.swift', ('Image(systemName: "xmark.circle.fill")', '.font(.body.weight(.semibold))',
                                   '.foregroundStyle(errorColor)')),
@@ -422,32 +303,6 @@ def validate(source):
         ('Windows/MainWindow.LanguageResults.cs', '"assign-result-ai-provider"'),
     ):
         require(path, token, 'the inspector must show and assign saved AI providers')
-    for path, token in (
-        ('Mac/YouTubeViews.swift', 'openInEditor(target, choose: false)'),
-        ('Mac/YouTubeViews.swift', 'https://studio.youtube.com/video/'),
-        ('Windows/MainWindow.YouTube.cs', 'ChooseForNewProjectAsync(openInEditor: true)'),
-        ('Windows/MainWindow.YouTube.cs', 'https://studio.youtube.com/video/'),
-    ):
-        require(path, token, 'the My YouTube Videos row menu must expose both editor and YouTube Studio opening')
-    for path, token in (
-        ('Mac/VidiStudioApp.swift', '.disabled(!studio.canOpenCloudVideos)'),
-        ('Windows/MainWindow.Menus.cs', 'if (id == "open-cloud-videos") return Model.ShowsCloudStorageCommands && !cloudBrowserOpen;'),
-        ('Mac/ContentView.swift', 'if canDelete, let file'),
-        ('Windows/Views/CloudVideosDialog.cs', 'if (CanDelete) menu.Items.Add('),
-        ('Mac/ContentView.swift', 'if canRename, let file'),
-        ('Windows/Views/CloudVideosDialog.cs', 'if (CanRename) menu.Items.Add('),
-        ('Mac/KeyboardShortcuts.swift', 'if allProjects?.canShowDeleteProject ?? editor?.canShowDeleteProject ?? true'),
-        ('Windows/MainWindow.Menus.cs', '&& !CanDeleteProjectVideo(ProjectManagementTarget())) return false;'),
-    ):
-        require(path, token, 'the Cloud browser and mutations must respect signed-in permissions')
-    for path, token in (
-        ('Mac/ContentView.swift', 'if studio.settings.vertexConnected { connectedBrowser }'),
-        ('Mac/ContentView.swift', 'else { signedOutBrowser }'),
-        ('Mac/ContentView.swift', 'try await YouTubeService.shared.signInToCloud()'),
-        ('Windows/Views/CloudVideosDialog.cs', 'signedOutBrowser.Visibility = connected ? Visibility.Collapsed : Visibility.Visible;'),
-        ('Windows/Views/CloudVideosDialog.cs', 'await YouTubeService.Shared.SignInToCloudAsync(request.Token);'),
-    ):
-        require(path, token, 'the signed-out Cloud browser must open and offer Cloud sign-in')
     for path in ('Mac/BillingAccount.swift','Windows/Views/SettingsDialog.Billing.cs'):
         for command in ('account-sign-in','account-sign-out','account-web','account-dashboard','account-delete'):
             require(path, command, 'Account actions must be available in both Settings windows')
@@ -455,16 +310,14 @@ def validate(source):
     require('Windows/Views/SettingsDialog.Billing.cs', 'if (command == "account-sign-in" && model.BillingSignedIn && !closed)', 'return to Settings after desktop sign-in')
     require('Mac/BillingAccount.swift', '.contextMenu', 'Account actions need keyboard-accessible menus')
     require('Windows/Views/SettingsDialog.Billing.cs', 'button.ContextFlyout = menu', 'Account actions need keyboard-accessible menus')
-    require('Windows/Views/SettingsDialog.cs', 'new[] { 0, 1, 2, 3, 8, 4, 5, 6, 7 }',
-            'Settings must place YouTube Accounts after AI without changing section IDs')
     for path, action in [
-        ('Mac/YouTubeProjectPreview.swift', 'YouTubeService.shared.videoForNewProject(videoID, settings: settings)'),
-        ('Windows/Views/NewProjectDialog.cs', 'FetchYouTubeDetailsAsync(YouTubeService.Shared.VideoForNewProjectAsync)'),
-        ('Mac/ProjectSourcesSettingsView.swift', 'Button("YouTube Details & Captions…"'),
-        ('Windows/Views/ProjectSourcesSettingsControl.cs', 'Action("YouTube Details & Captions…", "youtube-captions")'),
+        ('Mac/YouTubeProjectPreview.swift', 'YouTubeService.shared.video(videoID)'),
+        ('Windows/Views/NewProjectDialog.cs', 'FetchYouTubeDetailsAsync(YouTubeService.Shared.VideoAsync)'),
+        ('Mac/ProjectSourcesSettingsView.swift', 'Button("YouTube Details…"'),
+        ('Windows/Views/ProjectSourcesSettingsControl.cs', 'Action("YouTube Details…", "youtube-details")'),
         ('Mac/YouTubeViews.swift', 'YouTubeService.shared.refreshedProjectVideo('),
         ('Mac/YouTubeInspectorInformationView.swift', 'YouTubeService.shared.refreshedProjectVideo('),
-        ('Windows/MainWindow.YouTube.cs', 'YouTubeService.Shared.RefreshedProjectVideoAsync(id, project, Model.Settings)'),
+        ('Windows/MainWindow.YouTube.cs', 'YouTubeService.Shared.RefreshedProjectVideoAsync(id, project)'),
     ]:
         require(path, action, 'linked YouTube videos must retain metadata lookup and details')
     for path, action in (
@@ -485,11 +338,24 @@ def validate(source):
         require(path, action, 'Project Settings must preserve shared actions and imported assets')
     for path, token in (
         ('Mac/ContentView.swift', 'Visibility: \\(youtubePreview.video.visibility.capitalized)'),
-        ('Mac/ContentView.swift', 'YouTubeService.shared.privateConnection(video.channelID, settings: studio.settings) != nil'),
+        ('Mac/ContentView.swift', 'return ["public", "unlisted"].contains(video.visibility)'),
         ('Windows/Views/NewProjectDialog.cs', '"Visibility: " + '),
-        ('Windows/Views/NewProjectDialog.cs', 'sourceReady &= YouTubeService.Shared.PrivateConnection(video.ChannelId, settings) != null;'),
+        ('Windows/Views/NewProjectDialog.cs', 'if (video.Visibility == "private") throw new YouTubeLinkIssueException'),
     ):
         require(path, token, 'pasted YouTube links must show visibility and gate private project creation')
+    for path, markers in (
+        ('Mac/GeminiAPISettingsView.swift', ('"Vertex AI"', 'Google Cloud connection')),
+        ('Windows/Views/SettingsDialog.Gemini.cs', ('"Vertex AI"', 'Google Cloud connection')),
+        ('Mac/ContentView.swift', ('My YouTube Videos', 'Choose YouTube captions', 'InspectorSection("Cloud Storage")')),
+        ('Windows/Views/NewProjectDialog.cs', ('My YouTube Videos', 'Choose YouTube captions', 'Cloud Storage')),
+        ('Windows/MainWindow.Presentation.cs', ('"Vertex AI project"', 'Open Video in Google Cloud Console')),
+        ('Mac/BillingAccount.swift', ('Vertex AI ·', 'Vertex express')),
+        ('Windows/ViewModels/StudioViewModel.Billing.cs', ('Vertex AI ·', 'Vertex express')),
+        ('Mac/YouTubeService.swift', ('Authorization', 'oauth2', 'playlistItems', 'captions.download')),
+        ('Windows/Services/YouTubeService.cs', ('Authorization', 'oauth2', 'playlistItems', 'captions.download')),
+    ):
+        if any(marker in source[path] for marker in markers):
+            raise ValueError(path + ': a retired Google account or provider action is present')
     for reader in ('Mac/StudioHelp.swift', 'Windows/Views/HelpWindow.xaml.cs'):
         require(reader, 'https://vidistudio.varunmanojkumar.in/docs"', 'Help must load the shared website guide')
         require(reader, 'Documentation requires internet.', 'Help must explain an unavailable connection')

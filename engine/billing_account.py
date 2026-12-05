@@ -17,7 +17,7 @@ import wave
 import webbrowser
 
 import httpx
-from vertex_ai import vault
+from account_credentials import vault
 
 SITE = 'https://vidistudio.varunmanojkumar.in/account/'
 API = 'https://asia-south1-vidistudio.cloudfunctions.net/vidiAccount'

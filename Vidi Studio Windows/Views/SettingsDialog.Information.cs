@@ -582,11 +582,9 @@ public sealed partial class SettingsDialog
             if (index < 0 || index + 1 >= shortcutLabels.Length || shortcutLabels[index + 1] != key)
                 throw new InvalidOperationException("Settings Help lost the generation shortcut for " + label);
         }
-        var cloudLabel = Array.IndexOf(shortcutLabels, "Open Cloud Videos…");
-        var youtubeLabel = Array.IndexOf(shortcutLabels, "My YouTube Videos…");
-        if (cloudLabel < 0 || youtubeLabel <= cloudLabel ||
-            !shortcutLabels.Contains("Ctrl+Alt+G") || !shortcutLabels.Contains("Ctrl+Alt+Y"))
-            throw new InvalidOperationException("Settings Help must list both video browser shortcuts together.");
+        if (shortcutLabels.Contains("Open Cloud Videos…") || shortcutLabels.Contains("Ctrl+Alt+G") ||
+            shortcutLabels.Contains("My YouTube Videos…"))
+            throw new InvalidOperationException("Settings Help must omit both retired account-based browser shortcuts.");
         var search = SpeechItems<TextBox>(groups).Single(box =>
             AutomationProperties.GetAutomationId(box) == "settings-shortcut-reference-search");
         var searchPeer = new TextBoxAutomationPeer(search);

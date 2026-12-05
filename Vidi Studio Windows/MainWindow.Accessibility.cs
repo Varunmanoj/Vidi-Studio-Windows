@@ -56,19 +56,6 @@ public sealed partial class MainWindow
             LeaveMenuAccess();
             if (Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled) throw new InvalidOperationException("Menu exit left key tips visible.");
             var project = Model.Project ?? throw new InvalidOperationException("Context menu fixture missing.");
-            var cloudRecord = project.CloudVideo;
-            try {
-                project.CloudVideo = new() { ["bucket"] = "fixture", ["object"] = "preview.mp4" };
-                foreach (var (id, _) in CloudActions(project)) {
-                    var command = ProjectMenu(project).Items.OfType<MenuFlyoutItem>().Single(item => Equals(item.Tag, id));
-                    if (command.Icon is not FontIcon { Glyph: var glyph } || glyph.Length == 0 || glyph == "\uE712")
-                        throw new InvalidOperationException("Cloud context command needs a specific icon: " + id);
-                }
-                if (DesktopCommandIcon("cloud-upload") is not FontIcon { Glyph: "\uE898" } ||
-                    DesktopCommandIcon("new-cloud-project") is not FontIcon { Glyph: "\uE753" })
-                    throw new InvalidOperationException("Cloud upload or New Project command icon is missing.");
-            }
-            finally { project.CloudVideo = cloudRecord; }
             var contexts = editor
                 ? new[] { SegmentMenu(project.Transcript.First()), (MenuFlyout)EditorWorkspace.ContextFlyout, SummaryReadingMenu() }
                 : new[] { ProjectMenu(project) };
@@ -435,30 +422,8 @@ public sealed partial class MainWindow
         try
         {
             ProjectSplitView.IsPaneOpen = false; InspectorSplitView.IsPaneOpen = true;
-            var cloudGroups = desktopMenuGroups.Where(entry => entry.Name == "Cloud Storage").Select(entry => entry.Item).ToArray();
-            var project = Model.Project!;
-            var savedCloud = project.CloudVideo;
-            var connected = Model.Settings.GetBool("vertexConnected");
-            try
-            {
-                Model.Settings.Set("vertexConnected", false);
-                foreach (var cloud in new Dictionary<string, string>?[] {
-                    null, new() { ["bucket"] = "ui-smoke-fixture", ["object"] = "test.mp4", ["ownership"] = "referenced" }
-                })
-                {
-                    project.CloudVideo = cloud;
-                    UpdateDesktopMenuStates();
-                    if (cloudGroups.Length == 0 || cloudGroups.Any(group => group.Visibility != Visibility.Collapsed) ||
-                        CloudActions(project).Length != 0)
-                        throw new InvalidOperationException("The editor must hide Cloud Storage actions for signed-out projects, including bucket videos.");
-                }
-            }
-            finally
-            {
-                project.CloudVideo = savedCloud;
-                Model.Settings.Set("vertexConnected", connected);
-                UpdateDesktopMenuStates();
-            }
+            if (desktopMenuGroups.Any(entry => entry.Name == "Cloud Storage"))
+                throw new InvalidOperationException("A retired Cloud menu is still registered.");
             var scale = Root.XamlRoot.RasterizationScale;
             foreach (var theme in new[] { "light", "dark" })
             {

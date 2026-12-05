@@ -14,14 +14,14 @@ FIELDS = ('videoID', 'title', 'description', 'channelID', 'channelTitle', 'durat
           'language', 'audioLanguage', 'categoryID', 'embeddable', 'uploadStatus',
           'liveStatus', 'viewCount', 'likeCount', 'commentCount', 'fetchedAt', 'playlists', 'openedFromPlaylist', 'playlistChannelTitle', 'playlistLookupStatus')
 
-def validate(value, video_id=None, private_owner=None):
+def validate(value, video_id=None):
     if not isinstance(value, dict):
         raise ValueError('YouTube details must be an object.')
     data = {key: value[key] for key in FIELDS if key in value}
     if video_id and data.get('videoID') != video_id:
         raise ValueError('YouTube details belong to a different video.')
     if data.get('visibility') not in ('public', 'unlisted', 'private'):
-        raise ValueError('This YouTube video is unavailable. Check the video and account permissions.')
+        raise ValueError('This YouTube video is unavailable. Try a public or unlisted video.')
     duration = data.get('duration')
     if isinstance(duration, bool) or not isinstance(duration, (float, int)) or not math.isfinite(duration) or duration <= 0:
         raise ValueError('Video duration is not available yet. Wait for YouTube processing to finish.')
@@ -38,14 +38,12 @@ def validate(value, video_id=None, private_owner=None):
         data['playlists'] = [playlist(item) for item in data['playlists']]
     if data.get('openedFromPlaylist') is not None: data['openedFromPlaylist'] = playlist(data['openedFromPlaylist'])
     if data['visibility'] == 'private':
-        if not private_owner or not data.get('channelID'):
-            raise ValueError(PRIVATE_MESSAGE)
-        private_owner(data.get('videoID'), data['channelID'])
+        raise ValueError(PRIVATE_MESSAGE)
     data['fetchedAt'] = time.time()
     return data
 
-def read(path, video_id, private_owner=None):
-    return validate(json.loads(Path(path).read_text(encoding='utf-8')), video_id, private_owner)
+def read(path, video_id):
+    return validate(json.loads(Path(path).read_text(encoding='utf-8')), video_id)
 
 
 def private_channel(project):
@@ -60,20 +58,7 @@ def is_private(project):
 def store(project, details):
     project['youtubeMetadata'] = details
     project['duration'] = details['duration']
-    if details['visibility'] == 'private':
-        project['youtubePrivateChannelID'] = details['channelID']
-    else:
-        project.pop('youtubePrivateChannelID', None)
-
-
-def guard(project, private_owner=None):
-    if project.get('sourceType') != 'youtube' or not is_private(project):
-        return
-    channel = private_channel(project)
-    if not private_owner or not channel:
-        raise ValueError(PRIVATE_MESSAGE)
-    from parity import youtube_url
-    private_owner(youtube_url(project['youtubeURL']).split('=')[-1], channel)
+    project.pop('youtubePrivateChannelID', None)
 
 
 def clear(root, project):

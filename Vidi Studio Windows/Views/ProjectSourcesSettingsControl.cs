@@ -128,7 +128,7 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                 body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "Audio sources", Content = new AudioSourceControls(owner, scoped, showHeading: false, chooseAudio: () => RunAction("import-original-audio"), reviewAudio: () => RunAction("review-audio-timing"), compact:true), IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
             if (project.IsYouTube) {
                 var youtube = new StackPanel { Spacing = 8 };
-                var detailsButton = Action("YouTube Details & Captions…", "youtube-captions");
+                var detailsButton = Action("YouTube Details…", "youtube-details");
                 detailsButton.HorizontalAlignment = HorizontalAlignment.Left;
                 youtube.Children.Add(detailsButton);
                 youtube.Children.Add(MainWindow.BuildYouTubeProjectLinks(project));

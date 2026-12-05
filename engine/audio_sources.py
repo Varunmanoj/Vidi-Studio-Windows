@@ -106,10 +106,6 @@ def upload_range(root, project, client, start, end, core):
             from types import SimpleNamespace
             yield SimpleNamespace(uri='vidi-local:'+str(path), mime_type='audio/wav')
             return
-        if isinstance(client, core.vertex_ai.VertexSession):
-            from types import SimpleNamespace
-            yield SimpleNamespace(uri=path, mime_type='audio/wav')
-            return
         uploaded = core.gemini_adapter.ready_file(client, path, core.emit)
         try:
             yield uploaded
@@ -126,7 +122,7 @@ def transcribe(root, project, client, model, cfg, core):
         raise ValueError('Open the video preview to determine the YouTube duration before transcription.')
     if 'transcribe' in model:
         result = []
-        chunk_seconds = 240 if isinstance(client, core.billing_account.ManagedAnalysis) else 300 if isinstance(client, core.vertex_ai.VertexSession) else 1200
+        chunk_seconds = 240 if isinstance(client, core.billing_account.ManagedAnalysis) else 1200
         for start in range(0, math.ceil(duration), chunk_seconds):
             core.emit(f'Creating the transcript from imported audio, minute {start // 60}')
             with normalized_audio(root, project, start, min(duration, start + chunk_seconds), core) as path:

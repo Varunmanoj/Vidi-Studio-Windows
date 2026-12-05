@@ -119,8 +119,6 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     private IEnumerable<AiConnection> ConfiguredAIConnections()
     {
         if (DeveloperKeyVerification.Accepts(Settings.Get("apiKey"))) yield return AiConnection.Developer;
-        if (Settings.GetBool("vertexConnected")) yield return AiConnection.GoogleSignIn;
-        if (CredentialStore.Vertex.ContainsValue()) yield return AiConnection.Express;
     }
     private bool VertexProjectRestricted
     {
@@ -148,8 +146,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         ConnectionFailure = true; Status = reason;
         if (ConnectivityNotification is { } notify) await notify(reason);
     }
-    internal bool ShowsCloudStorageCommands => Settings.Get("aiProvider") != "vidi" || Settings.GetBool("vertexConnected");
-    internal bool UsesSeparateGoogleCloud(StudioProject? project) => Settings.Get("aiProvider") == "vidi" && Settings.GetBool("vertexConnected") && project?.CloudVideo != null;
+    internal bool ShowsCloudStorageCommands => false;
+    internal bool UsesSeparateGoogleCloud(StudioProject? project) => false;
     private bool FundedNarration => Engine.SelectedManagedNarration(Settings.Get("ttsMode"), Project?.IsYouTube == true) != null;
     public bool CanNarrate => Settings.Get("ttsMode") == "vidi" ? FundedNarration : (CurrentNarrationEngine() switch {
         "gemini" => ReadyAIConnections().Any(connection => OnlineRequirements.Supports(connection, false, true)) &&
@@ -749,7 +747,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             : "VidiStudio will select this connection in Settings > AI and continue.";
         if (ConfirmCloudAction == null || !await ConfirmCloudAction($"Switch to {title}?", message, "Switch and Continue") ||
             Busy || (project != null && Project?.Id != project.Id) || !ReadyAIConnections().Contains(connection)) return false;
-        Settings.Set("aiProvider", connection == AiConnection.Developer ? "developer" : "vertex");
+        Settings.Set("aiProvider", "developer");
         if (connection != AiConnection.Developer) Settings.Set("vertexAuth", connection == AiConnection.Express ? "express" : "signin");
         Settings.Save();
         ClearAiIssue();
@@ -822,15 +820,11 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             var position = supplied.IndexOf("--url");
             var id = position >= 0 && position + 1 < supplied.Count ? SharedYouTubeLink.VideoId(supplied[position + 1]) : null;
             if (id == null) throw new InvalidOperationException("Enter a valid YouTube video link.");
-            if (!supplied.Contains("--youtube-metadata"))
-            {
-                var video = await YouTubeService.Shared.VideoAsync(id);
-                video.RequireAvailable();
-                youtubeMetadataFile = Path.Combine(Path.GetTempPath(), "vidistudio-youtube-" + Guid.NewGuid() + ".json");
-                File.WriteAllText(youtubeMetadataFile, video.Data.ToJsonString());
-                supplied.AddRange(new[] { "--youtube-metadata", youtubeMetadataFile });
-            }
-            extra = supplied;
+            var video = await YouTubeService.Shared.VideoAsync(id);
+            video.RequireAvailable();
+            youtubeMetadataFile = Path.Combine(Path.GetTempPath(), "vidistudio-youtube-" + Guid.NewGuid() + ".json");
+            File.WriteAllText(youtubeMetadataFile, video.Data.ToJsonString());
+            supplied.AddRange(new[] { "--youtube-metadata", youtubeMetadataFile }); extra = supplied;
         }
         var requestArguments = extra?.ToArray() ?? Array.Empty<string>();
         extra = requestArguments;

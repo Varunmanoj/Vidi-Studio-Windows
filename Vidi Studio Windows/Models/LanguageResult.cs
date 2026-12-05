@@ -135,7 +135,7 @@ public sealed class SavedAIProcessing
     public string Source { get; set; } = "";
     internal string Title => ProviderTitle(Provider) + (Source == "assigned" ? " (assigned)" : "");
     internal static IReadOnlyList<string> ProviderChoices { get; } =
-        new[] { "gemini-developer", "vertex-ai", "vertex-express", "none", "unknown" };
+        new[] { "gemini-developer", "vidi", "none", "unknown" };
     internal static IReadOnlyList<string> ProjectFilterOptions(IEnumerable<StudioProject> projects)
     {
         var providers = projects.SelectMany(project => project.ProjectFilterAIProviders).ToHashSet();
@@ -145,8 +145,7 @@ public sealed class SavedAIProcessing
     {
         "all" => "All AI Providers",
         "gemini-developer" => "Gemini Developer API",
-        "vertex-ai" => "Vertex AI",
-        "vertex-express" => "Vertex AI Express",
+        "vidi" => "Vidi Account",
         "none" => "No AI processing",
         _ => "Not recorded",
     };

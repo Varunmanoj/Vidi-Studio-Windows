@@ -80,22 +80,19 @@ public sealed class EngineClient
     }
 
     public async Task<List<EngineEvent>> RunAsync(IEnumerable<string> arguments, IProgress<EngineEvent>? progress = null,
-        CancellationToken cancellation = default, string? configPath = null, string? apiKey = null, string? secretInput = null)
+        CancellationToken cancellation = default, string? configPath = null, string? apiKey = null)
     {
         var requestArguments = new List<string>(arguments);
         var projectIndex = requestArguments.IndexOf("--project");
         var project = projectIndex >= 0 && projectIndex + 1 < requestArguments.Count ? Models.StudioProject.TryLoad(requestArguments[projectIndex + 1]) : null;
         string? narrationProvider = null;
         var aiProvider = settings.Get("aiProvider");
-        var vertexAuth = settings.Get("vertexAuth");
         if (configPath != null && File.Exists(configPath)) {
             using var draft = JsonDocument.Parse(File.ReadAllText(configPath));
             if (draft.RootElement.TryGetProperty("ttsMode", out var provider)) narrationProvider = provider.GetString();
             if (draft.RootElement.TryGetProperty("aiProvider", out var ai)) aiProvider = ai.GetString() ?? aiProvider;
-            if (draft.RootElement.TryGetProperty("vertexAuth", out var auth)) vertexAuth = auth.GetString() ?? vertexAuth;
         }
         var geminiKey = (apiKey ?? settings.Get("apiKey")).Trim();
-        var vertexKey = aiProvider == "vertex" && vertexAuth == "express" ? CredentialStore.Vertex.Read() : null;
         var snapshot = configPath == null && OnlineRequirements.RequiresAIConnection(requestArguments[0],
             (narrationProvider ?? settings.Get("ttsMode")) is "vidi" or "gemini") ? settings.Data.DeepClone().AsObject() : null;
         var required = OnlineRequirements.Services(requestArguments[0], project, settings, requestArguments, narrationProvider);
@@ -111,7 +108,7 @@ public sealed class EngineClient
             var start = new ProcessStartInfo(File.Exists(frozen) ? frozen : python)
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true,
-                RedirectStandardInput = secretInput != null, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
+                RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
                 WorkingDirectory = AppContext.BaseDirectory
             };
             if (!File.Exists(frozen)) start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "engine", "vidistudio_engine.py"));
@@ -130,31 +127,16 @@ public sealed class EngineClient
             if (geminiKey.Length > 0 && ((requestArguments[0] is "gemini-files" or "gemini-files-delete") || aiProvider != "vidi" ||
                 (narrationProvider ?? settings.Get("ttsMode")) == "gemini" && OnlineRequirements.NarrationCommand(requestArguments[0])))
                 start.Environment["VIDISTUDIO_API_KEY"] = geminiKey;
-            start.Environment.Remove("VIDISTUDIO_YOUTUBE_OWNER_SUBJECT");
-            var metadataIndex = requestArguments.IndexOf("--youtube-metadata");
-            if (metadataIndex >= 0 && metadataIndex + 1 < requestArguments.Count)
-            {
-                using var metadata = JsonDocument.Parse(File.ReadAllText(requestArguments[metadataIndex + 1]));
-                if (metadata.RootElement.TryGetProperty("visibility", out var visibility) && visibility.GetString() == "private" &&
-                    metadata.RootElement.TryGetProperty("channelID", out var channel) && channel.GetString() is { } channelId &&
-                    YouTubeService.Shared.PrivateConnection(channelId, settings) is { } owner)
-                    start.Environment["VIDISTUDIO_YOUTUBE_OWNER_SUBJECT"] = owner.Subject;
-            }
             start.Environment.Remove("VIDISTUDIO_VERTEX_KEY");
-            if (vertexKey is { Length: > 0 })
-                start.Environment["VIDISTUDIO_VERTEX_KEY"] = vertexKey;
             start.Environment.Remove("VIDISTUDIO_MANAGED_AI_MODEL");
             if (project is { RequiresLocalYouTubePlayback: false, CloudVideo: null } && ManagedModel(aiProvider) is { } managedModel)
             {
                 start.Environment["VIDISTUDIO_MANAGED_AI_MODEL"] = managedModel;
-                start.Environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = aiProvider == "vertex" ? "vertex" : "gemini";
+                start.Environment["VIDISTUDIO_MANAGED_AI_PROVIDER"] = "gemini";
             }
             start.Environment["VIDISTUDIO_MANAGED_AI_MODELS"] = JsonSerializer.Serialize(ManagedAnalysisOptions("gemini"));
             start.Environment["VIDISTUDIO_MANAGED_TRANSCRIPTION_MODELS"] = JsonSerializer.Serialize(ManagedTranscriptionOptions);
             start.Environment.Remove("VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS");
-            if (aiProvider == "vidi" && settings.GetBool("vertexConnected") &&
-                (requestArguments[0] == "vertex-check" || project?.CloudVideo != null && !OnlineRequirements.NarrationCommand(requestArguments[0])))
-                start.Environment["VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS"] = "1";
             var sarvamKey = settings.Get("sarvamApiKey").Trim();
             var elevenlabsKey = settings.Get("elevenlabsApiKey").Trim();
             start.Environment.Remove("VIDISTUDIO_MANAGED_ELEVENLABS");
@@ -177,11 +159,6 @@ public sealed class EngineClient
             cancellationFile = Path.Combine(SettingsStore.DirectoryPath, Guid.NewGuid() + ".cancel");
             start.Environment["VIDISTUDIO_CANCEL_FILE"] = cancellationFile;
             using var process = Process.Start(start) ?? throw new InvalidOperationException("Cannot start processing engine.");
-            if (secretInput != null)
-            {
-                await process.StandardInput.WriteAsync(secretInput);
-                process.StandardInput.Close();
-            }
             using var connectionCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
             using var connectionWatch = new ConnectionRecoveryWatch(connectionCancellation.Cancel);
             using var registration = connectionCancellation.Token.Register(() =>
@@ -236,8 +213,7 @@ public sealed class EngineClient
                 var connection = command switch
                 {
                     "check-api-key" => AiConnection.Developer,
-                    "vertex-check" => OnlineRequirements.Connection("vertex", vertexAuth),
-                    _ when Array.Exists(required, service => service == OnlineService.Gemini) => OnlineRequirements.Connection(aiProvider, vertexAuth),
+                    _ when Array.Exists(required, service => service == OnlineService.Gemini) => OnlineRequirements.Connection(aiProvider, ""),
                     _ => (AiConnection?)null
                 };
                 throw new ProcessingException(errDiagnostic, command, importIssue, failureKind, connection);

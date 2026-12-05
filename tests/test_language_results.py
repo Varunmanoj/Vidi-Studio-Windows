@@ -35,11 +35,11 @@ class LanguageResultsTests(unittest.TestCase):
     def test_assign_ai_provider_changes_only_selected_legacy_result_metadata(self):
         legacy_id = lr.active(self.p, 'transcript')['id']
         before = copy.deepcopy(self.p)
-        lr.run(self.args('assign-result-ai-provider', result_id=legacy_id, ai_task='text', ai_provider='vertex-ai'),
+        lr.run(self.args('assign-result-ai-provider', result_id=legacy_id, ai_task='text', ai_provider='vidi'),
                self.root, self.p, self.core, lambda *_: self.fail('Assignment must not run AI.'))
         recorded = json.loads((self.root / 'project.json').read_text())
         info = lr.find(recorded, legacy_id).pop('aiProcessing')
-        self.assertEqual(info, {'text': {'provider': 'vertex-ai', 'source': 'assigned'}})
+        self.assertEqual(info, {'text': {'provider': 'vidi', 'source': 'assigned'}})
         self.assertEqual(recorded, before)
         lr.assign_ai_provider(self.p, legacy_id, 'text', 'unknown')
         self.assertEqual(self.p, before)
@@ -54,27 +54,27 @@ class LanguageResultsTests(unittest.TestCase):
         self.assertEqual(result['aiProcessing']['text'], {'provider': 'gemini-developer', 'source': 'recorded'})
         self.assertEqual(lr.find(self.p, previous['id']), previous)
         with self.assertRaisesRegex(ValueError, 'already has a recorded AI provider'):
-            lr.assign_ai_provider(self.p, result['id'], 'text', 'vertex-ai')
+            lr.assign_ai_provider(self.p, result['id'], 'text', 'vidi')
         copy_request = dict(sourceLanguage='auto', targetLanguage='hi', kinds=['summary'])
         lr.copy_results(self.p, copy_request)
         self.assertEqual(lr.active(self.p, 'summary', 'hi')['aiProcessing'], result['aiProcessing'])
         def translate(sources, source, target):
-            lr.note_ai_provider('vertex-express')
+            lr.note_ai_provider('vidi')
             sources[0][2]['summary'] = 'Translated summary'
         lr.copy_results(self.p, copy_request, translate)
-        self.assertEqual(lr.active(self.p, 'summary', 'hi')['aiProcessing']['text']['provider'], 'vertex-express')
+        self.assertEqual(lr.active(self.p, 'summary', 'hi')['aiProcessing']['text']['provider'], 'vidi')
 
     def test_narration_records_own_provider_without_relabeling_description_text(self):
         previous = lr.active(self.p, 'descriptions')
         lr.assign_ai_provider(self.p, previous['id'], 'text', 'gemini-developer')
         def narrate(args, root, working):
-            lr.note_ai_provider('vertex-ai')
+            lr.note_ai_provider('vidi')
             working['cues'][0]['audio'] = 'audio-description/new.wav'
         lr.produce(self.args('synthesize-tts'), self.root, self.p, self.core, narrate)
         result = lr.active(self.p, 'descriptions')
         self.assertEqual(result['aiProcessing'], {
             'text': {'provider': 'gemini-developer', 'source': 'assigned'},
-            'narration': {'provider': 'vertex-ai', 'source': 'recorded'},
+            'narration': {'provider': 'vidi', 'source': 'recorded'},
         })
         self.assertNotIn('narration', previous['aiProcessing'])
 

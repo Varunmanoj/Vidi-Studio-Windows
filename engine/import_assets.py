@@ -406,12 +406,6 @@ def import_text(args, root, project, core, created):
     accepted, omitted = validate_rows(rows, duration, kind)
     if not accepted:
         raise ImportIssue('Text Couldn’t Be Imported', 'No usable timed rows were found. Review the timing or choose another file.')
-    caption_source = None
-    if kind == 'transcript' and getattr(args, 'caption_provenance', None):
-        raw = json.loads(Path(args.caption_provenance).read_text(encoding='utf-8'))
-        caption_source = {key: raw[key] for key in ('videoID', 'trackID', 'language', 'name', 'trackKind') if key in raw}
-        if caption_source.get('videoID') != project.get('youtubeURL', '').split('=')[-1]:
-            raise ImportIssue('Captions Couldn’t Be Imported', 'Captions belong to a different video.')
     if kind == 'narration':
         if not project.get('transcript'):
             warnings.append('There is no transcript. Overlap with dialogue cannot be checked.')
@@ -434,19 +428,15 @@ def import_text(args, root, project, core, created):
         source = copy_asset(root, args.input, core, created)
         for row in accepted:
             row.update(origin='imported', originSource=Path(args.input).name)
-        if caption_source is not None:
-            label = 'YouTube captions · ' + str(caption_source.get('language', 'Unknown')) + (' · Automatic' if caption_source.get('trackKind') == 'ASR' else '')
-            for row in accepted: row['originSource'] = label
-            caption_source['fetchedAt'] = __import__('time').time()
-            project['youtubeCaptionSource'] = caption_source
         if kind == 'combined':
             project['importedADTranscript'] = dict(segments=accepted, format=Path(args.input).suffix[1:].lower(),
                                                     sourceName=Path(args.input).name, path=source, mode=kind)
         else:
             if kind == 'transcript':
                 core.remember_transcript(project)
+                project.pop('youtubeCaptionSource', None)
                 if project.get('sourceType') == 'youtube':
-                    provenance = dict(origin='text', sourceName=(label if caption_source else Path(args.input).name))
+                    provenance = dict(origin='text', sourceName=Path(args.input).name)
                     project['transcriptAudioSource'] = provenance
                     for row in accepted:
                         row['transcriptionAudioSource'] = provenance.copy()

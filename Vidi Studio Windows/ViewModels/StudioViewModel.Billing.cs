@@ -52,7 +52,7 @@ public sealed partial class StudioViewModel
         }
     }
     internal (string Analysis, string Narration) BillingProviderNames => (
-        Settings.Get("aiProvider") == "vertex" ? "Vertex AI" : "Gemini",
+        "Gemini",
         Settings.Get("ttsMode") switch {
             "vidi" => accountVoiceProviders.Length > 0 ? accountVoiceProviders : "Unavailable",
             "gemini" => "Gemini",
@@ -63,19 +63,14 @@ public sealed partial class StudioViewModel
     public (string Analysis, string Narration) BillingFundingSources => GetBillingFundingSources();
     internal (string Analysis, string Narration) GetBillingFundingSources(bool googleCloudAnalysis = false) {
         var vidi = Settings.Get("aiProvider") == "vidi";
-        var vertex = Settings.Get("aiProvider") == "vertex";
-        var express = Settings.Get("vertexAuth") == "express";
-        var ai = vertex ? (express ? "Vertex express" : "Vertex " + Settings.Get("vertexProject")) : "Gemini";
-        var personal = vertex ? (express ? CredentialStore.Vertex.Read()?.Length > 0 : Settings.Get("vertexProject").Length > 0 && Settings.Get("vertexConnected").Equals("true",StringComparison.OrdinalIgnoreCase)) : Settings.Get("apiKey").Length > 0;
-        var unavailable = BillingCredits is not { } balance || BillingBalanceIsStale
-            ? "Credit balance unavailable"
-            : balance.Available <= 0 ? "No available credits" : "Vidi credits unavailable for this provider";
+        const string ai = "Gemini Developer API";
+        var personal = Settings.Get("apiKey").Length > 0;
+        var unavailable = BillingSignedIn && BillingCredits is { Available: 0 } ? "No available credits" : "Sign-in or credits required";
         var model = Engine.ManagedModel(Settings.Get("aiProvider"));
         var missingCredentials = BillingSignedIn ? " · Personal credentials required" : "";
-        var analysis = googleCloudAnalysis ? "Vertex AI · Your Google Cloud project"
-            : vidi && !BillingSignedIn ? "Vidi Account"
+        var analysis = vidi && !BillingSignedIn ? "Vidi Account"
             : !vidi && personal
-            ? ai + (vertex && !express ? " · Your Google Cloud project" : " · Your API key")
+            ? ai + " · Your API key"
             : model != null ? "Gemini · Vidi credits · " + model : ai + (vidi ? " · " + unavailable : missingCredentials);
         var voice = Settings.Get("ttsMode") switch {
             "sarvam" => "Sarvam" + (Settings.Get("sarvamApiKey").Length > 0 ? " · Your API key" : missingCredentials),
@@ -136,7 +131,6 @@ public sealed partial class StudioViewModel
                 string? ActiveModel(string provider) => funded && enabled && flags.TryGetProperty(provider, out var flag) && flag.GetBoolean()
                     && data.TryGetProperty("models", out var models) && models.TryGetProperty(provider, out var model) ? model.GetString() : null;
                 Engine.GeminiModel = ActiveModel("gemini");
-                Engine.VertexModel = ActiveModel("vertex");
                 Engine.ManagedSarvam = funded && enabled && flags.TryGetProperty("narration",out var sv) && sv.GetBoolean();
                 billingMonthlyPlan = BillingSignedIn && data.GetProperty("plan").GetString() == "Monthly";
                 Engine.ManagedElevenLabs = funded && enabled && flags.TryGetProperty("elevenlabs",out var el) && el.GetBoolean() && billingMonthlyPlan;

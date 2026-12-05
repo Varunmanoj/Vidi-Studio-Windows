@@ -27,12 +27,10 @@ public sealed partial class MainWindow
         if (Model.Busy || Model.Project is not { } project ||
             scope == Models.ImportScope.OriginalAudio && !project.AllowsOriginalAudioImport) return;
         var dialog = new Views.ImportAssetsDialog(this, project, scope);
-        try {
-            var result = await ShowDialogAsync(dialog, 800, 760);
-            if (result is not (ContentDialogResult.Primary or ContentDialogResult.Secondary)) return;
-            if (!ReferenceEquals(Model.Project, project)) return;
-            await ImportSelectedAssetsAsync(dialog.Selection, dialog.CombineRequested);
-        } finally { dialog.CleanupYouTubeCaptions(); }
+        var result = await ShowDialogAsync(dialog, 800, 760);
+        if (result is not (ContentDialogResult.Primary or ContentDialogResult.Secondary)) return;
+        if (!ReferenceEquals(Model.Project, project)) return;
+        await ImportSelectedAssetsAsync(dialog.Selection, dialog.CombineRequested);
     }
 
     private async Task ImportSelectedAssetsAsync(ImportAssetSelection selection, bool combine)
@@ -66,7 +64,6 @@ public sealed partial class MainWindow
             if (selection.TranscriptPath is { } transcript)
             {
                 var arguments = new List<string> { "--input", transcript };
-                if (selection.CaptionProvenancePath is { } provenance) arguments.AddRange(new[] { "--caption-provenance", provenance });
                 await RunImport("import-transcript", arguments, () => ReviewTextTimingAsync(transcript, "narration", project));
             }
             if (selection.ADTranscriptPath is { } adTranscript)

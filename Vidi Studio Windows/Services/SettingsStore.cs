@@ -28,7 +28,8 @@ public sealed class SettingsStore
         if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
-        Data["vertexConnected"] = ReadGoogleSignIn();
+        Data["vertexConnected"] = false;
+        if (Get("aiProvider") == "vertex") Data["aiProvider"] = "developer";
         if (MigrateApiKeyToCredentialStore() | NormalizeDeveloperMode()) Save();
     }
     /// <summary>
@@ -65,7 +66,7 @@ public sealed class SettingsStore
         _ => "gemini"
     };
     public bool HasDeveloperKey => !string.IsNullOrWhiteSpace(Get("apiKey"));
-    public bool HasPersonalGeminiKey => HasDeveloperKey || CredentialStore.Vertex.ContainsValue();
+    public bool HasPersonalGeminiKey => HasDeveloperKey;
     public bool DeveloperKeyInvalid => HasDeveloperKey && (Get("apiKeyValid", "") == "false" || Get("apiPlan", "") == "invalid");
     public string ApiPlan => Get("apiPlan", "auto");
     public void Reload()
@@ -83,7 +84,8 @@ public sealed class SettingsStore
         if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
-        Data["vertexConnected"] = ReadGoogleSignIn();
+        Data["vertexConnected"] = false;
+        if (Get("aiProvider") == "vertex") Data["aiProvider"] = "developer";
         if (MigrateApiKeyToCredentialStore() | NormalizeDeveloperMode()) Save();
     }
     public static string GetString(JsonNode? node, string fallback = "")

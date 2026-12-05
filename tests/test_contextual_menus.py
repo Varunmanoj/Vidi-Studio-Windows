@@ -30,10 +30,10 @@ SCOPES = {
     'prepare-video': [0,1,2,3,4], 'export': [0,1,2,3,4], 'import-assets': [0,1,2,3,4],
     'transcript': [0,1,2,3,4], 'summary': [0,1,2,3,4], 'descriptions': [0,1,2,3,4],
     'ad-overview': [0,1,2,3,4], 'ad-transcript': [0,1,2,3,4],
-    'youtube-captions': [0], 'youtube-details': [0,1,2,3,4], 'youtube-refresh': [0,1,2,3,4],
-    'import-original-audio': [0,1,2,3,4], 'youtube-browser': [],
+    'youtube-details': [0,1,2,3,4], 'youtube-refresh': [0,1,2,3,4],
+    'import-original-audio': [0,1,2,3,4],
 }
-SOURCE_ONLY = {'youtube-captions', 'youtube-details', 'youtube-refresh', 'import-original-audio'}
+SOURCE_ONLY = {'youtube-details', 'youtube-refresh', 'import-original-audio'}
 
 
 def declaration(source, marker):
@@ -66,10 +66,26 @@ struct OutputLanguage { let id: String; let title: String }
 struct SavedLanguageResult { let id: String; let language: String; let kind: String }
 struct StudioProject {
     var ownsCloudVideo = false
+    var originalCloudVideo: [String: String]?
+    var analysisCopy: Int?
+    var originalAudio: Int?
+    var youtubePlaybackVideo: Int?
+    var hasVideoExportSource = true
+    var originalExceedsAnalysisCopyLimit = false
+    var showsAnalysisCopyAction = false
+    var activeLocalYouTubePlaybackURL: URL? = nil
+    var availableAnalysisCopyURL: URL? = nil
+    var offersYouTubePlayerChoice = false
+    var canChooseYouTubePlayer = false
     var cloudVideo: [String: String]?
     var savedLanguageResults: [SavedLanguageResult] = []
     func languageResults(kind: String, includingDrafts: Bool) -> [SavedLanguageResult] { [] }
     func activeLanguageResultID(_ kind: String) -> String? { nil }
+}
+enum ProjectVideoFile {
+    case original, analysisCopy
+    func path(in project: StudioProject) -> String? { nil }
+    func url(in project: StudioProject) -> URL? { nil }
 }
 enum OnlineService { case gemini, youtube }
 struct ConnectivityService { static let shared = ConnectivityService(); func available(_ service: OnlineService) -> Bool { true } }
@@ -111,7 +127,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     actions.activeSection = "descriptions"; actions.available = true
     calls = []; actions.run("synthesize-tts"); precondition(calls == ["synthesize-tts"])
     actions.activeSection = "transcript"; actions.youtubeProject = true
-    calls = []; actions.run("youtube-captions"); precondition(calls == ["youtube-captions"])
+    calls = []; actions.run("youtube-details"); precondition(calls == ["youtube-details"])
     actions.activeSection = "summary"; actions.summaryEditing = false
     calls = []; actions.run("import-summary"); precondition(calls == ["import-summary"])
     actions.available = false
@@ -182,11 +198,13 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
         harness = """using System;
 using System.Linq;
 class Picker { public int SelectedIndex; }
-class Project { public bool IsYouTube; }
+class Project { public bool IsYouTube; public object? AnalysisCopy, OriginalAudio, YouTubePlaybackVideo; }
 class Studio { public Project? Project = new(); }
 class Check {
     class Row { public bool IsDescription; }
     Row? SingleSelectedSegment() => null;
+    string? ProjectVideoPath(Project? project, bool isCopy) => null;
+    bool ShowAnalysisCopyAction(Project? project) => false;
     Row? previewingSegment; bool videoPlaybackStarted; bool IsProjectSearching, IsImportedCombinedTranscript;
     Picker Section = new(); Studio Model = new(); bool editMode, summaryEditMode;
 """ + production + """
@@ -218,7 +236,7 @@ class Check {
         for text in ['isCommandVisible(action)', 'shortcuts.filter { editor?.isCommandVisible($0.id) == true }', 'if editor?.youtubeProject == true {', 'if editor?.summaryActive == true && editor?.summaryEditing != true {']:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 contract['check_contextual_menus'](mac.replace(text, 'missing-context-guard'), win)
-        for text in ['desktopEditorVisible && !EditorCommandVisible(id)', '&& EditorCommandVisible(id)', 'menu.Title == "YouTube" && !YouTubeMenusVisible']:
+        for text in ['desktopEditorVisible && !EditorCommandVisible(id)', '&& EditorCommandVisible(id)', 'if (id == "youtube-open-browser") return ProjectManagementTarget() is { } youtubeProject']:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 contract['check_contextual_menus'](mac, win.replace(text, 'missing-context-guard'))
 

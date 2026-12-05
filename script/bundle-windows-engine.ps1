@@ -12,10 +12,8 @@ try {
     if (Test-Path -LiteralPath $sslPolicy) { $sslData = @('--add-data', ($sslPolicy + ';.')) }
     $oldErrorPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
-    $vertexData = @()
-    if (Test-Path Config/vertex-desktop.json) { $vertexData = @('--add-data', "$engineProjectRoot/Config/vertex-desktop.json;.") }
     # The frozen interpreter does not read PYTHONUTF8 from the launching app.
-    & $Python -m PyInstaller --noconfirm --onedir --python-option 'X utf8' --name vidistudio-engine --distpath dist/windows --workpath build/engine --specpath build --add-data "$engineProjectRoot/engine/ai-defaults.json;." --add-data "$engineProjectRoot/engine/sarvam-voices.json;." @vertexData --collect-all keyring --collect-all google_crc32c --collect-all google.genai --collect-submodules sarvamai --copy-metadata sarvamai @sslData engine/vidistudio_engine.py 2>&1 | ForEach-Object { Write-Host $_ }
+    & $Python -m PyInstaller --noconfirm --onedir --python-option 'X utf8' --name vidistudio-engine --distpath dist/windows --workpath build/engine --specpath build --add-data "$engineProjectRoot/engine/ai-defaults.json;." --add-data "$engineProjectRoot/engine/sarvam-voices.json;." --collect-all keyring --collect-all google_crc32c --collect-all google.genai --collect-submodules sarvamai --copy-metadata sarvamai @sslData engine/vidistudio_engine.py 2>&1 | ForEach-Object { Write-Host $_ }
     $engineBuildExit = $LASTEXITCODE
     $ErrorActionPreference = $oldErrorPreference
     if ($engineBuildExit -ne 0) { throw 'Engine packaging failed.' }

@@ -14,20 +14,13 @@ class YouTubeMetadataTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'Private YouTube videos are not supported'): metadata.validate(value, value['videoID'])
         value['visibility']='unlisted'
         self.assertEqual(metadata.validate(value)['visibility'], 'unlisted')
-    def test_private_access_requires_verified_ownership_and_survives_cache_expiry(self):
-        details = self.sample(channelID='owned-channel')
+    def test_saved_private_project_stays_private_after_metadata_expiry(self):
+        details = self.sample(channelID='former-channel', fetchedAt=1)
         details['visibility'] = 'private'
-        verified = []
-        owner = lambda video, channel: verified.append((video, channel))
-        project = dict(sourceType='youtube', youtubeURL='https://www.youtube.com/watch?v=jNQXAC9IVRw')
-        metadata.store(project, metadata.validate(details, 'jNQXAC9IVRw', owner))
-        self.assertEqual(verified, [('jNQXAC9IVRw', 'owned-channel')])
-        metadata.expire(Path('.'), project, now=project['youtubeMetadata']['fetchedAt'] + 31 * 86400)
+        project = dict(sourceType='youtube', youtubeMetadata=details, youtubePrivateChannelID='former-channel')
+        metadata.expire(Path('.'), project, now=31 * 86400)
         self.assertNotIn('youtubeMetadata', project)
-        with self.assertRaisesRegex(ValueError, 'Private YouTube videos are not supported'):
-            metadata.guard(project)
-        metadata.guard(project, owner)
-        self.assertEqual(verified[-1], ('jNQXAC9IVRw', 'owned-channel'))
+        self.assertTrue(metadata.is_private(project))
 
     def test_unavailable_and_nonfinite_duration(self):
         for duration in (0, -1, math.inf, math.nan, True, '18'):
@@ -56,26 +49,6 @@ class YouTubeMetadataTests(unittest.TestCase):
             args=SimpleNamespace(command='import-youtube',url='https://youtu.be/jNQXAC9IVRw',library=root,name=None,duration=0,youtube_metadata=file)
             with self.assertRaisesRegex(ValueError,'Private YouTube videos are not supported'), patch.object(parity,'download_youtube_thumbnail',return_value=None): parity.execute(args,None,None,None)
             self.assertEqual(list(root.glob('YouTube-*')),[])
-    def test_owner_verified_private_import_requires_open_anyway(self):
-        with tempfile.TemporaryDirectory() as folder:
-            root = Path(folder)
-            details = self.sample(channelID='owned-channel')
-            details['visibility'] = 'private'
-            file = root / 'metadata.json'
-            file.write_text(json.dumps(details))
-            args = SimpleNamespace(command='import-youtube', url='https://youtu.be/jNQXAC9IVRw', library=root,
-                                   name=None, duration=0, youtube_metadata=file, open_private_youtube=False)
-            saved = []
-            core = SimpleNamespace(save=lambda _, p: saved.append(p), emit=lambda *_a, **_k: None)
-            with patch.object(parity.vertex_ai, 'require_private_youtube_owner') as owner:
-                with self.assertRaisesRegex(ValueError, 'Private YouTube videos are not supported'):
-                    parity.execute(args, None, None, core)
-                self.assertFalse(list(root.glob('YouTube-*')))
-                args.open_private_youtube = True
-                parity.execute(args, None, None, core)
-                owner.assert_called_with('jNQXAC9IVRw', 'owned-channel')
-            self.assertEqual(saved[0]['youtubePrivateChannelID'], 'owned-channel')
-
     def test_refresh_preserves_user_project_content(self):
         with tempfile.TemporaryDirectory() as folder:
             root=Path(folder); file=root/'metadata.json'; file.write_text(json.dumps(self.sample()))
@@ -86,23 +59,21 @@ class YouTubeMetadataTests(unittest.TestCase):
 
 class YouTubeCaptionImportTests(unittest.TestCase):
     def setUp(self):
-        from test_import_assets import FakeCore, project, write
+        from tests.test_import_assets import FakeCore, project
         self.temp=tempfile.TemporaryDirectory(); self.root=Path(self.temp.name)
         self.core=FakeCore(self.root)
         self.project=project(sourceType='youtube',youtubeURL='https://www.youtube.com/watch?v=jNQXAC9IVRw',duration=20)
-        self.provenance=self.root/'track.json'
-        self.provenance.write_text(json.dumps(dict(videoID='jNQXAC9IVRw',trackID='track',language='hi',trackKind='ASR')))
     def tearDown(self): self.temp.cleanup()
     def args(self, source, replace=False):
-        return SimpleNamespace(command='import-transcript',input=source,timing_input=None,replace_existing=replace,caption_provenance=self.provenance)
+        return SimpleNamespace(command='import-transcript',input=source,timing_input=None,replace_existing=replace)
     def test_unicode_timing_source_and_undo(self):
         import import_assets
         source=self.root/'captions.srt'; source.write_text('1\n00:00:01,000 --> 00:00:03,000\nनमस्ते\n',encoding='utf-8')
         import_assets.import_text(self.args(source),self.root,self.project,self.core,[])
         self.assertEqual(self.project['transcript'][0]['text'],'नमस्ते')
         self.assertEqual(self.project['transcript'][0]['start'],1)
-        self.assertIn('YouTube captions',self.project['transcript'][0]['originSource'])
-        self.assertEqual(self.project['youtubeCaptionSource']['language'],'hi')
+        self.assertEqual(self.project['transcript'][0]['originSource'], 'captions.srt')
+        self.assertNotIn('youtubeCaptionSource', self.project)
         self.assertEqual(self.project['transcriptUndoStack'],[[]])
     def test_invalid_timing_and_replacement_keep_current_transcript(self):
         import import_assets
@@ -115,6 +86,8 @@ class YouTubeCaptionImportTests(unittest.TestCase):
         import import_assets
         source=self.root/'captions.srt'; source.write_text('1\n00:00:01,000 --> 00:00:03,000\nCaption\n')
         import_assets.import_text(self.args(source),self.root,self.project,self.core,[])
+        self.project['youtubeCaptionSource'] = {'language': 'hi'}
+        self.project['transcript'][0]['originSource'] = 'YouTube captions · hi'
         self.project['transcript'].append(dict(text='My row',origin='manual'))
         paths=metadata.clear(self.root,self.project)
         self.assertTrue(paths[0].is_file())

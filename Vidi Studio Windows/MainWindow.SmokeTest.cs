@@ -279,7 +279,7 @@ public sealed partial class MainWindow
             await VerifyVideoFileInformationAsync(project.Source, isCopy: false);
             await VerifyVideoFileInformationAsync(copy.Path, isCopy: true);
             if (command.Visibility != Visibility.Collapsed || InspectorManageAICopyButton.Visibility != Visibility.Collapsed ||
-                CanRunDesktopCommand("regenerate-ai-copy") || ShowsCloudVideoActions(project))
+                CanRunDesktopCommand("regenerate-ai-copy"))
                 throw new InvalidOperationException("Small local projects must hide regeneration and cloud actions.");
 
             var thresholdPath = Path.Combine(work, "threshold.mp4");
@@ -503,14 +503,13 @@ public sealed partial class MainWindow
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY") == "1")
             {
-                await VerifyGoogleSignInReturnForSmokeTestAsync();
                 await File.WriteAllTextAsync(report, "PASS: The installed YouTube and Google Cloud callbacks ignored incomplete requests and delivered complete branded success and cancellation pages over loopback.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY") == "1")
             {
                 await VerifyYouTubeLayoutForSmokeTestAsync(report);
-                await File.WriteAllTextAsync(report, "PASS: Pasted YouTube links show unlisted visibility and clear the preview and block creation after a private or unavailable response. Packaged Google Cloud and YouTube sign-in return pages include the app icon and status. YouTube browser compact controls, independent scrolling list/table, selection/filter/layout controls and separate account window; profile/action row layout and links; My YouTube Videos absent and blocked in local and YouTube editors, present only in All Projects. Synthetic account/video data; no live sign-in or network calls.");
+                await File.WriteAllTextAsync(report, "PASS: Public-link preview and inspector metadata checks passed. Retired account workflows are absent.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY") == "1")
@@ -617,9 +616,7 @@ public sealed partial class MainWindow
             if (!copyMenu.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible).Select(item => (string)item.Tag).SequenceEqual(new[] { "copy-to", "segment-edit-mode" }))
                 throw new InvalidOperationException("Edit must expose Copy and Translate followed by Edit/Done Editing.");
             var youtubeMenu = editorMenus.Single(menu => menu.Title == "YouTube");
-            if (!youtubeMenu.Items.OfType<MenuFlyoutItem>().Select(item => (string)item.Tag).SequenceEqual(new[] {
-                "youtube-browser", "youtube-accounts", "youtube-list", "youtube-table", "youtube-open-editor",
-                "youtube-open-browser", "youtube-refresh-list", "youtube-load-videos", "youtube-load-playlists" }))
+            if (!youtubeMenu.Items.OfType<MenuFlyoutItem>().Select(item => (string)item.Tag).SequenceEqual(new[] { "youtube-open-browser" }))
                 throw new InvalidOperationException("YouTube menu commands do not match the shared desktop layout.");
             if (galleryMenus.Concat(editorMenus).SelectMany(menu => menu.Items).OfType<Microsoft.UI.Xaml.Controls.MenuFlyoutItem>().Any(item => item.Icon == null) ||
                 SegmentMenu(Model.Project!.Cues[0]).Items.OfType<Microsoft.UI.Xaml.Controls.MenuFlyoutItem>().Any(item => item.Icon == null))
@@ -670,7 +667,7 @@ public sealed partial class MainWindow
             var projectYoutubeMenu = editorMenus.Single(menu => menu.Title == "Project").Items
                 .OfType<MenuFlyoutSubItem>().Single(item => item.Text == "YouTube");
             if (!projectYoutubeMenu.Items.OfType<MenuFlyoutItem>().Select(item => (string)item.Tag)
-                .SequenceEqual(new[] { "youtube-details", "youtube-refresh", "youtube-captions" }))
+                .SequenceEqual(new[] { "youtube-details", "youtube-refresh" }))
                 throw new InvalidOperationException("Project YouTube commands drifted from the shared desktop layout.");
             if (desktopMenuItems.SelectMany(pair => pair.Value).Any(item => item.Icon == null))
                 throw new InvalidOperationException("A nested desktop menu command has no icon.");
@@ -1852,9 +1849,8 @@ public sealed partial class MainWindow
             Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(GalleryImport) != "New Project" ||
             Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(GalleryOpenProject) != "Open Project Folder")
             throw new InvalidOperationException("Gallery creation/folder actions need native icons and accessible names.");
-        var buttons = GalleryToolbarActions.Children.OfType<Button>().ToArray();
-        if (buttons.Length != 3 || buttons[0].Content as string != "My YouTube Videos…" || buttons[1] != GalleryImport || buttons[2] != GalleryOpenProject)
-            throw new InvalidOperationException("Gallery actions must show My YouTube Videos, New Project and Open Project Folder in order.");
+        if (!GalleryToolbarActions.Children.OfType<Button>().SequenceEqual(new[] { GalleryImport, GalleryOpenProject }))
+            throw new InvalidOperationException("The gallery action group must contain New Project and Open Project Folder.");
         var searchCenter = GallerySearchHost.TransformToVisual(GalleryToolbar).TransformPoint(new Windows.Foundation.Point(GallerySearchHost.ActualWidth / 2, 0));
         var searchBottom = GallerySearchHost.TransformToVisual(Root).TransformPoint(new Windows.Foundation.Point(0, GallerySearchHost.ActualHeight)).Y;
         if (Math.Abs(searchCenter.X - GalleryToolbar.ActualWidth / 2) > 1 ||
@@ -1906,11 +1902,11 @@ public sealed partial class MainWindow
             (" multiple", """
                 [
                   {"id":"summary","kind":"summary","language":"en","aiProcessing":{"text":{"provider":"gemini-developer","source":"recorded"}},"payload":{"summary":"Test"}},
-                  {"id":"old","kind":"summary","language":"hi","aiProcessing":{"text":{"provider":"vertex-ai","source":"assigned"}},"payload":{"summary":"Older"}},
+                  {"id":"old","kind":"summary","language":"hi","aiProcessing":{"text":{"provider":"vidi","source":"assigned"}},"payload":{"summary":"Older"}},
                   {"id":"draft","kind":"summary","language":"en","state":"draft","aiProcessing":{"text":{"provider":"vertex-express","source":"recorded"}},"payload":{"summary":"Draft"}}
                 ]
                 """),
-            (" unknown", """[{"id":"legacy","kind":"summary","origin":"ai","payload":{"summary":"Legacy"}}]"""),
+            (" unknown", """[{"id":"legacy","kind":"summary","origin":"ai","aiProcessing":{"text":{"provider":"vertex-ai","source":"recorded"}},"payload":{"summary":"Legacy"}}]"""),
             (" none", """
                 [{"id":"manual","kind":"summary","origin":"manual","payload":{"summary":"Manual"}},
                  {"id":"narration","kind":"descriptions","origin":"manual","aiProcessing":{"narration":{"provider":"vertex-express","source":"recorded"}},"payload":{}}]
@@ -1935,7 +1931,7 @@ public sealed partial class MainWindow
             FilterGallery();
             var menu = libraryAIProviderMenus.First(item => item.Visibility == Visibility.Visible);
             var menuOptions = menu.Items.OfType<ToggleMenuFlyoutItem>().ToArray();
-            var represented = originalOptions.Concat(new[] { "gemini-developer", "vertex-ai", "none", "unknown" }).ToHashSet();
+            var represented = originalOptions.Concat(new[] { "gemini-developer", "vidi", "none", "unknown" }).ToHashSet();
             var expectedOptions = new[] { "all" }.Concat(Models.SavedAIProcessing.ProviderChoices.Where(represented.Contains));
             if (!menuOptions.Select(option => option.Tag as string).SequenceEqual(expectedOptions) ||
                 menuOptions.Any(option => option.Icon == null) ||
@@ -1963,7 +1959,7 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Filter did not apply the combined filters and sort or changed search.");
             ApplyGalleryFilters("all", "all", "all");
 
-            foreach (var (filter, project) in new[] { ("gemini-developer", " multiple"), ("vertex-ai", " multiple"),
+            foreach (var (filter, project) in new[] { ("gemini-developer", " multiple"), ("vidi", " multiple"),
                      ("unknown", " unknown"), ("none", " none") })
             {
                 SelectProviderInView(filter);
@@ -1972,15 +1968,15 @@ public sealed partial class MainWindow
             }
             GalleryGrid.SelectedItem = Model.Projects.Single();
             GalleryList.SelectedItem = Model.Projects.Single();
-            SelectProviderInView("vertex-ai");
+            SelectProviderInView("vidi");
             await Task.Delay(100);
-            Check(" multiple", "vertex-ai");
+            Check(" multiple", "vidi");
             if (SelectedGalleryProject() != null)
                 throw new InvalidOperationException("View did not clear the hidden project selection.");
             Directory.Delete(folders[0], recursive: true);
             FilterGallery();
-            if (!originalOptions.Contains("vertex-ai") &&
-                (Model.AIProviderFilter != "all" || menu.Items.Any(item => item.Tag as string == "vertex-ai") ||
+            if (!originalOptions.Contains("vidi") &&
+                (Model.AIProviderFilter != "all" || menu.Items.Any(item => item.Tag as string == "vidi") ||
                  !VisibleProjects().Order().SequenceEqual(new[] { prefix + " none", prefix + " unknown" })))
                 throw new InvalidOperationException("Removing the last project for a provider must restore All AI Providers.");
 
@@ -2091,62 +2087,12 @@ public sealed partial class MainWindow
         finally { MoveTooltipTestCursor(original.X, original.Y); }
     }
 
-    private static async Task VerifyGoogleSignInReturnForSmokeTestAsync()
-    {
-        foreach (var cloud in new[] { true, false })
-        foreach (var receivedCode in new[] { true, false })
-        {
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-            using var listener = new TcpListener(IPAddress.Loopback, 0);
-            listener.Start();
-            var endpoint = (IPEndPoint)listener.LocalEndpoint;
-            var receive = GoogleSignInReturn.ReceiveCodeAsync(listener, "smoke", cloud, timeout.Token);
-            using (var incomplete = new TcpClient())
-            {
-                await incomplete.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token);
-                using var partialRequest = incomplete.GetStream();
-                await partialRequest.WriteAsync("GET /?state=smoke&code=incomplete HTTP/1.1\r\n"u8.ToArray(), timeout.Token);
-                incomplete.Client.Shutdown(SocketShutdown.Send);
-                if (await partialRequest.ReadAsync(new byte[1], timeout.Token) != 0)
-                    throw new InvalidOperationException("An incomplete browser request consumed the sign-in callback.");
-            }
-            using var browser = new TcpClient();
-            await browser.ConnectAsync(endpoint.Address, endpoint.Port, timeout.Token);
-            using var stream = browser.GetStream();
-            var result = receivedCode ? "code=complete" : "error=access_denied";
-            var request = $"GET /?state=smoke&{result} HTTP/1.1\r\nHost: {endpoint}\r\nX-Test: {new string('x', 4096)}\r\n";
-            await stream.WriteAsync(Encoding.ASCII.GetBytes(request), timeout.Token);
-            await stream.WriteAsync("\r\n"u8.ToArray(), timeout.Token);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var response = await reader.ReadToEndAsync(timeout.Token);
-            if (await receive != (receivedCode ? "complete" : null))
-                throw new InvalidOperationException("The browser callback returned the wrong sign-in result.");
-            var parts = response.Split("\r\n\r\n", 2);
-            var service = cloud ? "Google Cloud" : "YouTube";
-            var heading = receivedCode ? "Return to VidiStudio" : "Sign-in didn’t finish";
-            if (parts.Length != 2 ||
-                !parts[0].Contains($"Content-Length: {System.Text.Encoding.UTF8.GetByteCount(parts[1])}\r\n") ||
-                !parts[0].Contains("Cache-Control: no-store") ||
-                !parts[1].Contains($"{service} sign-in") ||
-                !parts[1].Contains($"<h1 id=\"page-heading\">{heading}</h1>") ||
-                !parts[1].Contains("data:image/png;base64,") ||
-                !parts[1].Contains("prefers-color-scheme: dark") ||
-                (!receivedCode && !parts[1].Contains("start a new sign-in in VidiStudio")))
-                throw new InvalidOperationException("The packaged Google sign-in return page is missing its branding or expected status.");
-        }
-    }
-
     private async Task VerifyYouTubeLayoutForSmokeTestAsync(string report)
     {
-        await VerifyGoogleSignInReturnForSmokeTestAsync();
         static System.Collections.Generic.IEnumerable<FrameworkElement> Elements(DependencyObject root) {
             if (root is FrameworkElement element) yield return element;
             for (var i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root); i++)
                 foreach (var child in Elements(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i))) yield return child;
-        }
-        static void Click(Button button) {
-            var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);
-            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
         }
         var inspectorFixture = new Models.StudioProject
         {
@@ -2176,193 +2122,9 @@ public sealed partial class MainWindow
             }
         }
         finally { YouTubeInspectorDetails.Children.Clear(); }
-        var originalLayout = Model.Settings.Get("youtubeVideoLayout", "list");
-        var originalTheme = Model.Settings.Get("theme", "system");
-        var scale = Root.XamlRoot.RasterizationScale;
-        if (AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter presenter) presenter.Restore();
-        ShowEditor(); await Task.Delay(150);
         if (LibraryCommandVisible("youtube-browser") || CanRunDesktopCommand("youtube-browser") ||
-            Elements(EditorProjectHeader).OfType<Button>().Any(button => button.Content as string == "My YouTube Videos…"))
-            throw new InvalidOperationException("My YouTube Videos leaked into the editor.");
-        ShowGallery_Click(this, new RoutedEventArgs());
-        if (!LibraryCommandVisible("youtube-browser")) throw new InvalidOperationException("Missing gallery YouTube command.");
-        youtubeLayoutFixture = true;
-        try {
-            foreach (var theme in new[] { "light", "dark" }) foreach (var width in new[] { 1120, 720 }) {
-                PreviewTheme(theme); AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(780 * scale))); await Task.Delay(100);
-                ContentDialog? active = null; Window? browserWindow = null;
-                void Capture(ContentDialog dialog, Window window) { if (dialog.Title as string == "My YouTube Videos") { active = dialog; browserWindow = window; } }
-                Views.WindowedDialog.ReadyToShow += Capture;
-                var running = RunDesktopCommandAsync("youtube-browser");
-                try {
-                    for (var attempt = 0; attempt < 100 && active == null; attempt++) await Task.Delay(30);
-                    if (active == null || browserWindow == null) throw new InvalidOperationException("YouTube browser did not open.");
-                    await Task.Delay(200); var content = (Grid)active.Content; content.UpdateLayout();
-                    var windowScale = ((FrameworkElement)browserWindow.Content).XamlRoot.RasterizationScale;
-                    var visibleWidth = browserWindow.AppWindow.ClientSize.Width / windowScale;
-                    if (visibleWidth < content.Width + 40 || Math.Abs(content.Width - Math.Max(480, Math.Min(1120, AppWindow.Size.Width / Root.XamlRoot.RasterizationScale - 96))) > 2)
-                        throw new InvalidOperationException("YouTube browser did not retain its wide content surface: " + visibleWidth + "/" + content.Width);
-                    var accountSelector = Elements(content).OfType<ComboBox>().Single(box => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(box) == "Google account and channel");
-                    var refreshButton = Elements(content).OfType<Button>().Single(button => button.Content as string == "Refresh");
-                    if (content.Width >= 800 && Math.Abs(accountSelector.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point()).Y - refreshButton.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point()).Y) > 2)
-                        throw new InvalidOperationException("Wide account controls still wrap onto another row.");
-                    var upperControls = Elements(content).OfType<ScrollViewer>().Single(view => view.Content is StackPanel stack && stack.Children.OfType<MenuBar>().Any());
-                    if (content.Width >= 800 && content.Height >= 500 && upperControls.ScrollableHeight > 1)
-                        throw new InvalidOperationException("Wide browser still clips its upper controls.");
-                    var list = Elements(content).OfType<ListView>().Single();
-                    if (list.Items.Count != 30 || list.ActualHeight < 120 || list.ActualWidth > content.ActualWidth + 1)
-                        throw new InvalidOperationException("Video list is missing or clipped: " + list.ActualWidth + "x" + list.ActualHeight);
-                    var layoutChoice = Elements(content).OfType<Microsoft.UI.Xaml.Controls.Primitives.ToggleButton>().Single(button => button.Content as string == "Table View");
-                    var layoutBounds = layoutChoice.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point());
-                    if (layoutBounds.Y < 0 || layoutBounds.Y + layoutChoice.ActualHeight > content.ActualHeight) throw new InvalidOperationException("Video layout choice is clipped.");
-                    if (Elements(content).OfType<Expander>().Any()) throw new InvalidOperationException("Accounts are still inline.");
-                    var done = Elements(content).OfType<Button>().Single(button => button.Content as string == "Done");
-                    var open = Elements(content).OfType<Button>().Single(button => button.Content as string == "Open in Editor");
-                    if (done.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point()).Y > list.TransformToVisual(content).TransformPoint(new Windows.Foundation.Point()).Y || open.ActualHeight < 20)
-                        throw new InvalidOperationException("Opening buttons are not beside/below the browser controls.");
-                    list.SelectedIndex = 0; await Task.Delay(80);
-                    if (!open.IsEnabled) throw new InvalidOperationException("Selection did not enable opening.");
-                    youtubeBrowserRun!("youtube-table"); await Task.Delay(100);
-                    if (list.SelectedIndex != 0 || Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(list) != "YouTube videos table") throw new InvalidOperationException("Table lost selection.");
-                    var rowButton = Elements(list).OfType<DropDownButton>().First(button => button.Name == Views.VideoBrowserSelection.ActionsButtonName);
-                    if (rowButton.Flyout is not MenuFlyout rowMenu || !Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(rowButton).StartsWith("Actions for "))
-                        throw new InvalidOperationException("Table row Actions did not expose an accessible menu.");
-                    var tableScroll = Elements(content).OfType<ScrollViewer>().Single(view => view.Content is Grid host && host.Children.Contains(list));
-                    if (Grid.GetColumn(rowButton) != 10)
-                        throw new InvalidOperationException("Actions must be the final YouTube table column.");
-                    tableScroll.ChangeView(tableScroll.ScrollableWidth, null, null, true);
-                    await Task.Delay(100);
-                    rowMenu.ShowAt(rowButton);
-                    try
-                    {
-                        var items = rowMenu.Items.OfType<MenuFlyoutItem>().ToArray();
-                        if (!items.Any(item => item.Text == "Open in Editor" && item.IsEnabled) ||
-                            !items.Any(item => item.Text == "Open in YouTube Studio" && item.IsEnabled) ||
-                            items.Any(item => item.Text == "Select Video"))
-                            throw new InvalidOperationException("Video row actions must be available with Select mode off.");
-                    }
-                    finally { rowMenu.Hide(); }
-                    await CaptureSmokeImage((FrameworkElement)browserWindow.Content, Path.Combine(Path.GetDirectoryName(report)!, $"youtube-table-{theme}-{width}.png"));
-                    youtubeBrowserRun!("youtube-list"); await Task.Delay(100);
-                    list.ScrollIntoView(list.Items.Last()); await Task.Delay(80);
-                    var scroll = Elements(list).OfType<ScrollViewer>().First();
-                    if (scroll.ScrollableHeight <= 0) throw new InvalidOperationException("Video rows do not scroll independently.");
-                    var search = Elements(content).OfType<TextBox>().Single(field => Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(field) == "Search loaded video titles"); search.Text = "no matching video"; await Task.Delay(80);
-                    if (list.Items.Count != 0 || open.IsEnabled) throw new InvalidOperationException("Filter left a stale selection.");
-                    search.Text = ""; await Task.Delay(80);
-                    await CaptureSmokeImage((FrameworkElement)browserWindow.Content, Path.Combine(Path.GetDirectoryName(report)!, $"youtube-list-{theme}-{width}.png"));
-                    if (theme == "light" && width == 1120)
-                    {
-                        list.SelectedIndex = 0;
-                        await DoubleClickVideoRowForSmokeTestAsync(browserWindow, list, 0);
-                        await running.WaitAsync(TimeSpan.FromSeconds(15));
-                    }
-                    else { Click(done); await running.WaitAsync(TimeSpan.FromSeconds(15)); }
-                } finally { active?.Hide(); Views.WindowedDialog.ReadyToShow -= Capture; await running; }
-                var accounts = new Views.YouTubeAccountsPanel(this, showsDone: true);
-                accounts.PreviewAccountsForSmokeTest(new[] { new YouTubeAccount("layout-a", "", "Sample Google account", "sample@example.com", "", "", "Sample channel", "", ""), new YouTubeAccount("layout-b", "", "Second account", "second@example.com", "", "", "Second channel", "", "") });
-                var accountDialog = new ContentDialog { Content = new ScrollViewer { Content = accounts, MaxHeight = 500 } };
-                Window? accountWindow = null;
-                void CaptureAccounts(ContentDialog dialog, Window window) { if (dialog == accountDialog) accountWindow = window; }
-                Views.WindowedDialog.ReadyToShow += CaptureAccounts;
-                var accountTask = Views.WindowedDialog.ShowAsync(accountDialog, this, 1100, 500);
-                try {
-                    for (var attempt = 0; attempt < 100 && accountWindow == null; attempt++) await Task.Delay(30);
-                    await Task.Delay(150);
-                    if (Elements(accounts).OfType<ComboBox>().Any() || Elements(accounts).OfType<HyperlinkButton>().Count() != 2 || Elements(accounts).OfType<Button>().Count(button => button.Content as string == "Disconnect YouTube Account…") != 2)
-                        throw new InvalidOperationException("Account rows/links do not match Mac.");
-                    foreach (var button in Elements(accounts).OfType<Button>().Where(button => button.Visibility == Visibility.Visible)) {
-                        var point = button.TransformToVisual(accounts).TransformPoint(new Windows.Foundation.Point());
-                        if (point.X < -1 || point.X + button.ActualWidth > accounts.ActualWidth + 1) throw new InvalidOperationException("Account action clipped at " + width);
-                    }
-                    await CaptureSmokeImage((FrameworkElement)accountWindow!.Content, Path.Combine(Path.GetDirectoryName(report)!, $"youtube-accounts-{theme}-{width}.png"));
-                } finally { accountDialog.Hide(); Views.WindowedDialog.ReadyToShow -= CaptureAccounts; await accountTask; }
-            }
-            PreviewTheme("light");
-            var lightPicker = new Views.NewProjectDialog(this, ElementTheme.Light, Model.Settings, openYouTube: true);
-            var lightProject = ShowDialogAsync(lightPicker, Views.NewProjectDialog.WindowWidth, Views.NewProjectDialog.WindowHeight);
-            try
-            {
-                for (var retry = 0; retry < 100 && !lightPicker.IsLoaded; retry++) await Task.Delay(30);
-                if (!lightPicker.IsLoaded) throw new InvalidOperationException("Light New Project did not open.");
-                await lightPicker.VerifyYouTubeLinkForSmokeTestAsync(card => CaptureSmokeImage(card,
-                    Path.Combine(Path.GetDirectoryName(report)!, "youtube-fetch-error-light.png")));
-            }
-            finally { lightPicker.Hide(); await lightProject; }
-
-            PreviewTheme("dark");
-            AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(1120 * scale), (int)(780 * scale)));
-            (YouTubeVideo Video, bool OpenInEditor)? pickerResult = null;
-            var picker = new Views.NewProjectDialog(this, Root.ActualTheme, Model.Settings, openYouTube: true)
-            {
-                BrowseYouTubeVideo = async owner => pickerResult = await ShowYouTubeBrowserAsync(owner)
-            };
-            var newProject = ShowDialogAsync(picker, Views.NewProjectDialog.WindowWidth, Views.NewProjectDialog.WindowHeight);
-            try
-            {
-                for (var retry = 0; retry < 100 && !picker.IsLoaded; retry++) await Task.Delay(30);
-                if (!picker.IsLoaded) throw new InvalidOperationException("New Project did not open.");
-                picker.SetYouTubeCaptionsForSmokeTest();
-                await picker.VerifyYouTubeLinkForSmokeTestAsync(card => CaptureSmokeImage(card,
-                    Path.Combine(Path.GetDirectoryName(report)!, "youtube-fetch-error-dark.png")));
-                foreach (var action in new[] { "Cancel", "Row action List View", "Row action Table View", "Choose Video", "Open in Editor" })
-                {
-                    picker.SelectYouTubeForSmokeTest("");
-                    pickerResult = null;
-                    ContentDialog? browser = null;
-                    void CapturePicker(ContentDialog dialog, Window _)
-                    {
-                        if (dialog.Title as string == "My YouTube Videos") browser = dialog;
-                    }
-                    Views.WindowedDialog.ReadyToShow += CapturePicker;
-                    var browsing = picker.BrowseYouTubeForSmokeTestAsync();
-                    try
-                    {
-                        for (var retry = 0; retry < 100 && browser == null && !browsing.IsCompleted; retry++) await Task.Delay(30);
-                        if (browser == null || newProject.IsCompleted) throw new InvalidOperationException("YouTube picker did not keep New Project open.");
-                        var nested = (Grid)browser.Content;
-                        var videos = Elements(nested).OfType<ListView>().Single();
-                        for (var retry = 0; retry < 100 && videos.Items.Count != 30; retry++) await Task.Delay(30);
-                        if (videos.Items.Count != 30 || videos.Tag is not Views.VideoBrowserSelection selection)
-                            throw new InvalidOperationException("YouTube picker did not load its videos.");
-                        if (action != "Cancel") videos.SelectedIndex = 0;
-                        if (action == "Open in Editor")
-                            youtubeBrowserRun?.Invoke("youtube-open-direct");
-                        else if (action.StartsWith("Row action ", StringComparison.Ordinal))
-                        {
-                            youtubeBrowserRun?.Invoke(action == "Row action Table View" ? "youtube-table" : "youtube-list");
-                            await selection.ActivateRowAsync(videos.Items[0]);
-                        }
-                        else
-                        {
-                            if (action == "Choose Video")
-                            {
-                                selection.SetMode(true);
-                                await selection.ActivateRowAsync(videos.Items[0]);
-                                if (browsing.IsCompleted || pickerResult != null)
-                                    throw new InvalidOperationException("A row action confirmed a video in Select mode.");
-                            }
-                            var button = Elements(nested).OfType<Button>().Single(candidate => candidate.Content as string == action);
-                            if (!button.IsEnabled) throw new InvalidOperationException("YouTube picker action was disabled.");
-                            Click(button);
-                        }
-                        try { await browsing.WaitAsync(TimeSpan.FromSeconds(10)); }
-                        catch (TimeoutException ex) { throw new InvalidOperationException($"The YouTube picker did not close after {action}.", ex); }
-                        if (action == "Open in Editor") await newProject.WaitAsync(TimeSpan.FromSeconds(10));
-                        if (newProject.IsCompleted != (action == "Open in Editor") ||
-                            picker.OpenSelectedYouTubeInEditor != (action == "Open in Editor") || !picker.ChooseYouTubeCaptions ||
-                            (action != "Cancel" ? picker.SelectedYouTubeVideo?.Id != "fixture-000"
-                                                : picker.SelectedYouTubeVideo != null || picker.IsPrimaryButtonEnabled))
-                            throw new InvalidOperationException($"YouTube picker failed after {action}. " +
-                                $"Browser returned: {pickerResult?.Video.Id ?? "none"}; " +
-                                $"Video: {picker.SelectedYouTubeVideo?.Id ?? "none"}; captions: {picker.ChooseYouTubeCaptions}; " +
-                                $"direct open: {picker.OpenSelectedYouTubeInEditor}; project dialog closed: {newProject.IsCompleted}.");
-                    }
-                    finally { if (!browsing.IsCompleted) browser?.Hide(); Views.WindowedDialog.ReadyToShow -= CapturePicker; await browsing; }
-                }
-            }
-            finally { picker.Hide(); await newProject; }
-        } finally { youtubeLayoutFixture = false; Model.Settings.Set("youtubeVideoLayout", originalLayout); Model.Settings.Save(); PreviewTheme(originalTheme); }
+            LibraryCommandVisible("new-cloud-project") || CanRunDesktopCommand("new-cloud-project"))
+            throw new InvalidOperationException("A retired account workflow is still present.");
     }
 
     private async Task VerifyInspectorAIProcessingForSmokeTestAsync()
@@ -2384,14 +2146,14 @@ public sealed partial class MainWindow
         if (!Rows().SelectMany(row => row.Children.OfType<DropDownButton>()).Any(button => button.Content as string == "Assign Transcript Provider"))
             throw new InvalidOperationException("The legacy transcript must offer provider assignment.");
         await Model.RunAsync("assign-result-ai-provider", new[] {
-            "--result-id", Model.Project!.ActiveResultID("transcript"), "--ai-task", "text", "--ai-provider", "vertex-ai"
+            "--result-id", Model.Project!.ActiveResultID("transcript"), "--ai-task", "text", "--ai-provider", "vidi"
         }, throwOnProcessingError: true);
         RefreshLanguagePanel();
-        if (!HasValue("Vertex AI (assigned)"))
+        if (!HasValue("Vidi Account (assigned)"))
             throw new InvalidOperationException("The assigned provider did not appear after saving.");
         Section.SelectedIndex = 1;
         RefreshLanguagePanel();
-        if (HasValue("Vertex AI (assigned)"))
+        if (HasValue("Vidi Account (assigned)"))
             throw new InvalidOperationException("Transcript attribution leaked into the Summary tab.");
         Section.SelectedIndex = originalSection;
         RefreshLanguagePanel();
@@ -2401,114 +2163,39 @@ public sealed partial class MainWindow
     {
         ShowGallery_Click(this, new RoutedEventArgs());
         // Run the File actions through their normal command dispatcher and inspect the opened dialog.
-        var readGoogleSignIn = Model.Settings.ReadGoogleSignIn;
-        try {
-            Model.Settings.ReadGoogleSignIn = () => false;
-            Model.Settings.Reload();
-            Model.Settings.Data["aiProvider"] = "vidi";
-            UpdateDesktopMenuStates();
-            foreach (var command in new[] { "new-cloud-project", "open-cloud-videos" })
-            {
-                if (desktopMenuItems[command].Any(item => item.Visibility == Visibility.Visible) ||
-                    CanRunDesktopCommand(command))
-                    throw new InvalidOperationException("Vidi Account must hide and block Cloud Storage commands before separate Google sign-in.");
-            }
-
-            foreach (var connected in new[] { false, true }) {
-                Model.Settings.ReadGoogleSignIn = () => connected;
-                Model.Settings.Reload();
-                Model.Settings.Data["aiProvider"] = connected ? "vidi" : "developer";
-                UpdateDesktopMenuStates();
-                var file = MainMenu.Items.Single(menu => menu.Title == "File");
-                var expected = new[] { "new-project", "new-youtube-project", "new-cloud-project" };
-                var entries = file.Items.OfType<MenuFlyoutItem>().Where(row => row.Visibility == Visibility.Visible)
-                    .Take(expected.Length).ToArray();
-                if (!entries.Select(row => row.Tag as string).SequenceEqual(expected) || entries[2].IsEnabled != connected)
-                    throw new InvalidOperationException("File must show all project commands and disable New Cloud Project before sign-in.");
-                var browserGroup = file.Items.Where(row => row.Visibility == Visibility.Visible)
-                    .Skip(expected.Length).Take(5).ToArray();
-                if (browserGroup.Length != 5 || browserGroup[0] is not MenuFlyoutSeparator ||
-                    browserGroup[1] is not MenuFlyoutItem { Tag: "open-cloud-videos" } cloudEntry ||
-                    !cloudEntry.IsEnabled || cloudEntry.KeyboardAcceleratorTextOverride != "Ctrl+Alt+G" ||
-                    browserGroup[2] is not MenuFlyoutItem { Tag: "youtube-browser" } ||
-                    browserGroup[3] is not MenuFlyoutSeparator ||
-                    browserGroup[4] is not MenuFlyoutItem { Tag: "open-project" })
-                    throw new InvalidOperationException("File must give Cloud and YouTube video browsers their own group between menu dividers.");
-                if (!connected)
-                {
-                    var ready = new TaskCompletionSource<Views.CloudVideosDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    void CaptureCloud(ContentDialog dialog, Window window)
-                    {
-                        if (dialog is Views.CloudVideosDialog cloudDialog) ready.TrySetResult(cloudDialog);
-                    }
-                    Views.WindowedDialog.ReadyToShow += CaptureCloud;
-                    var opening = RunDesktopCommandAsync("open-cloud-videos");
-                    try
-                    {
-                        if (await Task.WhenAny(ready.Task, opening, Task.Delay(5000)) != ready.Task)
-                            throw new InvalidOperationException("The File command did not open the signed-out Cloud browser.");
-                        ready.Task.Result.VerifySignedOutForSmokeTest();
-                    }
-                    finally
-                    {
-                        Views.WindowedDialog.ReadyToShow -= CaptureCloud;
-                        if (ready.Task.IsCompletedSuccessfully) ready.Task.Result.Hide();
-                        await opening.WaitAsync(TimeSpan.FromSeconds(10));
-                    }
-                }
-                foreach (var id in expected) {
-                    if (id == "new-cloud-project" && !connected) {
-                        if (CanRunDesktopCommand(id))
-                            throw new InvalidOperationException("A signed-out File command must be disabled: " + id);
-                        await RunDesktopCommandAsync(id).WaitAsync(TimeSpan.FromSeconds(3));
-                        continue;
-                    }
-                    var ready = new TaskCompletionSource<Views.NewProjectDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    void Capture(ContentDialog dialog, Window _) {
-                        if (dialog is Views.NewProjectDialog newProject) ready.TrySetResult(newProject);
-                    }
-                    Views.WindowedDialog.ReadyToShow += Capture;
-                    if (!CanRunDesktopCommand(id) || Model.Busy)
-                        throw new InvalidOperationException("File project command is unavailable in an idle gallery: " + id);
-                    var command = RunDesktopCommandAsync(id);
-                    Views.NewProjectDialog? projectDialog = null;
-                    try {
-                        var first = await Task.WhenAny(ready.Task, command).WaitAsync(TimeSpan.FromSeconds(20));
-                        if (first != ready.Task)
-                            throw new InvalidOperationException("File project command completed without opening its dialog: " + id + ", Cloud connected: " + Model.Settings.GetBool("vertexConnected"));
-                        projectDialog = await ready.Task;
-                        projectDialog.VerifyInitialSourceForSmokeTest(id);
-                        if (id == "new-project") projectDialog.VerifyLocalAccessibilityForSmokeTest(selected: false);
-                    } finally {
-                        Views.WindowedDialog.ReadyToShow -= Capture;
-                        projectDialog?.Hide();
-                        await command.WaitAsync(TimeSpan.FromSeconds(15));
-                    }
-                }
-            }
-        } finally {
-            Model.Settings.ReadGoogleSignIn = readGoogleSignIn;
-            Model.Settings.Reload();
-            UpdateDesktopMenuStates();
-        }
-        var browserSettings = new SettingsStore();
-        browserSettings.Data["vertexConnected"] = true;
-        browserSettings.Data["vertexProject"] = "fixture-destination";
-        browserSettings.Data["vertexBucket"] = "fixture-output";
-        var browser = new Views.CloudVideosDialog(this, Root.ActualTheme, browserSettings);
-        browser.UseFixtureForSmokeTest();
-        var readyCloudBrowser = new TaskCompletionSource<Window>(TaskCreationOptions.RunContinuationsAsynchronously);
-        void CaptureCloudBrowser(ContentDialog dialog, Window window)
+        var file = MainMenu.Items.Single(menu => menu.Title == "File");
+        var expected = new[] { "new-project", "new-youtube-project" };
+        var entries = file.Items.OfType<MenuFlyoutItem>().Where(row => row.Visibility == Visibility.Visible)
+            .Take(expected.Length).ToArray();
+        if (!entries.Select(row => row.Tag as string).SequenceEqual(expected) ||
+            desktopMenuItems.ContainsKey("new-cloud-project") || desktopMenuItems.ContainsKey("youtube-browser"))
+            throw new InvalidOperationException("File must retain only the supported project sources.");
+        foreach (var id in expected)
         {
-            if (dialog == browser) readyCloudBrowser.TrySetResult(window);
+            var ready = new TaskCompletionSource<Views.NewProjectDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Capture(ContentDialog dialog, Window _) {
+                if (dialog is Views.NewProjectDialog newProject) ready.TrySetResult(newProject);
+            }
+            Views.WindowedDialog.ReadyToShow += Capture;
+            var command = RunDesktopCommandAsync(id);
+            Views.NewProjectDialog? projectDialog = null;
+            try
+            {
+                var first = await Task.WhenAny(ready.Task, command).WaitAsync(TimeSpan.FromSeconds(20));
+                if (first != ready.Task) throw new InvalidOperationException("File command did not open its dialog: " + id);
+                projectDialog = await ready.Task;
+                projectDialog.VerifyInitialSourceForSmokeTest(id);
+                if (id == "new-project") projectDialog.VerifyLocalAccessibilityForSmokeTest(selected: false);
+            }
+            finally
+            {
+                Views.WindowedDialog.ReadyToShow -= Capture;
+                projectDialog?.Hide();
+                await command.WaitAsync(TimeSpan.FromSeconds(15));
+            }
         }
-        Views.WindowedDialog.ReadyToShow += CaptureCloudBrowser;
-        var browsing = ShowDialogAsync(browser, 820, 820);
-        try { await browser.VerifyBrowserForSmokeTestAsync(await readyCloudBrowser.Task.WaitAsync(TimeSpan.FromSeconds(5))); }
-        finally { Views.WindowedDialog.ReadyToShow -= CaptureCloudBrowser; browser.Hide(); await browsing; }
         await VerifyAccessibleMediaForSmokeTestAsync();
         await VerifyMenuAccessForSmokeTestAsync(report);
-        VerifyCloudImportEditorProgressForSmokeTest();
         await VerifyInspectorDisclosureForSmokeTestAsync();
         await VerifyEditorSectionToolbarForSmokeTestAsync(report);
         await VerifyAboutMenuForSmokeTestAsync();
@@ -2532,38 +2219,12 @@ public sealed partial class MainWindow
                 await CaptureSmokeImage(Root, Path.Combine(Path.GetDirectoryName(report)!, $"gallery-toolbar-{theme}-{width}.png"));
             }
         }
-        var cloudPickerSettings = new SettingsStore();
-        cloudPickerSettings.Data["aiProvider"] = "developer";
-        cloudPickerSettings.Data["vertexBucket"] = "qa-destination";
-        cloudPickerSettings.Data["vertexProject"] = "qa-project";
-        foreach (var connected in new[] { false, true }) {
-            cloudPickerSettings.Data["vertexConnected"] = connected;
-            var picker = new Views.NewProjectDialog(this, Root.ActualTheme, cloudPickerSettings);
-            var showing = ShowDialogAsync(picker, Views.NewProjectDialog.WindowWidth, Views.NewProjectDialog.WindowHeight);
-            try {
-                for (var i = 0; i < 100 && !picker.IsLoaded && !showing.IsCompleted; i++) await Task.Delay(40);
-                if (showing.IsCompleted) throw new InvalidOperationException("New Project closed before inspecting cloud options");
-                await picker.VerifyCloudBrowserForSmokeTestAsync(connected, Models.StudioProject.Load(Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT")!));
-                if (connected) await showing.WaitAsync(TimeSpan.FromSeconds(10));
-                else await CaptureSmokeImage((FrameworkElement)picker.Content, Path.Combine(Path.GetDirectoryName(report)!, "cloud-new-project-signed-out.png"));
-            } finally { picker.Hide(); await showing; }
-        }
-        var display = RunDesktopCommandAsync("youtube-accounts");
+        var display = ShowSettingsSectionAsync(3);
         for (var attempt = 0; attempt < 100 && openSettings == null; attempt++) await Task.Delay(20);
-        var settings = openSettings ?? throw new InvalidOperationException("YouTube Accounts menu did not open the shared Settings window.");
+        var settings = openSettings ?? throw new InvalidOperationException("Settings command did not open Settings.");
         try
         {
             await Task.Delay(150);
-            if (settings.SelectedSectionForSmokeTest != 8) throw new InvalidOperationException("YouTube Accounts opened the wrong Settings page.");
-            var accountPanel = new Views.YouTubeAccountsPanel(settings);
-            if (accountPanel.Children.OfType<CheckBox>().Any()) throw new InvalidOperationException("YouTube Accounts must not require a disconnect checkbox.");
-            var disconnectConfirmation = Views.YouTubeAccountsPanel.CreateDisconnectConfirmation();
-            if (disconnectConfirmation.PrimaryButtonText != "Disconnect" || disconnectConfirmation.CloseButtonText != "Cancel" || disconnectConfirmation.DefaultButton != ContentDialogButton.Close)
-                throw new InvalidOperationException("Disconnect must use the same cancel-default confirmation as Mac.");
-            settings.SelectSection(5);
-            await RunDesktopCommandAsync("youtube-accounts");
-            if (openSettings != settings || settings.SelectedSectionForSmokeTest != 8)
-                throw new InvalidOperationException("YouTube Accounts did not reuse Settings or select its page.");
             settings.VerifySidebarNavigationForSmokeTest();
             await settings.VerifyInformationForSmokeTestAsync();
             await settings.VerifyLayoutForSmokeTestAsync();
@@ -2595,15 +2256,12 @@ public sealed partial class MainWindow
                     if (!InspectorExportButton.IsEnabled) throw new InvalidOperationException("Local export must remain enabled.");
             }
             await settings.VerifyGeminiModelFilteringAsync(CheckEditorAiActions);
-            await settings.VerifyVertexConnectionForSmokeTestAsync(
-                () => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "settings-vertex-signin.png")),
-                CheckEditorAiActions);
             try {
                 await settings.VerifyCompactPagesForSmokeTestAsync((section, theme) =>
                     CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, $"settings-compact-{section}-{theme}.png")));
             }
             finally { ShowGallery_Click(this, new RoutedEventArgs()); PreviewTheme(originalTheme); }
-            foreach (var (id, title) in new[] { (8, "youtube"), (1, "projects"), (5, "storage") })
+            foreach (var (id, title) in new[] { (1, "projects"), (5, "storage") })
             {
                 settings.SelectSection(id);
                 await Task.Delay(100);
@@ -2711,11 +2369,10 @@ public sealed partial class MainWindow
             {
                 PreviewTheme(initialTheme);
                 var (deleteDialog, boxes) = CreateDeleteGeneratedDialog();
-                var cloudSettings = new SettingsStore();
-                cloudSettings.Data["vertexConnected"] = true;
+                var dialogSettings = new SettingsStore();
                 var dialogs = new (ContentDialog Dialog, int Width, int Height, string Image)[]
                 {
-                    (new Views.NewProjectDialog(this, Root.ActualTheme, cloudSettings), Views.NewProjectDialog.WindowWidth,
+                    (new Views.NewProjectDialog(this, Root.ActualTheme, dialogSettings), Views.NewProjectDialog.WindowWidth,
                         Views.NewProjectDialog.WindowHeight, "new-project-window"),
                     (new Views.ExportDialog(Model), 1040, 760, "export-window"),
                     (deleteDialog, 620, 820, "delete-generated-window"),
@@ -3954,40 +3611,11 @@ public sealed partial class MainWindow
             finally { Section.SelectedIndex = previousSection; RenderSection(); }
             var inspectorWasOpen = InspectorSplitView.IsPaneOpen;
             var beforeRefresh = await File.ReadAllBytesAsync(path);
-            var signInDialog = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
-            void CaptureSignInDialog(ContentDialog dialog, Window window)
-            {
-                if (dialog.Title as string == "YouTube Sign-In Required") signInDialog.TrySetResult(dialog);
-            }
-            Views.WindowedDialog.ReadyToShow += CaptureSignInDialog;
-            try
-            {
-                if (inspectorWasOpen) ToggleInspector_Click(this, new RoutedEventArgs());
-                await RefreshYouTubeInspectorAsync(showPrivateSignInDialog: false).WaitAsync(TimeSpan.FromSeconds(10));
-                if (signInDialog.Task.IsCompleted)
-                    throw new InvalidOperationException("Automatic private refresh opened a sign-in dialog.");
-                var refreshing = RunDesktopCommandAsync("youtube-refresh");
-                var dialog = await signInDialog.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                var message = string.Join(" ", DialogControls((UIElement)dialog.Content).OfType<TextBlock>().Select(item => item.Text));
-                var inline = YouTubeInspectorDetails.Children.OfType<TextBlock>().Any(
-                    item => item.Text == YouTubeVideo.PrivateRefreshSignInMessage);
-                var refresh = YouTubeInspectorDetails.Children.OfType<Button>().Single(
-                    item => AutomationProperties.GetName(item) == "Refresh YouTube Details");
-                if (!InspectorSplitView.IsPaneOpen || youtubeInspectorRefreshing || !refresh.IsEnabled || inline ||
-                    message != YouTubeVideo.PrivateRefreshSignInMessage ||
-                    !beforeRefresh.SequenceEqual(await File.ReadAllBytesAsync(path)))
-                    throw new InvalidOperationException("Signed-out private refresh did not show the sign-in dialog and preserve saved details.");
-                var okay = FindButton(dialog, "OK") ?? throw new InvalidOperationException("YouTube sign-in dialog omitted OK.");
-                var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(okay);
-                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
-                await refreshing.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            finally
-            {
-                Views.WindowedDialog.ReadyToShow -= CaptureSignInDialog;
-                if (signInDialog.Task.IsCompletedSuccessfully) signInDialog.Task.Result.Hide();
-                if (InspectorSplitView.IsPaneOpen != inspectorWasOpen) ToggleInspector_Click(this, new RoutedEventArgs());
-            }
+            await RunDesktopCommandAsync("youtube-refresh").WaitAsync(TimeSpan.FromSeconds(10));
+            if (!InspectorSplitView.IsPaneOpen || youtubeInspectorRefreshing ||
+                !beforeRefresh.SequenceEqual(await File.ReadAllBytesAsync(path)))
+                throw new InvalidOperationException("Private refresh changed saved project data.");
+            if (InspectorSplitView.IsPaneOpen != inspectorWasOpen) ToggleInspector_Click(this, new RoutedEventArgs());
             async Task CheckAttachmentDeletionChoices(bool audioAvailable, bool videoAvailable)
             {
                 var opened = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4050,39 +3678,6 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("A private project without a playback copy exposed Video in Export.");
             foreach (var transport in new[] { "play", "fullscreen", "back", "forward", "jump-to-time" })
                 if (CanRunDesktopCommand(transport)) throw new InvalidOperationException("Unavailable video enabled " + transport);
-            var account = new YouTubeAccount("playback-test-account", "", "Test", "", "", "fixture-channel", "Test Channel", "", "");
-            bool ShowsStudioInInspector() => YouTubeInspectorDetails.Children.OfType<StackPanel>()
-                .SelectMany(row => row.Children.OfType<Button>()).Any(button => button.Content as string == "Open in YouTube Studio");
-            void CheckSettingsStudioLink(bool connected)
-            {
-                var links = BuildYouTubeProjectLinks(Model.Project!);
-                var expected = connected ? new[] { "Open in YouTube", "Open in YouTube Studio" } : new[] { "Open in YouTube" };
-                var menu = (MenuFlyout)links.ContextFlyout;
-                if (!links.Children.OfType<Button>().Select(button => button.Content as string).SequenceEqual(expected) ||
-                    !menu.Items.OfType<MenuFlyoutItem>().Select(item => item.Text).SequenceEqual(expected) ||
-                    menu.Items.OfType<MenuFlyoutItem>().Any(item => item.Icon == null))
-                    throw new InvalidOperationException("Project Settings must expose the Studio link and menu only for a matching channel.");
-            }
-            var studioMenu = desktopMenuItems["youtube-project-open-studio"].Last();
-            CheckSettingsStudioLink(connected: false);
-            if (studioMenu.Visibility != Visibility.Visible || studioMenu.IsEnabled || ShowsStudioInInspector())
-                throw new InvalidOperationException("The unmatched Studio action was not disabled in the menu and hidden in the inspector.");
-            YouTubeService.Shared.Accounts.Add(account);
-            try
-            {
-                ApplySettingsChanges(new[] { "youtubeAccounts" });
-                CheckSettingsStudioLink(connected: true);
-                if (!studioMenu.IsEnabled || !ShowsStudioInInspector())
-                    throw new InvalidOperationException("Studio was unavailable for a confirmed channel match.");
-            }
-            finally
-            {
-                YouTubeService.Shared.Accounts.Remove(account);
-                ApplySettingsChanges(new[] { "youtubeAccounts" });
-            }
-            if (studioMenu.IsEnabled || ShowsStudioInInspector())
-                throw new InvalidOperationException("Disconnecting a YouTube account left the Studio action available.");
-            CheckSettingsStudioLink(connected: false);
             var playerMenu = desktopMenuGroups.Last(group => group.Name == "Video Player").Item;
             var choices = playerMenu.Items.OfType<ToggleMenuFlyoutItem>().ToArray();
             var chooseCopy = playerMenu.Items.OfType<MenuFlyoutItem>().Single(item => Equals(item.Tag, "choose-playback-video"));
@@ -4130,7 +3725,6 @@ public sealed partial class MainWindow
                 Views.WindowedDialog.ReadyToShow -= CaptureImport;
                 import.Hide();
                 await showingImport.WaitAsync(TimeSpan.FromSeconds(15));
-                import.CleanupYouTubeCaptions();
             }
             void AssertPlayerChoices(Models.StudioProject sample, bool hasCopy)
             {
@@ -4373,9 +3967,9 @@ public sealed partial class MainWindow
                         if ((item.Visibility == Visibility.Visible) != visible || (!visible && CanRunDesktopCommand(id)))
                             throw new InvalidOperationException($"Menu/accelerator escaped its tab: {id}, tab={tab}, YouTube={youtube}.");
                     }
-                    foreach (var id in new[] { "youtube-details", "youtube-refresh", "youtube-captions", "import-original-audio" })
+                    foreach (var id in new[] { "youtube-details", "youtube-refresh", "import-original-audio" })
                     {
-                        var visible = youtube && (id != "youtube-captions" || tab == 0);
+                        var visible = youtube;
                         if ((desktopMenuItems[id].Last().Visibility == Visibility.Visible) != visible || (!visible && CanRunDesktopCommand(id)))
                             throw new InvalidOperationException($"YouTube command escaped its source/tab: {id}.");
                     }

@@ -8,8 +8,6 @@ import network_activity
 import billing_account
 import sarvam_tts
 import elevenlabs_tts
-import cloud_video
-import vertex_ai
 import gemini_voices
 import gemini_adapter
 import parity
@@ -91,8 +89,9 @@ def config():
         provider = (resolved.get('managedSelections') or {}).get('narration.provider', 'gemini')
         resolved.update(ttsMode=provider if provider in ('gemini', 'sarvam', 'elevenlabs') else 'gemini',
                         managedNarrationSelected=True)
-    if os.environ.get('VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS') == '1':
-        resolved.update(aiProvider='vertex', vertexAuth='signin')
+    if resolved.get('aiProvider') == 'vertex':
+        resolved['aiProvider'] = 'developer'
+    resolved['vertexConnected'] = False
     selected_language = os.environ.get('VIDISTUDIO_OUTPUT_LANGUAGE')
     if selected_language:
         resolved['outputLanguages'] = {key: selected_language for key in ('transcript', 'summary', 'audio_descriptions')}
@@ -100,9 +99,6 @@ def config():
 
 
 def safe_error(exc):
-    disabled = vertex_ai.disabled_api_message(exc)
-    if disabled:
-        return disabled
     details = getattr(exc, 'details', None)
     if details:
         for d in details:
@@ -112,8 +108,6 @@ def safe_error(exc):
     if 'API_KEY_INVALID' in str(exc) or 'API key not valid' in raw_message:
         return 'API key not valid. Please check your Gemini API key in Settings.'
     message = str(exc)
-    vertex_key = os.environ.get("VIDISTUDIO_VERTEX_KEY", "")
-    if vertex_key: message = message.replace(vertex_key, "[redacted]")
     try:
         key = config().get('apiKey')
         if key: message = message.replace(key, '[redacted]')
@@ -411,14 +405,13 @@ def ensure_unique_local_video(library, filename):
             raise ValueError(DUPLICATE_PROJECT_MESSAGE)
 
 
-def ensure_supported_local_video(video, *, cloud=False):
+def ensure_supported_local_video(video):
     try:
         size = Path(video).stat().st_size
     except OSError as exc:
         raise ValueError('VidiStudio could not read the selected video file size.') from exc
-    limit = vertex_ai.MAX_CLOUD_VIDEO_SIZE_BYTES if cloud else MAX_LOCAL_VIDEO_SIZE_BYTES
-    if size > limit:
-        raise ValueError(vertex_ai.CLOUD_VIDEO_SIZE_MESSAGE if cloud else LOCAL_VIDEO_SIZE_MESSAGE)
+    if size > MAX_LOCAL_VIDEO_SIZE_BYTES:
+        raise ValueError(LOCAL_VIDEO_SIZE_MESSAGE)
     return size
 
 
@@ -612,13 +605,10 @@ def ai_stage_label(stage):
 def gemini_client(project=None):
     from google import genai
     cfg = config()
-    if cfg.get('aiProvider') == 'vertex':
-        provider = 'vertex-express' if vertex_ai.express(cfg) else 'vertex-ai'
-        client = vertex_ai.client(cfg, project)
-    else:
-        if not cfg.get('apiKey'): raise ValueError('Add a Gemini API key in Settings first.')
-        provider = 'gemini-developer'
-        client = network_activity.ClientProxy(genai.Client(api_key=cfg['apiKey'], http_options={'timeout': 300000, 'api_version':cfg.get('apiVersion','v1beta')}))
+    if not cfg.get('apiKey'):
+        raise ValueError('Add a Gemini API key in Settings first.')
+    provider = 'gemini-developer'
+    client = network_activity.ClientProxy(genai.Client(api_key=cfg['apiKey'], http_options={'timeout': 300000, 'api_version':cfg.get('apiVersion','v1beta')}))
     if language_results.note_ai_provider(provider):
         emit('Using ' + language_results.AI_PROVIDER_LABELS[provider], activeAIProcessingProvider=provider)
     return client
@@ -643,23 +633,17 @@ def validate_youtube_for_gemini(url):
 
 
 def project_model_stage(cfg, key, project):
-    vertex = cfg.get('aiProvider') == 'vertex'
-    source = 'cloud' if vertex and project and project.get('cloudVideo') else (project or {}).get('sourceType')
-    if not vertex and source == 'cloud':
-        source = 'local'
-    express = vertex and vertex_ai.express(cfg)
+    source = (project or {}).get('sourceType')
     if key in ('transcript', 'youtube_transcript'):
-        audio_model = key == 'transcript' and not express and output_languages.selected(cfg, key) == 'auto'
-        if source == 'cloud':
-            key = 'cloud_video'
-        elif source == 'youtube':
+        audio_model = key == 'transcript' and output_languages.selected(cfg, key) == 'auto'
+        if source == 'youtube':
             if audio_sources.preferences(project)['transcription'] != 'imported':
                 key = 'youtube_transcript'
             else:
                 key = 'youtube_imported_transcript' if audio_model else 'youtube_imported_audio'
         elif (key == 'transcript' and not audio_model) or (key == 'youtube_transcript' and project):
             key = 'local_video'
-    elif source in ('youtube', 'cloud'):
+    elif source == 'youtube':
         key = f'{source}_{key}'
     return key
 
@@ -670,15 +654,11 @@ def client_and_model(kind, project=None):
     if key.startswith('youtube_') and key != 'youtube_transcript':
         key = key.removeprefix('youtube_')
     managed_model = os.environ.get('VIDISTUDIO_MANAGED_AI_MODEL')
-    managed_provider = os.environ.get('VIDISTUDIO_MANAGED_AI_PROVIDER')
+    managed_provider = 'gemini'
     managed_stage = key in ('transcript','youtube_transcript','audio_descriptions','summary','local_video','screen_text','text_rewrite')
-    if managed_model and managed_provider in ('gemini','vertex') and project and managed_stage:
+    if managed_model and managed_provider == 'gemini' and project and managed_stage:
         personal = cfg.get('apiKey')
-        if managed_provider == 'vertex':
-            personal = os.environ.get('VIDISTUDIO_VERTEX_KEY') if cfg.get('vertexAuth') == 'express' else cfg.get('vertexConnected')
         if cfg.get('aiProvider') == 'vidi' or not personal:
-            if vertex_ai.referenced_video(project):
-                raise ValueError('Choose Google sign-in in AI Settings to analyze a Cloud Storage project.')
             stage = 'transcript' if key in ('youtube_transcript','local_video') else key
             slot = project_model_stage(cfg, key, project)
             choices = json.loads(os.environ.get('VIDISTUDIO_MANAGED_AI_MODELS', '[]'))
@@ -690,17 +670,15 @@ def client_and_model(kind, project=None):
             selected = (cfg.get('managedSelections') or {}).get(f'analysis.{managed_provider}.{slot}')
             if selected in choices:
                 managed_model = selected
+            if language_results.note_ai_provider('vidi'):
+                emit('Using ' + language_results.AI_PROVIDER_LABELS['vidi'], activeAIProcessingProvider='vidi')
             return billing_account.ManagedAnalysis(managed_provider,managed_model,stage,project,emit), managed_model
     if cfg.get('aiProvider') == 'vidi' and managed_stage:
         raise ValueError('Sign in to Vidi Account and add available credits to use this AI feature.')
-    video_request = key in ('transcript', 'youtube_transcript', 'summary', 'audio_descriptions')
-    if cfg.get('aiProvider') == 'vertex':
-        model = vertex_ai.model_for(cfg, project_model_stage(cfg, key, project))
-        return gemini_client(project if video_request else None), model
-    if vertex_ai.referenced_video(project) and video_request:
-        raise ValueError('Choose Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video.')
     stage = project_model_stage(cfg, key, project)
-    row = vertex_ai.PROJECT_MODEL_ROWS.get(stage, {})
+    groups = cfg['vertexModelPolicy']['projectModelGroups']
+    row = next((row for group in groups if not group.get('signInOnly')
+                for row in group['rows'] if row['id'] == stage), {})
     fallback = row.get('fallback', row.get('stage', stage))
     model = cfg['models'].get(stage) or cfg['models'].get(fallback)
     if not model:
@@ -856,10 +834,6 @@ def file_expiry(value):
 def reusable_video(root,p,client):
     if isinstance(client,billing_account.ManagedAnalysis):
         return SimpleNamespace(uri='vidi-local:'+str(analysis_source(root,p)),mime_type='video/mp4')
-    if isinstance(client, vertex_ai.VertexSession):
-        return vertex_ai.media(config(), p, analysis_source(root, p))
-    if vertex_ai.referenced_video(p):
-        raise ValueError('Choose Vertex AI with Google sign-in in Settings > AI to analyze this Cloud Storage video.')
     if p.get('sourceType') == 'youtube':
         raise ValueError('YouTube videos use their public link and do not need a Files API upload.')
     source=analysis_source(root,p);ensure_supported_local_video(source)
@@ -1125,7 +1099,7 @@ def _ai_video_once(root, p, stage):
             else:
                 data=[]
                 (root/'transcript').mkdir(parents=True, exist_ok=True)
-                chunk_seconds = 240 if isinstance(client, billing_account.ManagedAnalysis) else 300 if isinstance(client, vertex_ai.VertexSession) else 1200
+                chunk_seconds = 240 if isinstance(client, billing_account.ManagedAnalysis) else 1200
                 for start in range(0,math.ceil(p['duration']),chunk_seconds):
                     chunk=root/'transcript'/f'audio-{start}.wav'
                     emit(f'Creating the transcript from minute {start//60}')
@@ -1137,8 +1111,7 @@ def _ai_video_once(root, p, stage):
         else:
             if youtube: uri=p['youtubeURL'];mime=None
             else:
-                if not isinstance(client, vertex_ai.VertexSession):
-                    ensure_supported_local_video(analysis_source(root,p))
+                ensure_supported_local_video(analysis_source(root,p))
                 emit('Preparing the video for analysis')
                 uploaded=reusable_video(root,p,client);uri=uploaded.uri;mime=uploaded.mime_type
             pair=parity.media_prompt_pair(cfg,key)
@@ -1425,8 +1398,7 @@ def narration_signature(cfg, project=None):
     if cfg.get('ttsMode') == 'sarvam': return sarvam_tts.signature(cfg)
     if cfg.get('ttsMode', 'system') == 'gemini':
         stage = project_model_stage(cfg, 'tts_audio', project)
-        model = (vertex_ai.model_for(cfg, stage) if cfg.get('aiProvider') == 'vertex'
-                 else cfg.get('models', {}).get(stage) or cfg.get('models', {}).get('tts_audio', ''))
+        model = cfg.get('models', {}).get(stage) or cfg.get('models', {}).get('tts_audio', '')
         return f"gemini|{gemini_voices.selection(cfg)[0]}|{model}"
     rate, pitch, volume = speech_controls(cfg)
     if cfg.get('ttsMode') == 'piper':
@@ -3085,8 +3057,6 @@ def export_original_video(root, project, replace_existing=False):
 
 
 def dispatch_project(args, root, p):
-    if args.command in ('cloud-upload','cloud-remove','cloud-rename'):
-        return cloud_video.update(args, root, p, config(), SimpleNamespace(**globals()))
     core = SimpleNamespace(**globals())
     if args.command == 'export-subtitles':
         youtube_playback.check_caption_export(root, p, args.content, args.format, core)
@@ -3188,11 +3158,6 @@ def encode_analysis_copy(root, project):
     source = local(root, project['source'])
     duration = project['duration']
     limit = MAX_LOCAL_VIDEO_SIZE_BYTES
-    cfg = config()
-    if cfg.get('aiProvider') == 'vertex' and vertex_ai.express(cfg):
-        models = cfg.get('vertexExpressModels') or {}
-        limit = min(256_000_000 if models.get(stage, 'gemini-3').startswith('gemini-3') else 15_000_000
-                    for stage in ('youtube_transcript', 'summary', 'audio_descriptions'))
     # Leave room for MP4 tables and encoder variance. Short inputs use a quality cap.
     target = min(limit * 0.8, source.stat().st_size * 0.45)
     total_rate = int(8 * target / duration)
@@ -3251,9 +3216,6 @@ def regenerate_analysis_copy(root, project):
     copy = encode_analysis_copy(root, project)
     fresh = local(root, copy['path'])
     try:
-        cloud = project.get('cloudVideo')
-        if cloud and cloud_video.crc32c(fresh) != cloud.get('crc32c'):
-            raise import_assets.ImportIssue('Couldn’t Create Smaller AI Copy', 'The new encode differs from the uploaded AI copy. Remove the project-owned cloud copy before replacing it.')
         emit('Saving smaller AI copy', progress=0.97)
         check_copy_cancellation()
         project['analysisCopy'] = copy
@@ -3280,11 +3242,11 @@ def regenerate_analysis_copy(root, project):
         raise import_assets.ImportIssue('Couldn’t Replace Smaller AI Copy', 'Close any player that has the AI copy open and try again.') from exc
 
 
-def import_local_video(args, cloud_reference=None):
+def import_local_video(args):
     if not args.video or not args.library: raise ValueError('Import requires --video and --library.')
     reducing = getattr(args, 'smaller_ai_copy', False)
     if not reducing:
-        ensure_supported_local_video(args.video, cloud=args.command in ('cloud-create', 'cloud-import'))
+        ensure_supported_local_video(args.video)
     if args.command != 'cloud-import':
         try:
             ensure_unique_local_video(args.library, args.video.name)
@@ -3307,24 +3269,15 @@ def import_local_video(args, cloud_reference=None):
         # Keep the unpublished manifest below the library scanner's depth.
         with tempfile.TemporaryDirectory(dir=library, prefix='.import-') as staging:
             staged = Path(staging) / 'project'
-            try:
-                write_video_project(args, staged, info, video, duration, cloud_reference, reducing=True)
-                check_copy_cancellation()
-                staged.rename(destination)
-            except BaseException:
-                # Roll back only the generation uploaded by this new project.
-                manifest = staged / 'project.json'
-                if args.command == 'cloud-create' and manifest.is_file():
-                    pending = json.loads(manifest.read_text(encoding='utf-8'))
-                    if pending.get('cloudVideo'):
-                        cloud_video.delete_project_object(config(), pending['id'], pending['cloudVideo'], emit)
-                raise
+            write_video_project(args, staged, info, video, duration, reducing=True)
+            check_copy_cancellation()
+            staged.rename(destination)
     else:
-        write_video_project(args, destination, info, video, duration, cloud_reference, reducing=False)
+        write_video_project(args, destination, info, video, duration, reducing=False)
     emit('Import complete', project=str(destination), progress=1)
 
 
-def write_video_project(args, root, info, video, duration, cloud_reference, *, reducing):
+def write_video_project(args, root, info, video, duration, *, reducing):
     streams = info['streams']
     for folder in ['source','metadata','thumbnails']: (root/folder).mkdir(parents=True,exist_ok=True)
     source='source/'+args.video.name
@@ -3341,10 +3294,6 @@ def write_video_project(args, root, info, video, duration, cloud_reference, *, r
         info['format']['filename'] = source
         p['analysisCopy'] = encode_analysis_copy(root, p)
         emit('Saving smaller AI copy', progress=0.97)
-    if cloud_reference and reducing:
-        p['originalCloudVideo'] = cloud_reference
-    elif cloud_reference:
-        p.update(sourceType='cloud', cloudVideo=cloud_reference)
     language_results.migrate(p, language_results.default_language(config()))
     atomic_json(root/'metadata/probe.json',info); save(root,p)
     if not reducing: emit('Project imported',project=str(root))
@@ -3352,46 +3301,16 @@ def write_video_project(args, root, info, video, duration, cloud_reference, *, r
         thumbnails(root,p)
         cleanup_project_storage(root,p)
         save(root,p)
-        if args.command == 'cloud-create':
-            cloud_video.update(SimpleNamespace(command='cloud-upload'), root, p, config(), SimpleNamespace(**globals()))
-
-
-
-def delete_cloud_project_video(args):
-    owner = args.cloud_owner
-    record = dict(project=args.source_project, bucket=args.source_bucket, object=args.name,
-                  generation=args.source_generation)
-    if not owner or not all(record.values()):
-        raise ValueError('The project has no complete cloud video reference.')
-    root = args.project
-    manifest = root / 'project.json' if root else None
-    if manifest and manifest.is_file():
-        with project_lock(root):
-            project = json.loads(manifest.read_text(encoding='utf-8'))
-            current = project.get('cloudVideo')
-            if current and current.get('ownership') == 'referenced':
-                raise PermissionError('This project references an existing Cloud Storage video.')
-            if project['id'] != owner or not current or any(current.get(key) != value for key, value in record.items()):
-                raise ValueError('The project’s recorded cloud video changed. Refresh the project and retry.')
-            cloud_video.delete_project_object(config(), owner, record, emit)
-            cloud_video.detach_cloud_video(root, project, save)
-    else:
-        cloud_video.delete_project_object(config(), owner, record, emit)
-    emit('Cloud project video removed', cloudProjectVideoDeleted=True)
-
-
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=[*billing_account.COMMANDS,'gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','cloud-projects','cloud-delete-project-video','cloud-object-permissions','cloud-object-rename','cloud-object-delete','cloud-browse','cloud-preview','cloud-list','cloud-import','cloud-create','vertex-connect','vertex-adopt-google-signin','vertex-disconnect','vertex-check','cloud-upload','cloud-rename','cloud-remove','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=[*billing_account.COMMANDS,'gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
     parser.add_argument('--youtube-metadata', type=Path)
-    parser.add_argument('--open-private-youtube', action='store_true')
-    parser.add_argument('--caption-provenance', type=Path)
     parser.add_argument('--output', type=Path); parser.add_argument('--text')
     parser.add_argument('--regenerate-all', action='store_true', help='Regenerate every narration segment using the selected voice after explicit confirmation.')
     parser.add_argument('--component', action='append', choices=['transcript','summary','descriptions','narration','thumbnails','exports','history'], default=[])
@@ -3423,21 +3342,6 @@ def main():
     args=parser.parse_args()
     if args.command in billing_account.COMMANDS:
         billing_account.dispatch(args.command,emit,args.wallet_revision)
-        return
-    if args.command == 'vertex-connect':
-        vertex_ai.sign_in()
-        emit('Google account connected', vertexConnected=True)
-        return
-    if args.command == 'vertex-adopt-google-signin':
-        vertex_ai.save_google_sign_in(sys.stdin.read(8193))
-        emit('Google account connected', vertexConnected=True)
-        return
-    if args.command == 'vertex-disconnect':
-        vertex_ai.disconnect()
-        emit('Google account disconnected', vertexConnected=False)
-        return
-    if args.command == 'vertex-check':
-        emit('Vertex AI connection verified', vertexModels=vertex_ai.catalog(config()))
         return
     if args.language and not (args.command == 'select-overview-language' and args.language == 'project'):
         os.environ['VIDISTUDIO_OUTPUT_LANGUAGE'] = language_results.language(args.language)
@@ -3493,52 +3397,7 @@ def main():
         tls = ssl.create_default_context(cafile=certifi.where())
         from sarvamai import SarvamAI
         emit('VidiStudio is ready',sarvamReady=bool(SarvamAI and sarvam_tts.bundled_models()),python=platform.python_version(),ffmpeg=tool('ffmpeg'),ffprobe=tool('ffprobe'),sslReady=tls.verify_mode == ssl.CERT_REQUIRED and tls.check_hostname); return
-    if args.command == 'cloud-projects':
-        emit('Cloud projects loaded', cloudProjects=cloud_video.accessible_projects(config()))
-        return
-    if args.command == 'cloud-object-permissions':
-        if not args.source_bucket or not args.name:
-            raise ValueError('Choose a bucket video first.')
-        emit('Cloud permissions checked', cloudPermissions=cloud_video.object_permissions(
-            config(), args.source_bucket, args.name, source_project=args.source_project))
-        return
-    if args.command == 'cloud-delete-project-video':
-        delete_cloud_project_video(args)
-        return
-    if args.command in ('cloud-object-rename', 'cloud-object-delete'):
-        cloud_video.manage_bucket_video(config(), args, emit)
-        return
-    if args.command == 'cloud-browse':
-        cfg = config()
-        if args.source_bucket:
-            emit('Bucket files loaded', cloudFiles=cloud_video.bucket_files(cfg, args.source_bucket, args.source_project))
-        else:
-            emit('Project buckets loaded', cloudBuckets=cloud_video.project_buckets(cfg, args.source_project))
-        return
-    if args.command == 'cloud-preview':
-        if not args.source_bucket or not args.name or not args.source_generation:
-            raise ValueError('Choose a bucket video first.')
-        image = cloud_video.preview(config(), args.source_bucket, args.name, args.source_generation,
-                                    vertex_ai.MAX_CLOUD_VIDEO_SIZE_BYTES, SimpleNamespace(**globals()), args.source_project)
-        emit('Thumbnail loaded' if image else 'Thumbnail unavailable',
-             cloudPreview=dict(bucket=args.source_bucket, name=args.name, generation=args.source_generation, thumbnail=image))
-        return
-    if args.command == 'cloud-list':
-        emit('Bucket videos loaded', cloudObjects=cloud_video.video_names(config()))
-        return
-    if args.command == 'cloud-import':
-        if not args.name or not args.library: raise ValueError('Choose a bucket video and project library.')
-        with tempfile.TemporaryDirectory(prefix='vidistudio-cloud-import-') as tmp:
-            cfg = config()
-            source_bucket = args.source_bucket or cfg.get('vertexBucket')
-            if not source_bucket:
-                raise ValueError('Choose a source bucket before importing a Cloud Storage video.')
-            source_cfg = dict(cfg, vertexBucket=source_bucket)
-            args.video, reference = cloud_video.download(source_cfg, args.name, Path(tmp), None if args.smaller_ai_copy else vertex_ai.MAX_CLOUD_VIDEO_SIZE_BYTES, emit,
-                                                         generation=args.source_generation, source_project=args.source_project)
-            import_local_video(args, reference)
-        return
-    if args.command in ('cloud-create','import-video'):
+    if args.command == 'import-video':
         import_local_video(args)
         return
     if not args.project: raise ValueError('--project is required.')
@@ -3586,5 +3445,5 @@ if __name__=='__main__':
     signal.signal(signal.SIGINT, cancel_processing)
     try: main()
     except Exception as exc:
-        emit(safe_error(exc), error=True, **(network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error) | vertex_ai.error_metadata(exc)))
+        emit(safe_error(exc), error=True, **(network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error)))
         sys.exit(1)

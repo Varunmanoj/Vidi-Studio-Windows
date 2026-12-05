@@ -593,6 +593,10 @@
           "title": "Saved result status icons"
         },
         {
+          "id": "youtube-audio-export",
+          "title": "Audio exports for YouTube projects"
+        },
+        {
           "id": "ad-audio-readiness",
           "title": "AD audio readiness by language"
         },
@@ -967,8 +971,8 @@
           "title": "Glossary"
         },
         {
-          "id": "youtube-audio-retrieval",
-          "title": "YouTube audio retrieval"
+          "id": "audio-exports-for-linked-projects",
+          "title": "Audio exports for linked projects"
         },
         {
           "id": "imported-audio-and-online-analysis",

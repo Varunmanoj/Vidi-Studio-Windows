@@ -1,3 +1,15 @@
+## 2026-12-05 — YouTube soundtrack download and export, 1.0.502.0
+
+Audio export for public and unlisted YouTube projects can download the original soundtrack through the bundled engine. The project keeps the verified soundtrack for repeat exports. Supplied audio takes precedence. The Audio tab offers original, narration-only and described audio in WAV, MP3 and M4A. Delete Stored YouTube Data removes saved soundtracks while retaining completed exports.
+
+Built and installed the ARM64 development package on Windows 11 with one package registration and Start entry. The package inspector verified the ARM64 app and its bundled x64 media engine. The installed engine downloaded the live Blender Big Buck Bunny soundtrack, produced all three 597-second AAC exports, reused the cached soundtrack for the mix, and cleared the cache without removing the exports. All 12 packaged linked-project tests, the native YouTube dialog smoke test, and 101 shared menu and layout tests passed. A standalone x64 install and public release were not performed.
+
+## 2026-12-05 — Audio exports for YouTube projects, 1.0.501.0
+
+YouTube-link projects offer original, described and narration-only audio exports. Original and newly mixed audio use an imported original soundtrack or a matching video with sound. Narration-only uses the project's timed narration, and an imported complete mix can be saved independently. The export engine performs no YouTube soundtrack retrieval.
+
+Rebuilt the frozen engine from a clean cache and replaced the Windows 11 ARM64 development package. The installed engine matched the clean build, passed its doctor check and all 11 linked-project tests, and passed the native focused YouTube layout suite for link metadata, soundtrack-dependent control availability and the three export commands. One package and one Start entry remained after installation, a normal window responded, and the superseded development copies were removed. The 101 shared menu and layout tests passed. Broader native appearance and x64 runtime checks were not performed. No public desktop release or documentation deployment.
+
 ## 2026-12-05 — API-key Gemini and public YouTube links, 1.0.500.0
 
 Removed desktop YouTube account sign-in, signed-in catalog and caption downloads, plus Vertex AI and Google Cloud Storage. Existing public/unlisted YouTube data lookups, playback, local caption import and saved work are retained. AI Settings and the inspector use Gemini Developer API or Vidi Account. Old provider preferences fall back to Developer. The 2 GB limit and smaller-copy choices are unchanged. Mac and Windows menu and layout checks pass together.

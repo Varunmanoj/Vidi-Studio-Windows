@@ -7,12 +7,15 @@ from __future__ import annotations
 import contextlib
 import copy
 import hashlib
+import json
 import math
 import re
+import shutil
 import tempfile
 from pathlib import Path
 
 import import_assets
+import youtube_audio
 
 COMMANDS = ['inspect-original-audio', 'import-original-audio', 'set-audio-sources',
             'confirm-original-audio', 'remove-original-audio']
@@ -84,6 +87,57 @@ def transcript_source_summary(rows):
     actual = [row.get('transcriptionAudioSource') or dict(origin='youtube') for row in rows]
     distinct = {(value.get('origin'), value.get('sha256'), value.get('sourceName')) for value in actual}
     return actual[0] if len(distinct) == 1 else dict(origin='mixed', sourceName='Multiple audio sources')
+
+
+def youtube_soundtrack(root, url, core):
+    """Download once per video and retain a verified soundtrack under the project lock."""
+    directory = core.local(root, 'youtube-audio/' + url.rsplit('=', 1)[-1])
+    manifest = directory / 'soundtrack.json'
+    try:
+        asset = json.loads(manifest.read_text(encoding='utf-8'))
+        source = core.local(directory, asset['path'])
+        if (asset['youtubeURL'] == url and source.is_file()
+                and 0 < source.stat().st_size <= youtube_audio.MAX_AUDIO_BYTES
+                and fingerprint(source) == asset['sha256']):
+            core.emit('Using saved YouTube audio', exportProgress=0.25)
+            return source
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+
+    with youtube_audio.soundtrack(url, core.emit) as downloaded:
+        info = core.probe(downloaded)
+        streams = info.get('streams', [])
+        duration = float(info.get('format', {}).get('duration', 0))
+        if (len(streams) != 1 or streams[0].get('codec_type') != 'audio'
+                or not math.isfinite(duration) or duration <= 0):
+            raise ValueError('The downloaded YouTube soundtrack could not be read. Import the original audio instead.')
+        directory.mkdir(parents=True, exist_ok=True)
+        source = core.local(directory, 'soundtrack' + downloaded.suffix)
+        with tempfile.NamedTemporaryFile(dir=directory, suffix='.part', delete=False) as stream:
+            temporary = Path(stream.name)
+        try:
+            shutil.copyfile(downloaded, temporary)
+            digest = fingerprint(temporary)
+            temporary.replace(source)
+            core.atomic_json(manifest, dict(youtubeURL=url, path=source.name, sha256=digest))
+        finally:
+            temporary.unlink(missing_ok=True)
+    return source
+
+
+def remove_youtube_soundtracks(root, core):
+    """Remove managed soundtrack files after the user clears stored YouTube data."""
+    cache = root / 'youtube-audio'
+    if cache.is_symlink() or not cache.is_dir():
+        return
+    for directory in cache.iterdir():
+        if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r'[a-zA-Z0-9_-]{11}', directory.name):
+            continue
+        for path in directory.iterdir():
+            if re.fullmatch(r'soundtrack\.(?:json|webm|m4a|mp4|opus|ogg|aac|mp3|wav)', path.name) and (path.is_symlink() or path.is_file()):
+                path.unlink(missing_ok=True)
+        core.remove_empty_directory(directory)
+    core.remove_empty_directory(cache)
 
 
 @contextlib.contextmanager

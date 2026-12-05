@@ -21,7 +21,8 @@ public sealed partial class ExportDialog
     private string trackCaptionMode = "closed", trackAudioFormat = "m4a";
     private readonly Dictionary<string, string> audioTracks = new(), captionTracks = new(), descriptionTracks = new();
     private readonly HashSet<string> adCaptionTracks = new(), transcriptCaptionTracks = new();
-    private bool SelectingTracks => combineTracks && sidebar.SelectedIndex is 0 or 1;
+    private bool CanSelectTracks => ExportProject?.HasVideoExportSource == true && sidebar.SelectedIndex is 0 or 1;
+    private bool SelectingTracks => combineTracks && CanSelectTracks;
     private bool TrackSelectionValid => owner != null && (sidebar.SelectedIndex == 0 || originalTrack || audioTracks.Count > 0)
         && (sidebar.SelectedIndex != 0 || trackCaptionMode != "open" || transcriptCaptionTracks.Count + adCaptionTracks.Count <= 1)
         && (sidebar.SelectedIndex != 0 || captionTracks.Keys.All(code => !adCaptionTracks.Contains(code) || descriptionTracks.ContainsKey(code)));

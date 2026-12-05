@@ -55,10 +55,13 @@ public sealed partial class ExportDialog : ContentDialog
         this.owner = owner;
         var ready = ExportProject?.HasCompleteExportNarration == true;
         var imported = ExportProject?.ImportedAudioDescription != null;
-        adSource = imported && !ready ? 1 : 0;
+        var fullMix = ExportProject?.ImportedAudioDescription?.Mode == "fullMix";
+        var programAudio = ExportProject?.HasProgramAudioForExport == true;
+        adSource = imported && (!ready || (!programAudio && fullMix)) ? 1 : 0;
         videoAudio = webAudio = ready || imported ? 1 : 0;
         videoCaptions = !ready && !imported && ExportProject?.CanExportText("transcript") == true ? 1 : 0;
-        audioChoice = ready || imported ? 1 : 0;
+        audioChoice = ExportProject?.IsYouTube == true && !programAudio && !fullMix
+            ? (ready ? 2 : 0) : (ready || imported ? 1 : 0);
         textContent = CaptionsOnly ? 0 : Array.FindIndex(TextIds, id => ExportProject?.CanExportText(id) == true);
         if (textContent < 0) textContent = 0;
         Title = "Export";
@@ -81,7 +84,7 @@ public sealed partial class ExportDialog : ContentDialog
             row.Children.Add(new TextBlock { Text = Sections[i], VerticalAlignment = VerticalAlignment.Center });
             sidebar.Items.Add(new ListViewItem { Content = row, MinHeight = 46,
                 HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                Visibility = ExportProject is { IsYouTube: true, HasVideoExportSource: false } && i != 2
+                Visibility = ExportProject?.UsesStandaloneYouTubeAudio == true && i is 0 or 3
                     ? Visibility.Collapsed : Visibility.Visible });
         }
         var scroll = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -107,11 +110,13 @@ public sealed partial class ExportDialog : ContentDialog
             shell.ColumnDefinitions[0].Width = new GridLength(width < 780 ? 170 : 210);
         };
         sidebar.SelectionChanged += (_, _) => BuildPage();
-        sidebar.SelectedIndex = ExportProject is { IsYouTube: true, HasVideoExportSource: false } ? 2 : 0;
+        var audioReady = CanUseAudio(0) || CanUseAudio(1) || CanUseAudio(2);
+        sidebar.SelectedIndex = CaptionsOnly ? (audioReady ? 1 : 2) : 0;
     }
 
 #if DEBUG
     internal StackPanel FooterForSmokeTest => footer;
+    internal bool AudioCategoryForSmokeTest => ((ListViewItem)sidebar.Items[1]).Visibility == Visibility.Visible;
     internal bool VideoCategoryForSmokeTest => ((ListViewItem)sidebar.Items[0]).Visibility == Visibility.Visible;
     internal bool CanSaveForSmokeTest => saveButton.IsEnabled;
     internal bool AudioChoiceForSmokeTest(int index) => CanUseAudio(index);
@@ -200,7 +205,7 @@ public sealed partial class ExportDialog : ContentDialog
         heading.Children.Add(new TextBlock { Text = ExportProject?.Name ?? "No project selected", Opacity = .6,
             TextTrimming = TextTrimming.CharacterEllipsis });
         page.Children.Add(heading);
-        if (section is 0 or 1) {
+        if (CanSelectTracks) {
             var output = new CheckBox { Content = "One File with Selected Tracks", IsChecked = combineTracks };
             output.Checked += (_, _) => { combineTracks = true; BuildPage(); };
             output.Unchecked += (_, _) => { combineTracks = false; BuildPage(); };
@@ -280,6 +285,13 @@ public sealed partial class ExportDialog : ContentDialog
         var labels = new[] { "Original video audio", "Final audio with Audio Description", "Narration audio only" };
         AddChoices("Audio", "Audio to save", labels, audioChoice, index => audioChoice = index, CanUseAudio);
         AddAdSource();
+        if (ExportProject is { IsYouTube: true, HasLocalProgramAudioForExport: false } project)
+            page.Children.Add(new TextBlock
+            {
+                Text = project.CanDownloadYouTubeSoundtrack ? "Original audio source: YouTube" :
+                    "For original audio, import an audio file or attach a matching video with sound in Project Settings.",
+                TextWrapping = TextWrapping.Wrap
+            });
     }
 
     private bool CaptionsOnly => ExportProject?.UsesStandaloneYouTubeAudio == true;
@@ -328,9 +340,16 @@ public sealed partial class ExportDialog : ContentDialog
 
     private bool CanUseVideoAudio(int choice) => ExportProject is { HasVideoExportSource: true } project &&
         (choice == 0 || (adSource == 1 ? project.ImportedAudioDescription != null : project.HasCompleteExportNarration));
-    private bool CanUseAudio(int choice) => ExportProject is { } project && project.HasVideoExportSource && (choice == 0 ? project.HasVideoExportSource && project.HasVideoExportAudio
-        : choice == 1 ? project.HasVideoExportSource && (adSource == 1 ? project.ImportedAudioDescription != null : project.HasCompleteExportNarration)
-        : project.HasCompleteExportNarration);
+    private bool CanUseAudio(int choice) => ExportProject is { } project &&
+        (!project.IsYouTube || double.IsFinite(project.Duration) && project.Duration > 0) && (choice switch
+        {
+            0 => project.HasProgramAudioForExport,
+            1 => !project.HasDescriptionTimingIssues && (adSource == 1
+                ? project.ImportedAudioDescription is { } imported && (!project.IsYouTube || project.HasProgramAudioForExport || imported.Mode == "fullMix")
+                : project.HasCompleteExportNarration && (!project.IsYouTube || project.HasProgramAudioForExport)),
+            2 => project.HasCompleteExportNarration,
+            _ => false
+        });
     private void AddAdSource()
     {
         if (ExportProject is not { } project || project.ImportedAudioDescription == null) return;
@@ -370,7 +389,7 @@ public sealed partial class ExportDialog : ContentDialog
         return model.OnlineReason(request.Command, request.Arguments) == null;
     }
     private void ConnectivityChanged(object? sender, EventArgs e) => UpdatePreview();
-    private bool CanSave() => (!CaptionsOnly || (sidebar.SelectedIndex == 2 && textContent == 0 && textFormat is 0 or 1)) && !awaitingReplacementConfirmation && ConnectionReady() && model.Idle && ExportProject != null && (SelectingTracks ? TrackSelectionValid : (sidebar.SelectedIndex switch
+    private bool CanSave() => (!CaptionsOnly || sidebar.SelectedIndex == 1 || (sidebar.SelectedIndex == 2 && textContent == 0 && textFormat is 0 or 1)) && !awaitingReplacementConfirmation && ConnectionReady() && model.Idle && ExportProject != null && (SelectingTracks ? TrackSelectionValid : (sidebar.SelectedIndex switch
     {
         0 => CanUseVideoAudio(videoAudio) && CanUseCaptions(videoCaptions),
         1 => CanUseAudio(audioChoice),

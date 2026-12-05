@@ -12,6 +12,7 @@ import gemini_voices
 import gemini_adapter
 import parity
 import youtube_metadata
+import youtube_audio
 import youtube_playback
 import process_control
 import audio_sources
@@ -2455,7 +2456,7 @@ def export_program_audio(root, project, described=False, allow_incomplete=False,
             raise ValueError('The source video has no audio track to export.')
         args = [
             tool('ffmpeg'), '-y', '-v', 'error', '-i', source,
-            '-map', '0:a:0', '-vn', *audio_encoding_args(format), '-t', str(project['duration']),
+            '-map', '0:a:0', '-vn', '-af', 'apad', *audio_encoding_args(format), '-t', str(project['duration']),
         ]
         export_type = 'Original Video Audio'
     else:
@@ -2499,7 +2500,7 @@ def export(root,p,audio_only=False,allow_incomplete=False,selectable=False,capti
         )
         return
     args = [tool('ffmpeg'),'-y','-v','error']
-    if p.get('source'): args += ['-i',local(root,p['source'])]
+    if p.get('source') and p.get('sourceType') != 'youtube': args += ['-i',local(root,p['source'])]
     elif audio_only: args += ['-f','lavfi','-i','anullsrc=r=48000:cl=stereo']
     else: raise ValueError('A local source video is required to render an Open Audio Description video. Narration-only export is available now.')
     narration_args, filters = audio_description_mix(root, p, cues, audio_only=audio_only)
@@ -3061,9 +3062,13 @@ def dispatch_project(args, root, p):
     if args.command == 'export-subtitles':
         youtube_playback.check_caption_export(root, p, args.content, args.format, core)
     elif args.command.startswith('export-') or args.command == 'combine-imported-audio':
-        view = youtube_playback.for_video_export(root, p, core)
+        view = youtube_playback.export_view(root, p, args, core)
         if view is not p:
             dispatch_project(args, root, view)
+            if view.get('_youtubeSoundtrackURL') and view.get('_lastCreatedExport'):
+                view.setdefault('exportAudioSources', {})[view['_lastCreatedExport']] = {
+                    'origin': 'youtube', 'youtubeURL': view['_youtubeSoundtrackURL'],
+                }
             for field in ('exports', 'exportMediaInfo', 'exportAudioSources', '_lastCreatedExport'):
                 if field in view and (field != '_lastCreatedExport' or p.get('_exportView')):
                     p[field] = view[field]
@@ -3306,7 +3311,7 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=[*billing_account.COMMANDS,'gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=[*billing_account.COMMANDS,'gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
@@ -3340,6 +3345,11 @@ def main():
     parser.add_argument('--source-generation')
     parser.add_argument('--wallet-revision')
     args=parser.parse_args()
+    if args.command == 'download-youtube-audio':
+        if not args.url or not args.output or not args.output.is_dir():
+            raise ValueError('A YouTube video and an output folder are required.')
+        youtube_audio.download(args.url, args.output, emit)
+        return
     if args.command in billing_account.COMMANDS:
         billing_account.dispatch(args.command,emit,args.wallet_revision)
         return
@@ -3351,7 +3361,6 @@ def main():
             try:
                 with project_lock(project_file.parent):
                     project = json.loads(project_file.read_text(encoding='utf-8'))
-                    youtube_playback.remove_legacy_soundtracks(project_file.parent)
                     changed, removed = youtube_metadata.expire(project_file.parent, project)
                     if changed:
                         save(project_file.parent, project)
@@ -3405,7 +3414,6 @@ def main():
     if args.command in ('copy-results', 'translate-results'):
         language_results.validate_copy_languages(json.loads(args.input.read_text(encoding='utf-8')), translating=args.command == 'translate-results')
     with project_lock(root):
-        youtube_playback.remove_legacy_soundtracks(root)
         p=migrate_project_schema(root,json.loads((root/'project.json').read_text()))
         if args.command in youtube_metadata.ANALYSIS_COMMANDS and youtube_metadata.is_private(p):
             raise ValueError(youtube_metadata.PRIVATE_ANALYSIS_MESSAGE)

@@ -509,7 +509,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY") == "1")
             {
                 await VerifyYouTubeLayoutForSmokeTestAsync(report);
-                await File.WriteAllTextAsync(report, "PASS: Public-link preview and inspector metadata checks passed. Retired account workflows are absent.");
+                await File.WriteAllTextAsync(report, "PASS: Public-link metadata and YouTube soundtrack options in the native export dialog.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY") == "1")
@@ -1394,10 +1394,11 @@ public sealed partial class MainWindow
             var savedType = Model.Project.SourceType;
             Model.Project.SourceType = "youtube";
             var youtubeExport = new Views.ExportDialog(Model);
-            if (youtubeExport.VideoCategoryForSmokeTest || youtubeExport.AudioChoiceForSmokeTest(0) ||
-                youtubeExport.AudioChoiceForSmokeTest(1) || youtubeExport.AudioChoiceForSmokeTest(2) ||
+            if (youtubeExport.VideoCategoryForSmokeTest || !youtubeExport.AudioCategoryForSmokeTest ||
+                youtubeExport.AudioChoiceForSmokeTest(0) || youtubeExport.AudioChoiceForSmokeTest(1) ||
+                !youtubeExport.AudioChoiceForSmokeTest(2) ||
                 youtubeExport.RequestForSmokeTest(2, 0, 1).Command != "export-subtitles")
-                throw new InvalidOperationException("A YouTube link must offer caption exports only.");
+                throw new InvalidOperationException("A YouTube link must offer narration audio and captions and require a source for original audio or a mix.");
             Model.Project.SourceType = savedType;
             var originalName = Model.Project!.Name;
             await Model.RunAsync("rename-project", new[] { "--name", "Renamed native project" });
@@ -2125,6 +2126,44 @@ public sealed partial class MainWindow
         if (LibraryCommandVisible("youtube-browser") || CanRunDesktopCommand("youtube-browser") ||
             LibraryCommandVisible("new-cloud-project") || CanRunDesktopCommand("new-cloud-project"))
             throw new InvalidOperationException("A retired account workflow is still present.");
+
+        var project = Model.Project ?? throw new InvalidOperationException("Missing export fixture.");
+        var savedType = project.SourceType;
+        var savedAudio = project.OriginalAudio;
+        var savedUrl = project.YoutubeURL;
+        var savedChannel = project.YouTubePrivateChannelId;
+        try
+        {
+            project.SourceType = "youtube";
+            project.OriginalAudio = null;
+            project.YouTubePrivateChannelId = "fixture-private-channel";
+            var linkOnly = new Views.ExportDialog(Model, this);
+            if (!linkOnly.AudioCategoryForSmokeTest || linkOnly.VideoCategoryForSmokeTest || linkOnly.AudioChoiceForSmokeTest(0))
+                throw new InvalidOperationException("Linked projects must offer Audio, with Original Video Audio waiting for a source.");
+            project.YoutubeURL = "https://www.youtube.com/watch?v=YE7VzlLtp-4";
+            project.YouTubePrivateChannelId = null;
+            var publicLink = new Views.ExportDialog(Model, this);
+            if (!publicLink.AudioChoiceForSmokeTest(0) || publicLink.VideoCategoryForSmokeTest ||
+                publicLink.RequestForSmokeTest(1, 0, 0).Command != "export-original-audio")
+                throw new InvalidOperationException("A public link must export YouTube audio without exposing Video export.");
+            project.OriginalAudio = new Models.OriginalAudioAsset
+            {
+                Path = project.Source, SourceName = "Fixture soundtrack", Duration = project.Duration
+            };
+            var withSource = new Views.ExportDialog(Model, this);
+            if (!withSource.AudioChoiceForSmokeTest(0) || withSource.VideoCategoryForSmokeTest ||
+                withSource.RequestForSmokeTest(1, 0, 0).Command != "export-original-audio" ||
+                withSource.RequestForSmokeTest(1, 1, 0).Command != "export-described-audio" ||
+                withSource.RequestForSmokeTest(1, 2, 0).Command != "export-audio")
+                throw new InvalidOperationException("Local soundtrack export choices must use their corresponding audio commands.");
+        }
+        finally
+        {
+            project.SourceType = savedType;
+            project.OriginalAudio = savedAudio;
+            project.YoutubeURL = savedUrl;
+            project.YouTubePrivateChannelId = savedChannel;
+        }
     }
 
     private async Task VerifyInspectorAIProcessingForSmokeTestAsync()

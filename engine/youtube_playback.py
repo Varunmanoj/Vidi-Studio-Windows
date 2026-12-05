@@ -7,6 +7,7 @@ import time
 from pathlib import Path
 
 import import_assets
+import parity
 import youtube_metadata
 
 COMMANDS = ('attach-youtube-playback', 'remove-youtube-playback', 'select-youtube-player')
@@ -57,23 +58,6 @@ def local_asset(root, project, core):
     return asset if duration_accepted(asset, expected) and core.local(root, asset['path']).is_file() else None
 
 
-def remove_legacy_soundtracks(root):
-    """Remove only known downloader outputs without following directory links."""
-    cache = root / 'youtube-audio'
-    if cache.is_symlink() or not cache.is_dir():
-        return
-    for directory in cache.iterdir():
-        if directory.is_symlink() or not directory.is_dir() or not re.fullmatch(r'[a-zA-Z0-9_-]{11}', directory.name):
-            continue
-        for path in directory.iterdir():
-            if re.fullmatch(r'soundtrack\.(?:json|webm|m4a|mp4|opus|ogg|aac|mp3|wav)', path.name) and (path.is_symlink() or path.is_file()):
-                path.unlink(missing_ok=True)
-        if not any(directory.iterdir()):
-            directory.rmdir()
-    if not any(cache.iterdir()):
-        cache.rmdir()
-
-
 def analysis_settings(root, project, core):
     return dict(project, audioSources={'transcription': 'youtube'}) if local_asset(root, project, core) else project
 
@@ -112,6 +96,46 @@ def for_video_export(root, project, core):
         raise ValueError('Choose a matching local playback video before exporting this project.') from exc
     return dict(project, source=asset['path'], sourceType='local', hasAudio=any(s.get('codec_type') == 'audio' for s in streams),
                 width=video.get('width', 0), height=video.get('height', 0), duration=duration, _exportView=True)
+
+
+def export_view(root, project, args, core, *, preflight=False):
+    """Resolve the media for this export without changing the project's saved source."""
+    if project.get('sourceType') != 'youtube':
+        return project
+    if args.command == 'export-audio':
+        if not import_assets.duration_of(project):
+            raise ValueError('Read the video duration before exporting narration audio.')
+        return project
+    audio_only = args.command in ('export-original-audio', 'export-described-audio') or (
+        args.command == 'combine-imported-audio' and args.audio_only)
+    if not audio_only:
+        return for_video_export(root, project, core)
+    duration = import_assets.duration_of(project)
+    if not duration:
+        raise ValueError('Read the video duration before exporting audio.')
+    imported = project.get('importedAudioDescription') or {}
+    if args.command == 'combine-imported-audio' and imported.get('mode') == 'fullMix':
+        return dict(project, source=imported['path'], sourceType='local', hasAudio=False, _exportView=True)
+    if local_asset(root, project, core):
+        view = for_video_export(root, project, core)
+        if view['hasAudio']:
+            return dict(view, duration=duration)
+    elif project.get('originalAudio'):
+        core.audio_sources.original_path(root, project, core)
+        return dict(project, source=project['originalAudio']['path'], sourceType='local',
+                    hasAudio=True, _exportView=True)
+    if youtube_metadata.is_private(project):
+        raise ValueError('Import original audio or attach a matching local playback video with sound before exporting.')
+    url = parity.youtube_url(project.get('youtubeURL') or '')
+    if preflight:
+        return project
+    if args.command == 'export-described-audio':
+        core.exportable_narration_cues(root, project, args.allow_incomplete_narration)
+    elif args.command == 'combine-imported-audio' and not imported.get('path'):
+        raise ValueError('Import audio description audio before combining.')
+    source = core.audio_sources.youtube_soundtrack(root, url, core)
+    return dict(project, source=source.relative_to(root).as_posix(), sourceType='local',
+                hasAudio=True, _exportView=True, _youtubeSoundtrackURL=url)
 
 
 def execute(args, root, project, core):

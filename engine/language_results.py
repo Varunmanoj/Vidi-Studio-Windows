@@ -807,7 +807,7 @@ def export_batch(args, root, p, core, dispatch):
         if command == 'export-subtitles':
             core.youtube_playback.check_caption_export(root, view, step.content, step.format, core)
         elif view.get('sourceType') == 'youtube':
-            core.youtube_playback.for_video_export(root, view, core)
+            core.youtube_playback.export_view(root, view, step, core, preflight=True)
         # Validate every job before writing any output.
         required = set()
         if command == 'export-subtitles':

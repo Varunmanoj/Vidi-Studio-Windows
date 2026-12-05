@@ -242,6 +242,7 @@ def execute(args,root,p,e):
         language_results.migrate(p, language_results.default_language(e.config() if hasattr(e, 'config') else {}))
         e.save(root,p);e.emit('YouTube project imported',project=str(root));return
     if command=='clear-youtube-data':
+        e.audio_sources.remove_youtube_soundtracks(root, e)
         removed=youtube_metadata.clear(root,p); e.save(root,p)
         for path in removed: path.unlink(missing_ok=True)
         return

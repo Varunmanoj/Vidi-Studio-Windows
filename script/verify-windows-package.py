@@ -54,7 +54,7 @@ with zipfile.ZipFile(args.package) as package:
     assert machine("VidiStudio.ShellExtension.dll") == expected, "Wrong shell extension architecture"
     for file in ["Assets/sarvam-voices.json", "engine/sarvam_tts.py", "engine/sarvam-voices.json", speech + ".runtimeconfig.json", "engine/vidistudio_engine.py", "engine/windows_speech.py", "engine/mov_accessibility.py", "engine/youtube_playback.py", "engine/process_control.py", "engine/ai-defaults.json", "Assets/youtube.html", "Assets/piper-voices.json", "Assets/Sounds/descend.wav", "Assets/Sounds/Boink3.wav", "Assets/Sounds/ascend.wav", "Assets/Sounds/Buzzer1.wav", "piper/piper.exe", "piper/onnxruntime.dll", "piper/espeak-ng-data/en_dict"]:
         read(file)
-    assert "engine/youtube_audio.py" not in names, "Retired soundtrack downloader packaged"
+    read("engine/youtube_audio.py")
     read("Assets/FFmpeg-GPLv3.txt")
     read("engine-bin/licenses/THIRD-PARTY-LICENSES.txt")
     read("engine-bin/licenses/Piper-MIT.txt")
@@ -103,10 +103,8 @@ with zipfile.ZipFile(args.package) as package:
         read("engine-bin/_internal/ai-defaults.json")
         read("engine-bin/_internal/sarvam-voices.json")
         assert any(name.startswith("engine-bin/_internal/sarvamai-") and name.endswith(".dist-info/METADATA") for name in names), "Missing Sarvam SDK metadata"
-        # License notices include development-only distributions from the build environment.
-        downloader_files = [name for name in names if not name.startswith("engine-bin/licenses/")
-                            and ("yt_dlp" in name or name.lower().endswith("/deno.exe"))]
-        assert not downloader_files, f"Retired downloader packaged: {downloader_files}"
+        assert machine("engine-bin/media/deno.exe") in (expected, 0x8664), "YouTube JavaScript runtime is incompatible with the target"
+        assert any(name.startswith("engine-bin/_internal/yt_dlp_ejs/") and name.endswith(".js") for name in names), "Missing bundled YouTube JavaScript components"
         assert any(name.startswith("engine-bin/") and re.search(r"/python3\d+\.dll$", name) for name in names), "Missing bundled Python runtime"
         print("Bundled engine PE machine:", hex(engine_machine))
     print("PASS:", args.platform, "MSIX manifest, executable architectures, speech host, engine, and player assets")

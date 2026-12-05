@@ -256,7 +256,7 @@ public sealed partial class MainWindow
         dialog.Opened += async (_, _) => await Refresh();
         var outcome = await ShowDialogAsync(dialog, 820, 720);
         if (outcome == ContentDialogResult.Secondary) {
-            var confirmDelete = new ContentDialog { Title = "Delete stored YouTube data?", Content = "Removes fetched details, downloaded captions, imported YouTube caption rows (including edits), and transcript history. Other manually created rows remain. Nothing is deleted on YouTube.", PrimaryButtonText = "Delete Stored YouTube Data", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
+            var confirmDelete = new ContentDialog { Title = "Delete stored YouTube data?", Content = "Removes fetched details, saved YouTube audio, legacy YouTube caption copies and edits, and their transcript history. Completed audio exports and other transcript rows are kept.", PrimaryButtonText = "Delete Stored YouTube Data", CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close };
             if (await ShowDialogAsync(confirmDelete, 650, 400) == ContentDialogResult.Primary) await Model.RunAsync("clear-youtube-data");
             return;
         }

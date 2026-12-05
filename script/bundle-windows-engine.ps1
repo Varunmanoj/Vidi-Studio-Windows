@@ -13,10 +13,14 @@ try {
     $oldErrorPreference = $ErrorActionPreference
     $ErrorActionPreference = 'Continue'
     # The frozen interpreter does not read PYTHONUTF8 from the launching app.
-    & $Python -m PyInstaller --noconfirm --onedir --python-option 'X utf8' --name vidistudio-engine --distpath dist/windows --workpath build/engine --specpath build --add-data "$engineProjectRoot/engine/ai-defaults.json;." --add-data "$engineProjectRoot/engine/sarvam-voices.json;." --collect-all keyring --collect-all google_crc32c --collect-all google.genai --collect-submodules sarvamai --copy-metadata sarvamai @sslData engine/vidistudio_engine.py 2>&1 | ForEach-Object { Write-Host $_ }
+    & $Python -m PyInstaller --noconfirm --clean --onedir --python-option 'X utf8' --name vidistudio-engine --distpath dist/windows --workpath build/engine --specpath build --add-data "$engineProjectRoot/engine/ai-defaults.json;." --add-data "$engineProjectRoot/engine/sarvam-voices.json;." --collect-all keyring --collect-all google_crc32c --collect-all google.genai --collect-submodules sarvamai --copy-metadata sarvamai --collect-all yt_dlp --collect-all yt_dlp_ejs --copy-metadata yt-dlp --copy-metadata yt-dlp-ejs @sslData engine/vidistudio_engine.py 2>&1 | ForEach-Object { Write-Host $_ }
     $engineBuildExit = $LASTEXITCODE
     $ErrorActionPreference = $oldErrorPreference
     if ($engineBuildExit -ne 0) { throw 'Engine packaging failed.' }
+    $denoBinary = & $Python -c 'from deno._find_deno import find_deno_bin; print(find_deno_bin())'
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $denoBinary)) { throw 'The locked YouTube JavaScript runtime is unavailable.' }
+    New-Item -ItemType Directory -Force dist/windows/vidistudio-engine/media | Out-Null
+    Copy-Item -LiteralPath $denoBinary -Destination dist/windows/vidistudio-engine/media/deno.exe -Force
     # FFmpeg has its own verified staging directory and survives an engine refresh.
     if (Test-Path -LiteralPath runtime/engine) { Remove-Item -LiteralPath runtime/engine -Recurse -Force }
     New-Item -ItemType Directory -Force runtime/engine | Out-Null

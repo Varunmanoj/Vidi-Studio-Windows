@@ -424,6 +424,12 @@ public sealed class StudioProject : INotifyPropertyChanged
     [JsonIgnore] public bool UsesStandaloneYouTubeAudio => IsYouTube && LocalYouTubePlaybackPath == null;
     [JsonIgnore] public bool AllowsOriginalAudioImport => IsYouTube && YouTubePlaybackVideo == null;
     [JsonIgnore] public bool HasVideoExportAudio => IsYouTube ? LocalYouTubePlaybackPath != null && YouTubePlaybackVideo?.HasAudio != false : HasAudio;
+    [JsonIgnore] public bool HasLocalProgramAudioForExport => HasVideoExportSource && HasVideoExportAudio ||
+        IsYouTube && YouTubePlaybackVideo == null && OriginalAudio is { } audio &&
+        ExistingAssetPath(audio.Path) != null && !audio.NeedsConfirmation(Duration);
+    [JsonIgnore] public bool CanDownloadYouTubeSoundtrack => IsYouTube && !RequiresLocalYouTubePlayback &&
+        OriginalAudio == null && !string.IsNullOrEmpty(YoutubeURL);
+    [JsonIgnore] public bool HasProgramAudioForExport => HasLocalProgramAudioForExport || CanDownloadYouTubeSoundtrack;
     [JsonIgnore] public bool HasVideoExportSource => IsYouTube ? LocalYouTubePlaybackPath != null : HasLocalSource;
     [JsonIgnore] public bool CanPlayVideo => !RequiresLocalYouTubePlayback || LocalYouTubePlaybackPath != null;
 

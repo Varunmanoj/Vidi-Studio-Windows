@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -83,7 +84,7 @@ class YouTubePlayback(unittest.TestCase):
                     self.assertIn('Private YouTube video analysis is not supported.', result.stdout)
                     self.assertEqual(self.manifest.read_bytes(), saved)
 
-    def test_url_only_exports_captions_and_clears_old_cache(self):
+    def test_url_only_exports_captions_and_narration_without_using_old_cache(self):
         cache = self.project / 'youtube-audio' / 'dQw4w9WgXcQ'
         cache.mkdir(parents=True)
         (cache / 'soundtrack.m4a').write_bytes(b'legacy')
@@ -93,10 +94,14 @@ class YouTubePlayback(unittest.TestCase):
         for fmt in ('srt', 'vtt'):
             self.run_engine('export-subtitles', '--format', fmt, '--content', 'transcript')
             self.assertIn('Hello.', (self.project / self.read()['exports'][-1]).read_text(encoding='utf-8'))
-        self.assertEqual(list(cache.iterdir()), [unrelated])
+        self.assertEqual(unrelated.read_text(), 'keep')
+        self.assertEqual((cache / 'soundtrack.m4a').read_bytes(), b'legacy')
+        self.run_engine('export-audio', '--media-format', 'wav')
         before = self.read()['exports']
-        for command in ('export-original-audio', 'export-described-audio', 'export-audio',
-                        'export-final-video', 'export-original-video', 'export-hls', 'combine-imported-audio'):
+        self.assert_audio_export(before[-1], 'pcm_s24le')
+        for command in ('export-original-audio', 'export-described-audio'):
+            self.run_engine(command, error='Import original audio or attach a matching local playback video with sound')
+        for command in ('export-final-video', 'export-original-video', 'export-hls', 'combine-imported-audio'):
             self.run_engine(command, error='Attach a local playback video')
         for content, fmt in [('summary', 'md'), ('transcript', 'json')]:
             self.run_engine('export-subtitles', '--format', fmt, '--content', content, error='SRT or WebVTT')
@@ -108,6 +113,96 @@ class YouTubePlayback(unittest.TestCase):
         ])))
         self.run_engine('export-batch', '--input', request, error='Attach a local playback video')
         self.assertEqual(self.read()['exports'], before)
+
+    def test_public_link_exports_a_cached_soundtrack_and_merges_narration(self):
+        project = self.read()
+        project.pop('youtubePrivateChannelID')
+        project['youtubeMetadata']['visibility'] = 'public'
+        self.write(project)
+        cache = self.project / 'youtube-audio' / URL.rsplit('=', 1)[-1]
+        cache.mkdir(parents=True)
+        soundtrack = cache / 'soundtrack.m4a'
+        self.make_media('-i', self.original, '-vn', '-c:a', 'copy', soundtrack)
+        (cache / 'soundtrack.json').write_text(json.dumps(dict(
+            youtubeURL=URL, path=soundtrack.name, sha256=hashlib.sha256(soundtrack.read_bytes()).hexdigest()
+        )))
+        for command, codec in (('export-original-audio', 'pcm_s24le'), ('export-described-audio', 'pcm_s24le')):
+            result = self.run_engine(command, '--media-format', 'wav')
+            self.assertIn('Using saved YouTube audio', result.stdout)
+            updated = self.read()
+            relative = updated['exports'][-1]
+            self.assert_audio_export(relative, codec)
+            self.assertEqual(updated['exportAudioSources'][relative], dict(origin='youtube', youtubeURL=URL))
+            self.assertEqual(updated['sourceType'], 'youtube')
+        self.assertTrue(soundtrack.is_file())
+        self.run_engine('clear-youtube-data')
+        self.assertFalse(soundtrack.exists())
+        self.assertTrue(all((self.project / export).is_file() for export in self.read()['exports']))
+
+    def assert_audio_export(self, relative, codec):
+        output = self.project / relative
+        details = json.loads(subprocess.check_output([
+            'ffprobe', '-v', 'error', '-show_streams', '-show_format', '-of', 'json', str(output)
+        ]))
+        self.assertEqual([(stream['codec_type'], stream['codec_name']) for stream in details['streams']],
+                         [('audio', codec)])
+        self.assertAlmostEqual(float(details['format']['duration']), 4.0, delta=.08)
+        return output
+
+    def test_link_project_exports_original_and_mixes_from_imported_audio(self):
+        import array
+        import math
+
+        source = self.directory / 'creator-soundtrack.wav'
+        self.make_media('-f', 'lavfi', '-i', 'sine=frequency=220:sample_rate=48000',
+                        '-t', '3.75', source)
+        self.run_engine('import-original-audio', '--input', source, '--allow-audio-mismatch')
+        saved = self.read()
+        for choice, codec, fmt in [
+            ('export-original-audio', 'pcm_s24le', 'wav'),
+            ('export-described-audio', 'pcm_s24le', 'wav'),
+            ('export-audio', 'aac', 'm4a'),
+        ]:
+            self.run_engine(choice, '--media-format', fmt)
+            output = self.assert_audio_export(self.read()['exports'][-1], codec)
+            if choice == 'export-described-audio':
+                pcm = subprocess.check_output([
+                    'ffmpeg', '-v', 'error', '-ss', '2.1', '-i', str(output), '-t', '0.2',
+                    '-f', 's16le', '-ac', '1', '-ar', '48000', '-'
+                ])
+                samples = array.array('h', pcm)
+                for freq in (220, 660):
+                    signal = sum(value * math.sin(2 * math.pi * freq * i / 48000)
+                                 for i, value in enumerate(samples)) / len(samples)
+                    self.assertGreater(abs(signal), 120, f'{freq} Hz missing from merged audio')
+        current = self.read()
+        paths = set(current['exports'])
+        request = self.directory / 'audio-batch.json'
+        request.write_text(json.dumps({'jobs': [
+            {'command': 'export-described-audio', 'language': 'auto',
+             'resultIDs': {'descriptions': current['activeResultIDs']['auto']['descriptions']},
+             'options': {'media_format': 'mp3'}}
+        ]}), encoding='utf-8')
+        self.run_engine('export-batch', '--input', request)
+        batch_output, = set(self.read()['exports']) - paths
+        self.assert_audio_export(batch_output, 'mp3')
+        self.run_engine('export-original-video', error='Attach a local playback video')
+        updated = self.read()
+        self.assertEqual(updated['sourceType'], 'youtube')
+        self.assertEqual(updated['originalAudio'], saved['originalAudio'])
+        self.assertNotIn('youtubePlaybackVideo', updated)
+        self.assertFalse((self.project / 'youtube-audio').exists())
+
+    def test_saved_full_mix_does_not_depend_on_a_missing_original_attachment(self):
+        audio = self.directory / 'full-mix.wav'
+        self.make_media('-i', self.original, '-vn', audio)
+        self.run_engine('import-original-audio', '--input', audio)
+        self.run_engine('import-ad-audio', '--input', audio, '--audio-mode', 'fullMix')
+        original = self.read()['originalAudio']
+        (self.project / original['path']).unlink()
+        self.run_engine('combine-imported-audio', '--audio-only', '--media-format', 'm4a')
+        self.assert_audio_export(self.read()['exports'][-1], 'aac')
+        self.assertEqual(self.read()['originalAudio'], original)
 
     def test_attach_export_and_delete(self):
         result = self.run_engine('attach-youtube-playback', '--video', self.original)

@@ -1,3 +1,13 @@
+## 2026-12-06 — Windows 1.0.507.0 GitHub release and Store draft
+
+Released [v1.0.507](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.507) from `f568573`. The x64 and ARM64 self-signed evaluation ZIPs passed the package inspector, ZIP integrity, signer and transferred SHA-256 checks. GitHub's byte counts and digests matched the local release files in `dist/release/1.0.507.0/`, and both public links responded without authentication.
+
+The signed ARM64 Release payload replaced the development registration without deleting app data. Windows 11 reported one package and Start entry, a responsive window and a passing packaged engine doctor check. Opened Help from the installed Release app to verify the new live guide still excludes Account and billing. Native x64 hardware was unavailable.
+
+Partner Center submission 5 remains a draft. Its separately built ARM64 and x64 Store uploads under `dist/microsoft-store/1.0.507.0/` verified the package identity, architecture, version, and Store isolation. Both rows showed 1.0.507.0 and Validated after saving and reopening. The English (United States) What's New field was saved and reopened to verify the changes since live Store submission 4 (1.0.472.0 on both architectures). No certification submission was made.
+
+The production website download version and links were verified. The account branch advanced to 1.0.507.0 at `6cfab64` and retained its account code. Combined menu/layout checks passed. One account-branch billing test reproduced the same missing vertexModelPolicy error on the previous commit.
+
 ## 2026-12-06 — VidiStudio Account branch split, Windows 1.0.507.0
 
 Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.

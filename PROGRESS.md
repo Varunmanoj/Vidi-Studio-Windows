@@ -2,7 +2,11 @@
 
 Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.
 
-Combined menu/UI parity and 74 focused engine tests passed. Roslyn/XML parsing passed for 123 C# and XAML files. ARM64 native build and runtime verification were blocked because the Windows VM ran out of disk space. The installed Windows app and public installers were not changed.
+Combined menu/UI parity and 74 focused engine tests passed. The first native build exposed a leftover reference to the retired managed-upload error handler. Removing its callback and subscriptions allowed the synchronized 1.0.507.0 ARM64 development package to build. The rebuild passed 54 desktop layout tests, menu parity, and the XAML reference check.
+
+Registered the ARM64 package in the Windows VM with one Start entry and a responsive window. The packaged engine passed its TLS doctor check and matched the rebuilt engine. Opened the published guide inside the installed app using Help > VidiStudio Help and confirmed that the full served guide contains Personal API keys, Gemini Files and Exports. Removed the last VidiStudio Account reference in website commit `3a31beb` and reopened Windows Help after deployment. The updated guide and bundle contained no VidiStudio Account or billing references.
+
+Cleared 37 obsolete development installer folders and deleted their verified archive copies from the Mac, along with three older test installer archives and redundant build ZIPs. The Windows system drive finished with 13,945,741,312 bytes free. The 1.0.506.0 rollback MSIX was retained.
 
 ## 2026-12-06 — Windows editor opens with the project visible, 1.0.506.0
 

@@ -1,3 +1,9 @@
+## 2026-12-06 — Windows account-branch audio-source routing tests
+
+The routing tests now load isolated Gemini Developer settings with distinct models for local video, linked YouTube video, imported speech, and imported audio understanding. They verify the selected models and input adapters for full transcription and range analysis. YouTube descriptions keep their configured visual model with imported audio, and the tests cover the legacy description fallback and invalid YouTube video transcription models.
+
+All 141 focused routing, audio-source, billing, Gemini Files, menu, and layout tests passed on the development host. The six routing tests also passed with conflicting host account and language settings. This is a test-only change.
+
 ## 2026-12-06 — Windows account-branch billing regression test
 
 The YouTube summary funding test now loads a temporary settings file through the engine's regular configuration loader. It verifies that selecting Vidi Account uses its saved model even with a personal key present, and selecting Gemini Developer uses the personal client and model. The change is limited to the test.

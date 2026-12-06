@@ -36,18 +36,31 @@ class FundingTests(unittest.TestCase):
                 self.assertEqual(managed.call_args.args[2]['segmentId'],'segment-a')
 
     def test_vidi_analysis_uses_saved_youtube_model_even_with_a_personal_key(self):
-        env = {'VIDISTUDIO_MANAGED_AI_MODEL': 'gemini-3.1-flash-lite', 'VIDISTUDIO_MANAGED_AI_PROVIDER': 'gemini',
-               'VIDISTUDIO_MANAGED_AI_MODELS': '["gemini-3.1-flash-lite","gemini-3.5-flash-lite"]'}
-        config = {'aiProvider': 'vidi', 'apiKey': 'fixture',
-                  'managedSelections': {'analysis.gemini.youtube_summary': 'gemini-3.5-flash-lite'}}
-        with patch.dict(os.environ, env), patch.object(engine, 'config', return_value=config):
-            client, model = engine.client_and_model('summary', {'sourceType': 'youtube'})
-            self.assertIsInstance(client, billing_account.ManagedAnalysis)
-            self.assertEqual(model, 'gemini-3.5-flash-lite')
-            config['aiProvider'] = 'developer'
-            config['models'] = {'youtube_summary': 'personal-model'}
-            with patch.object(engine, 'gemini_client', return_value='personal'):
-                self.assertEqual(engine.client_and_model('summary', {'sourceType': 'youtube'}), ('personal', 'personal-model'))
+        config = {
+            'aiProvider': 'vidi',
+            'managedSelections': {'analysis.gemini.youtube_summary': 'gemini-3.5-flash-lite'},
+            'models': {'youtube_summary': 'personal-model'},
+        }
+        project = {'sourceType': 'youtube'}
+        with tempfile.TemporaryDirectory() as folder:
+            settings = Path(folder) / 'config.json'
+            settings.write_text(json.dumps(config), encoding='utf-8')
+            env = {
+                'VIDISTUDIO_CONFIG': str(settings),
+                'VIDISTUDIO_API_KEY': 'fixture',
+                'VIDISTUDIO_MANAGED_AI_MODEL': 'gemini-3.1-flash-lite',
+                'VIDISTUDIO_MANAGED_AI_MODELS': json.dumps(['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']),
+            }
+            with patch.dict(os.environ, env), patch.object(engine, 'gemini_client', return_value='personal') as personal:
+                client, model = engine.client_and_model('summary', project)
+                self.assertIsInstance(client, billing_account.ManagedAnalysis)
+                self.assertEqual(model, 'gemini-3.5-flash-lite')
+                personal.assert_not_called()
+
+                config['aiProvider'] = 'developer'
+                settings.write_text(json.dumps(config), encoding='utf-8')
+                self.assertEqual(engine.client_and_model('summary', project), ('personal', 'personal-model'))
+                personal.assert_called_once_with()
 
     def test_vidi_speech_replaces_saved_general_model_without_changing_video_model(self):
         env = {'VIDISTUDIO_MANAGED_AI_MODEL': 'gemini-3.1-flash-lite', 'VIDISTUDIO_MANAGED_AI_PROVIDER': 'gemini',

@@ -1,3 +1,9 @@
+## 2026-12-06 — Windows account-branch billing regression test
+
+The YouTube summary funding test now loads a temporary settings file through the engine's regular configuration loader. It verifies that selecting Vidi Account uses its saved model even with a personal key present, and selecting Gemini Developer uses the personal client and model. The change is limited to the test.
+
+All 11 billing tests and 107 Gemini Files, menu, and layout tests passed on the development host. A separate source-model routing run produced the same seven failing assertions before and after the change with isolated developer settings.
+
 ## 2026-12-06 — Windows editor opens with the project visible, 1.0.506.0
 
 New editor windows load the selected project, apply the theme, and arrange the maximized layout while hidden. Opening the same project again during startup reuses its pending editor.

@@ -148,17 +148,16 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     }
     internal bool ShowsCloudStorageCommands => false;
     internal bool UsesSeparateGoogleCloud(StudioProject? project) => false;
-    private bool FundedNarration => Engine.SelectedManagedNarration(Settings.Get("ttsMode"), Project?.IsYouTube == true) != null;
-    public bool CanNarrate => Settings.Get("ttsMode") == "vidi" ? FundedNarration : (CurrentNarrationEngine() switch {
+    public bool CanNarrate => CurrentNarrationEngine() switch {
         "gemini" => ReadyAIConnections().Any(connection => OnlineRequirements.Supports(connection, false, true)) &&
             ConnectivityService.Shared.Available(OnlineService.Gemini),
         "elevenlabs" => !string.IsNullOrWhiteSpace(Settings.Get("elevenlabsApiKey")) && Settings.Get("elevenlabsKeyStatus") != "invalid" && SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voice"]).Length > 0 && ConnectivityService.Shared.Available(OnlineService.ElevenLabs),
         "sarvam" => !string.IsNullOrWhiteSpace(Settings.Get("sarvamApiKey")) && Settings.Get("sarvamKeyStatus") != "invalid" && ConnectivityService.Shared.Available(OnlineService.Sarvam),
         _ => true
-    });
+    };
     public bool CanUseTextAI => CanUseAIForProject(Project);
     internal bool CanUseAIForProject(StudioProject? project) => ConnectivityService.Shared.Available(OnlineService.Gemini) &&
-        (Settings.Get("aiProvider") == "vidi" ? ManagedAnalysis(project) || UsesSeparateGoogleCloud(project) : ReadyAIConnections().Any());
+        ReadyAIConnections().Any();
     public bool CanUseAI => Project?.RequiresLocalYouTubePlayback != true && CanUseTextAI;
     public string? OnlineReason(string command, IEnumerable<string>? extra = null) => OnlineRequirements.Services(command, Project, Settings, extra).Select(ConnectivityService.Shared.Reason).FirstOrDefault(s => s != null);
     public void RefreshConnectivity() { Changed(nameof(CanUseAI)); }
@@ -491,12 +490,11 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     {
         var mode = Settings.Get("ttsMode", "windows-core").Trim();
         if (string.IsNullOrEmpty(mode) || mode == "system") return "windows-core";
-        return mode == "vidi" ? SettingsStore.ManagedNarrationProvider(Settings.Data) : mode;
+        return mode;
     }
     public string CurrentNarrationVoice()
     {
         var engine = CurrentNarrationEngine();
-        if (Engine.SelectedManagedNarration(Settings.Get("ttsMode"), Project?.IsYouTube == true) is { } managed) return managed["voice"];
         if (engine == "elevenlabs") return SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voiceName"],SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voice"]));
         if (engine == "sarvam") return SarvamSpeech.Voice(Settings.Data);
         if (engine == "gemini") return Views.GeminiVoices.Selected(Settings.Data).Name;
@@ -508,12 +506,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         var sv = Settings.Get("systemVoice", "").Trim();
         return string.IsNullOrEmpty(sv) ? "System default" : sv;
     }
-    public string CurrentNarrationVoiceLabel()
-    {
-        var voice = CurrentNarrationVoice();
-        var managed = Engine.SelectedManagedNarration(Settings.Get("ttsMode"), Project?.IsYouTube == true);
-        return managed == null ? voice : Engine.ManagedVoiceCatalog.GetValueOrDefault(CurrentNarrationEngine())?.ForModel(managed["model"]).GetValueOrDefault(voice) ?? voice;
-    }
+    public string CurrentNarrationVoiceLabel() => CurrentNarrationVoice();
     public string CurrentNarrationSummary() =>
         NarrationVoiceFormatting.CombinedLabel(CurrentNarrationVoiceLabel(), CurrentNarrationEngine());
 
@@ -714,23 +707,12 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             if (throwOnProcessingError) throw new ProcessingException(Status);
             return false;
         }
-        if (OnlineRequirements.NarrationCommand(command) && FundedNarration) return true;
-        if (OnlineRequirements.NarrationCommand(command) && (Settings.Get("ttsMode") is "vidi" or "sarvam" or "elevenlabs") && !CanNarrate) {
-            Status = "Check your available credits or personal voice settings.";
+        if (OnlineRequirements.NarrationCommand(command) && (Settings.Get("ttsMode") is "sarvam" or "elevenlabs") && !CanNarrate) {
+            Status = "Check your personal voice settings.";
             if (throwOnProcessingError) throw new ProcessingException(Status);
             return false;
         }
-        if (!OnlineRequirements.RequiresAIConnection(command, Settings.Get("ttsMode") is "vidi" or "gemini")) return true;
-        if (ManagedAnalysis(project) && (OnlineRequirements.VideoAICommand(command) || command is "capture-frame" or "rewrite-cue" or "translate-results" or "align-imported-text")) return true;
-        if (Settings.Get("aiProvider") == "vidi" && !(Settings.Get("ttsMode") == "gemini" && OnlineRequirements.NarrationCommand(command)))
-        {
-            if (UsesSeparateGoogleCloud(project) && !OnlineRequirements.NarrationCommand(command)) return true;
-            Status = project?.CloudVideo != null && !OnlineRequirements.NarrationCommand(command)
-                ? "Sign in to Google in AI settings to analyze this Cloud Storage video."
-                : "Sign in to Vidi Account and add available credits to use this AI feature.";
-            if (throwOnProcessingError) throw new ProcessingException(Status);
-            return false;
-        }
+        if (!OnlineRequirements.RequiresAIConnection(command, Settings.Get("ttsMode") is "gemini")) return true;
         bool requiresCloudAnalysis = (project?.ReferencesCloudVideo == true ||
             (long.TryParse(project?.CloudVideo?.GetValueOrDefault("size"), out var size) && size > Views.NewProjectDialog.MaximumLocalVideoBytes))
             && OnlineRequirements.VideoAICommand(command);
@@ -774,11 +756,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             extra = arguments;
         }
         if (!await AuthorizeAIConnectionAsync(command, needsProject ? Project : null, throwOnProcessingError)) return new();
-        if (command is "analyze" or "analyze-video" or "regenerate-all") {
-            var id = Project?.Id;
-            if (ConfirmCloudAction == null || !await ConfirmCloudAction("Analyze Video?",BillingFunding,"Continue") || Project?.Id != id || Busy) return new();
-        }
-        bool vertexVideoTask = !ManagedAnalysis(Project) && needsProject && Project is { IsYouTube: false } && OnlineRequirements.VideoAICommand(command);
+        bool vertexVideoTask = needsProject && Project is { IsYouTube: false } && OnlineRequirements.VideoAICommand(command);
         if (Settings.Get("aiProvider") == "vertex" && Settings.Get("vertexAuth") == "express" && vertexVideoTask) {
             string stage = command == "generate-summary" ? "summary" : command is ("generate-ad-cues" or "reanalyze-segment") ? "audio_descriptions" : "youtube_transcript";
             string modelId = SettingsStore.GetString(Settings.Data["vertexExpressModels"]?[stage], "gemini-3-flash-preview");
@@ -914,11 +892,6 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             if (extra != null) args.AddRange(extra);
             var result = await Engine.RunAsync(args, new Progress<EngineEvent>(e =>
             {
-                if (e.Data.TryGetProperty("billingEstimate", out var estimate)) BillingActivity = $"Estimated {Credits(estimate.GetInt32())} credits";
-                if (e.Data.TryGetProperty("billingCharge", out var charge)) {
-                    BillingActivity = (e.Data.TryGetProperty("billingCategory",out var category) ? category.GetString() : "Narration") + $" charged {Credits(charge.GetInt32())} credits";
-                    _ = BillingCommandAsync("account-dashboard");
-                }
                 observeProgress?.Invoke(e);
                 if (requestProjectID != null && e.Data.TryGetProperty("activeAIProcessingProvider", out var aiProvider)
                     && aiProvider.ValueKind == System.Text.Json.JsonValueKind.String && aiProvider.GetString() is { } name)

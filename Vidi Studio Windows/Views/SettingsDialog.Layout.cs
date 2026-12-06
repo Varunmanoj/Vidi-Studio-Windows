@@ -122,7 +122,7 @@ public sealed partial class SettingsDialog
         if (!actual.SequenceEqual(expected)) throw new InvalidOperationException("Settings sidebar order differs from Mac.");
         var original = SelectedSection;
         var heading = layout.Children.OfType<TextBlock>().Single();
-        foreach (var (id, title) in new[] { (1, "Projects"), (5, "Storage"), (6, "Help"), (7, "About"), (AccountSection, "Account and billing") })
+        foreach (var (id, title) in new[] { (1, "Projects"), (5, "Storage"), (6, "Help"), (7, "About") })
         {
             SelectSection(id);
             if (SelectedSection != id || heading.Text != title ||

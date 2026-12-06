@@ -75,7 +75,6 @@
    <InfoBar x:Name="ApiKeyWarningBar" Visibility="{Binding IsOpen, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhenTrue}}" Severity="Warning" IsOpen="False" IsClosable="False" Margin="16,8,16,0" Title="AI access required">
     <InfoBar.Content>
      <StackPanel Orientation="Horizontal" Spacing="8">
-      <Button x:Name="AiAccessAccountAction" Style="{StaticResource AccentButtonStyle}" Click="AiAccessAccount_Click" AutomationProperties.AutomationId="ai-access-account-action"/>
       <Button x:Name="AiAccessSettingsAction" Click="OpenGeminiSettings_Click" AutomationProperties.AutomationId="ai-access-settings-action"/>
      </StackPanel>
     </InfoBar.Content>
@@ -184,29 +183,6 @@
      <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
      <ScrollViewer x:Name="InspectorScrollViewer" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" VerticalScrollMode="Enabled" HorizontalScrollMode="Disabled" AutomationProperties.Name="Editor inspector">
       <StackPanel Padding="18,22" Spacing="18" HorizontalAlignment="Stretch">
-       <views:AccessibilityGroup x:Name="InspectorBillingUsage" AutomationProperties.Name="Billing and usage" AutomationProperties.AutomationId="inspector-billing-usage" Visibility="Collapsed">
-        <Border Background="{ThemeResource ControlFillColorSecondaryBrush}" CornerRadius="8" Padding="10">
-         <StackPanel Spacing="8">
-          <TextBlock x:Name="InspectorBillingHeading" Text="Billing and usage" FontWeight="SemiBold" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level2"/>
-          <Grid x:Name="InspectorCreditRow" ColumnSpacing="8">
-           <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
-           <TextBlock Text="Available credits" FontSize="12" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw"/>
-           <TextBlock x:Name="InspectorAvailableCredits" Grid.Column="1" TextAlignment="Right" FontSize="12" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-          </Grid>
-          <TextBlock x:Name="InspectorBillingStatus" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
-          <Border x:Name="InspectorBillingDivider" Background="{ThemeResource DividerStrokeColorDefaultBrush}" Height="1" AutomationProperties.AccessibilityView="Raw"/>
-          <StackPanel Spacing="3">
-           <TextBlock Text="AI analysis" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw"/>
-           <TextBlock x:Name="InspectorAnalysisFunding" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-          </StackPanel>
-          <StackPanel Spacing="3">
-           <TextBlock Text="Narration" FontWeight="SemiBold" FontSize="12" TextWrapping="Wrap" AutomationProperties.AccessibilityView="Raw"/>
-           <TextBlock x:Name="InspectorNarrationFunding" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-          </StackPanel>
-          <TextBlock x:Name="InspectorBillingActivity" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
-         </StackPanel>
-        </Border>
-       </views:AccessibilityGroup>
        <Button x:Name="InspectorIntegrityButton" Content="Review issues…" Style="{StaticResource AccentButtonStyle}" Click="OpenInspectorIntegrity_Click" Visibility="Collapsed" ToolTipService.ToolTip="Review project file issues"/>
        <StackPanel x:Name="LanguageResultsPanel" Spacing="10"/>
       <StackPanel Spacing="8">

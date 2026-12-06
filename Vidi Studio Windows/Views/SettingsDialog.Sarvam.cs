@@ -67,13 +67,13 @@ public sealed partial class SettingsDialog
         if (elevenCard != null) elevenCard.Visibility = provider == "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
         if (provider == "elevenlabs") { if (elevenFields.Children.Count == 0) BuildElevenFields(); if (elevenModels.Count == 0 && !elevenChecking) _ = RefreshElevenLabs(); } else StopElevenDemo();
         sarvamControls.Visibility = provider == "sarvam" ? Visibility.Visible : Visibility.Collapsed;
-        summaryVoiceControls.Visibility = provider is "vidi" or "sarvam" or "gemini" or "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
+        summaryVoiceControls.Visibility = provider is "sarvam" or "gemini" or "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
         if (sarvamSettingsCard != null) sarvamSettingsCard.Visibility = sarvamControls.Visibility;
         if (summarySettingsCard != null) summarySettingsCard.Visibility = summaryVoiceControls.Visibility;
         foreach (var control in new[] { nativeVoiceGroup, nativeSample, nativeSampleButtons })
             if (control != null) control.Visibility = provider is "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
         if (provider == "sarvam") { BuildSarvamSettings(); if (!sarvamModelsRequested) { sarvamModelsRequested = true; _ = RefreshSarvamModelsAsync(); if (!string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["sarvamApiKey"])) && SettingsStore.GetString(draft["sarvamKeyStatus"]) != "verified") sarvamKeyTimer?.Start(); } } else StopSarvamDemo();
-        if (provider is "vidi" or "sarvam" or "gemini" or "elevenlabs") BuildSummarySpeechSettings();
+        if (provider is "sarvam" or "gemini" or "elevenlabs") BuildSummarySpeechSettings();
     }
 
     private ComboBox SpeechChoiceControl(StackPanel panel, string title, string id, string value,

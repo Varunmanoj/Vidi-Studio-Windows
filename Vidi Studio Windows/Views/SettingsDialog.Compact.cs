@@ -89,7 +89,7 @@ public sealed partial class SettingsDialog
         var originalSection=SelectedSection; var originalTarget=projectTarget; var originalAllow=allowClosedProjectTarget;
         try {
             developerModeKeyForSmoke=true; draft["developerMode"]=true; UpdateDeveloperPromptsVisibility(); SetProjectTarget(model.Project);
-            foreach (var section in new[] {0,1,2,4,5,6,7,AccountSection}) {
+            foreach (var section in new[] {0,1,2,4,5,6,7}) {
                 NavigateForSmokeTest(section); await Task.Delay(150);
                 foreach (var theme in new[] {"dark","light"}) {
                     ApplyWindowTheme(theme); await Task.Delay(100); layout.UpdateLayout();

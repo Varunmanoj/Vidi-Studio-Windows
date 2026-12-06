@@ -852,7 +852,6 @@ public static class AIServiceIssueDetector
     internal static (string Title, string Message, string Kind)? Detect(string? rawDetail, AiConnection connection = AiConnection.Developer)
     {
         if (string.IsNullOrWhiteSpace(rawDetail)) return null;
-        if (ProcessingException.ManagedVideoUploadIssue(rawDetail) is not null) return null;
         if (ProcessingException.IsVertexApiDisabled(rawDetail)) return ("Vertex AI API Not Enabled", rawDetail, "access");
         var detail = rawDetail.ToLowerInvariant();
         if (detail.Contains("api key not valid") || detail.Contains("api_key_invalid") || detail.Contains("invalid api key")) return null;

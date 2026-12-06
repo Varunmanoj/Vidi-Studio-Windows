@@ -43,7 +43,6 @@ internal sealed class ProcessingException : Exception
 
     private static (string Title, string Message)? AccessIssue(string diagnostic, string? failureKind, AiConnection? connection, string? command)
     {
-        if (ManagedVideoUploadIssue(diagnostic) is { } upload) return upload;
         if (failureKind == "private-youtube-video" || diagnostic == YouTubeVideo.PrivateAnalysisMessage)
             return ("AI Analysis Unavailable", YouTubeVideo.PrivateAnalysisMessage);
         if (failureKind == "youtube-video-access")
@@ -56,15 +55,6 @@ internal sealed class ProcessingException : Exception
             return ("Vertex AI Needs Video Access", "Ask your Google Cloud administrator to grant the Vertex AI service agent read access to this video, then retry.");
         return VertexAccessIssue(diagnostic, connection);
     }
-
-    internal static (string Title, string Message)? ManagedVideoUploadIssue(string detail) => detail switch
-    {
-        "There isn’t enough space in Vidi Studio’s shared 20 GB Gemini file storage. This video wasn’t uploaded. Try again after space frees up."
-            => ("Vidi Account Video Storage Limit", detail),
-        "Gemini temporarily declined the video upload. Try again later."
-            => ("Video Upload Temporarily Unavailable", detail),
-        _ => null
-    };
 
     internal static bool IsVertexApiDisabled(string diagnostic) =>
         diagnostic.StartsWith("The Vertex AI API is not enabled for ", StringComparison.Ordinal);

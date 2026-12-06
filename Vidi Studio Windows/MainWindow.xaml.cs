@@ -52,7 +52,6 @@ public sealed partial class MainWindow : Window
     private bool youtubeMetadataUpdating;
     private bool ready;
     private bool windowClosed;
-    private readonly System.Threading.CancellationTokenSource billingMonitor = new();
     private readonly bool openedAsEditor;
     private readonly string? initialProjectFolder;
     private readonly TaskCompletionSource<bool> windowReady = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -130,8 +129,6 @@ public sealed partial class MainWindow : Window
         Views.WindowAppearance.ApplyMaterial(this);
         ActiveExports.Observe(Model, this, () => !SharedVideoRing.IsActive);
         Model.PropertyChanged += UpdateStatusFooter;
-        _ = Model.BillingCommandAsync("account-dashboard");
-        _ = Model.MonitorWalletAsync(billingMonitor.Token);
         DeletionActivity.Changed += DeletionActivityChanged;
         CloudImportActivity.Changed += DeletionActivityChanged;
         Model.ConnectivityNotification += ShowConnectivityNoticeAsync;
@@ -198,7 +195,6 @@ public sealed partial class MainWindow : Window
             ConnectivityService.Shared.Active = args.WindowActivationState != WindowActivationState.Deactivated;
             if (ConnectivityService.Shared.Active) {
                 ConnectivityService.Shared.Check();
-                _ = Model.BillingCommandAsync("account-dashboard");
                 QueueGenerationAnnouncement();
             }
             if (ready) RefreshProjectIntegrity();
@@ -208,7 +204,6 @@ public sealed partial class MainWindow : Window
             DeletionActivity.Changed -= DeletionActivityChanged;
             CloudImportActivity.Changed -= DeletionActivityChanged;
             windowClosed = true;
-            billingMonitor.Cancel();
             windowReady.TrySetResult(false);
             ready = false;
             ConnectivityService.Shared.Changed -= ConnectivityChanged;
@@ -292,7 +287,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateStatusFooter(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Model.BillingSummary) or nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
+        if (e.PropertyName is nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
             UpdateInspectorAIProcessing();
         if (e.PropertyName == nameof(Model.ProjectFilterAIProviders)) UpdateDesktopMenuStates();
         if (e.PropertyName == nameof(Model.ProjectFilterLanguages)) { RefreshLanguageFilters(); UpdateDesktopMenuStates(); }
@@ -2640,20 +2635,6 @@ public sealed partial class MainWindow : Window
         menu.Items.Add(item);
         button.ContextFlyout = menu;
     }
-    private async void AiAccessAccount_Click(object sender, RoutedEventArgs e) => await OpenAiAccountAccessAsync();
-    private async Task OpenAiAccountAccessAsync()
-    {
-        if (Model.BillingBusy || !Model.BillingNeedsSignInOrCredits) return;
-        if (Model.BillingSignedIn)
-        {
-            await ShowSettingsSectionAsync(Views.SettingsDialog.AccountSection);
-        }
-        else
-        {
-            await Model.BillingCommandAsync("account-sign-in");
-            if (Model.BillingSignedIn) Activate();
-        }
-    }
     private async void OpenGeminiSettings_Click(object sender, RoutedEventArgs e) => await ShowSettingsSectionAsync(3);
 
     private async void AiRetry_Click(object sender, RoutedEventArgs e)
@@ -2732,18 +2713,12 @@ public sealed partial class MainWindow : Window
 
         if (ApiKeyWarningBar != null)
         {
-            var invalidWarning = isInvalid && !Model.BillingHasAvailableCredits && Model.Settings.Get("aiProvider") != "vidi";
-            var accessWarning = !hasKey && !Model.Settings.HasPersonalGeminiKey && Model.BillingNeedsSignInOrCredits;
-            ApiKeyWarningBar.IsOpen = !privateYouTube && (invalidWarning || accessWarning);
-            ApiKeyWarningBar.Severity = invalidWarning ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
-            ApiKeyWarningBar.Title = invalidWarning ? "Gemini API key invalid" : "AI access required";
-            ApiKeyWarningBar.Message = invalidWarning ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
-                Model.BillingSignedIn ? "Add Vidi credits or enter a Gemini API key in AI Settings." :
-                "Sign in to Vidi Account to use credits, or enter a Gemini API key in AI Settings.";
-            AiAccessAccountAction.Visibility = accessWarning ? Visibility.Visible : Visibility.Collapsed;
-            AiAccessAccountAction.IsEnabled = !Model.BillingBusy;
-            SetAiAccessAction(AiAccessAccountAction, Model.BillingSignedIn ? "Open Billing…" : "Sign in",
-                Model.BillingSignedIn ? "Account and billing" : "account-sign-in", () => _ = OpenAiAccountAccessAsync());
+            var needsKey = !Model.Settings.HasPersonalGeminiKey;
+            ApiKeyWarningBar.IsOpen = !privateYouTube && (isInvalid || needsKey);
+            ApiKeyWarningBar.Severity = isInvalid ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
+            ApiKeyWarningBar.Title = isInvalid ? "Gemini API key invalid" : "AI access required";
+            ApiKeyWarningBar.Message = isInvalid ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
+                "Enter a Gemini API key in AI Settings.";
             SetAiAccessAction(AiAccessSettingsAction, "AI Settings…", "settings", () => _ = ShowSettingsSectionAsync(3));
         }
 

@@ -311,11 +311,6 @@ def execute(args,root,p,e):
             prompt=render(pair['user_prompt'],p,timestamp_seconds=args.timestamp,timestamp_timestamp=clock(args.timestamp))
             if youtube:
                 processing = cfg.get('videoProcessing','agentic')
-                if cfg.get('aiProvider') == 'vidi':
-                    end_of_video = max(1, math.ceil(p['duration']))
-                    start = max(0, min(end_of_video-3, math.floor(args.timestamp)-1))
-                    end = min(start+3, end_of_video)
-                    processing = dict(type='static', start_offset=f'{start}s', end_offset=f'{end}s')
                 raw=gemini_adapter.video_interaction(client,model,p['youtubeURL'],None,prompt,pair['system_instruction'],processing=processing)
             else:
                 import tempfile

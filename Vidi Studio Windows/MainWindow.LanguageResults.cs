@@ -99,7 +99,7 @@ public sealed partial class MainWindow
                 menu.Opening += (_, _) =>
                 {
                     menu.Items.Clear();
-                    foreach (var provider in SavedAIProcessing.ProviderChoices)
+                    foreach (var provider in SavedAIProcessing.ProviderChoices.Where(id => id != "vidi"))
                     {
                         var selected = provider == (processing?.Provider ?? "unknown");
                         var item = new MenuFlyoutItem
@@ -126,50 +126,8 @@ public sealed partial class MainWindow
     {
         var message = Model.Busy && Model.ActiveAIProcessing is { } provider && provider.ProjectId == Model.Project?.Id
             ? "Processing with " + SavedAIProcessing.ProviderTitle(provider.Provider) : "";
-        UpdateInspectorBilling();
         InspectorCurrentAIProcessing.Text = message;
         InspectorCurrentAIProcessing.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void UpdateInspectorBilling()
-    {
-        var googleCloudAnalysis = Model.UsesSeparateGoogleCloud(Model.Project);
-        var managedAnalysis = Model.Settings.Get("aiProvider") == "vidi" && !googleCloudAnalysis;
-        var managedNarration = Model.Settings.Get("ttsMode") == "vidi";
-        var balance = Model.BillingCredits;
-        var status = balance is null ? Model.BillingSummary : Model.BillingBalanceIsStale
-            ? "Last refreshed · " + balance.Value.Refreshed.LocalDateTime : "";
-        RenderInspectorBilling(Model.BillingSignedIn, managedAnalysis, managedNarration, balance, status,
-            Model.GetBillingFundingSources(googleCloudAnalysis), Model.BillingActivity);
-    }
-
-    private void RenderInspectorBilling(bool signedIn, bool managedAnalysis, bool managedNarration,
-        (long Available, DateTimeOffset Refreshed)? balance,
-        string status, (string Analysis, string Narration) funding, string activity)
-    {
-        var showCredits = signedIn && (managedAnalysis || managedNarration);
-        InspectorBillingUsage.Visibility = showCredits || !managedAnalysis || !managedNarration
-            ? Visibility.Visible : Visibility.Collapsed;
-        var title = showCredits ? "Billing and usage" : "AI and narration";
-        InspectorBillingHeading.Text = title;
-        AutomationProperties.SetName(InspectorBillingUsage, title);
-
-        static void SetValue(TextBlock field, string label, string value)
-        {
-            field.Text = value;
-            AutomationProperties.SetName(field, label + ": " + value);
-        }
-
-        InspectorCreditRow.Visibility = showCredits && balance.HasValue ? Visibility.Visible : Visibility.Collapsed;
-        InspectorBillingStatus.Text = showCredits ? status : "";
-        InspectorBillingStatus.Visibility = showCredits && status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        InspectorBillingDivider.Visibility = showCredits ? Visibility.Visible : Visibility.Collapsed;
-        SetValue(InspectorAvailableCredits, "Available credits",
-            showCredits && balance is { } credits ? StudioViewModel.Credits(credits.Available) : "");
-        SetValue(InspectorAnalysisFunding, "AI analysis", funding.Analysis);
-        SetValue(InspectorNarrationFunding, "Narration", funding.Narration);
-        InspectorBillingActivity.Text = showCredits ? activity : "";
-        InspectorBillingActivity.Visibility = showCredits && activity.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private async Task ShowLanguageResultsDialogAsync() {

@@ -77,7 +77,6 @@ public sealed partial class MainWindow
     {
         ShowEditor(); await Task.Delay(200); Root.UpdateLayout();
         if (InspectorScrollViewer.Content is not StackPanel sections) throw new InvalidOperationException("Inspector sections missing.");
-        VerifyBillingInspectorLayoutForSmokeTest(sections);
         var groups = sections.Children.OfType<Expander>().ToArray();
         foreach (var group in groups.Where(group => group.Visibility == Visibility.Visible))
         {
@@ -120,69 +119,6 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Project Settings must share the same single language.");
         }
         ShowGallery_Click(this, new RoutedEventArgs());
-    }
-
-    private void VerifyBillingInspectorLayoutForSmokeTest(StackPanel sections)
-    {
-        var paneWidth = InspectorSplitView.OpenPaneLength;
-        var theme = Root.RequestedTheme;
-        try
-        {
-            RenderInspectorBilling(false, true, true, null, "", ("Vidi Account", "Vidi Account"), "");
-            Root.UpdateLayout();
-            // A collapsed element can retain its last arranged height.
-            if (InspectorBillingUsage.Visibility != Visibility.Collapsed || InspectorBillingUsage.DesiredSize.Height > 0)
-                throw new InvalidOperationException("Signed-out managed selections must leave no visible billing space.");
-            if (sections.Children.FirstOrDefault() != InspectorBillingUsage)
-                throw new InvalidOperationException("Billing must be part of the inspector scroll content.");
-
-            const string personalAnalysis = "Vertex very-long-project-identifier-for-an-inspector-layout-fixture · Your Google Cloud project";
-            const string personalNarration = "ElevenLabs · Your API key";
-            const string managedAnalysis = "Gemini · Vidi credits";
-            const string managedNarration = "Sarvam · Vidi credits";
-            var balance = (300000L, DateTimeOffset.Now);
-            foreach (var appearance in new[] { ElementTheme.Light, ElementTheme.Dark })
-            foreach (var width in new[] { 250.0, 310.0 })
-            {
-                Root.RequestedTheme = appearance;
-                InspectorSplitView.OpenPaneLength = width;
-                foreach (var signedIn in new[] { false, true })
-                {
-                    RenderInspectorBilling(signedIn, false, false, balance, "stale", (personalAnalysis, personalNarration), "recent");
-                    Root.UpdateLayout();
-                    if (InspectorBillingUsage.Visibility != Visibility.Visible ||
-                        AutomationProperties.GetName(InspectorBillingUsage) != "AI and narration" ||
-                        InspectorCreditRow.Visibility != Visibility.Collapsed ||
-                        InspectorBillingStatus.Visibility != Visibility.Collapsed ||
-                        InspectorBillingActivity.Visibility != Visibility.Collapsed ||
-                        AutomationProperties.GetName(InspectorAnalysisFunding) != "AI analysis: " + personalAnalysis ||
-                        AutomationProperties.GetName(InspectorNarrationFunding) != "Narration: " + personalNarration)
-                        throw new InvalidOperationException("Personal providers must remain visible without exposing the Vidi Account wallet.");
-                }
-
-                RenderInspectorBilling(true, true, false, balance, "", (managedAnalysis, personalNarration), "");
-                if (InspectorCreditRow.Visibility != Visibility.Visible ||
-                    AutomationProperties.GetName(InspectorAnalysisFunding) != "AI analysis: " + managedAnalysis ||
-                    AutomationProperties.GetName(InspectorNarrationFunding) != "Narration: " + personalNarration)
-                    throw new InvalidOperationException("Managed analysis must show credits next to the independent personal narration selection.");
-
-                RenderInspectorBilling(true, false, true, balance, "", (personalAnalysis, managedNarration), "");
-                Root.UpdateLayout();
-                if (InspectorBillingUsage.ActualWidth <= 0 || InspectorBillingUsage.ActualWidth > InspectorScrollViewer.ViewportWidth ||
-                    InspectorAnalysisFunding.ActualHeight <= InspectorAvailableCredits.ActualHeight ||
-                    InspectorAvailableCredits.Text != "300" ||
-                    AutomationProperties.GetName(InspectorAvailableCredits) != "Available credits: 300" ||
-                    AutomationProperties.GetName(InspectorAnalysisFunding) != "AI analysis: " + personalAnalysis ||
-                    AutomationProperties.GetName(InspectorNarrationFunding) != "Narration: " + managedNarration)
-                    throw new InvalidOperationException("Signed-in inspector billing rows must wrap within the pane and expose labeled amounts.");
-            }
-        }
-        finally
-        {
-            InspectorSplitView.OpenPaneLength = paneWidth;
-            Root.RequestedTheme = theme;
-            UpdateInspectorBilling();
-        }
     }
 
     private void VerifyYouTubeInspectorCopyForSmokeTest()

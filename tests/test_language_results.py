@@ -35,11 +35,11 @@ class LanguageResultsTests(unittest.TestCase):
     def test_assign_ai_provider_changes_only_selected_legacy_result_metadata(self):
         legacy_id = lr.active(self.p, 'transcript')['id']
         before = copy.deepcopy(self.p)
-        lr.run(self.args('assign-result-ai-provider', result_id=legacy_id, ai_task='text', ai_provider='vidi'),
+        lr.run(self.args('assign-result-ai-provider', result_id=legacy_id, ai_task='text', ai_provider='gemini-developer'),
                self.root, self.p, self.core, lambda *_: self.fail('Assignment must not run AI.'))
         recorded = json.loads((self.root / 'project.json').read_text())
         info = lr.find(recorded, legacy_id).pop('aiProcessing')
-        self.assertEqual(info, {'text': {'provider': 'vidi', 'source': 'assigned'}})
+        self.assertEqual(info, {'text': {'provider': 'gemini-developer', 'source': 'assigned'}})
         self.assertEqual(recorded, before)
         lr.assign_ai_provider(self.p, legacy_id, 'text', 'unknown')
         self.assertEqual(self.p, before)
@@ -54,7 +54,7 @@ class LanguageResultsTests(unittest.TestCase):
         self.assertEqual(result['aiProcessing']['text'], {'provider': 'gemini-developer', 'source': 'recorded'})
         self.assertEqual(lr.find(self.p, previous['id']), previous)
         with self.assertRaisesRegex(ValueError, 'already has a recorded AI provider'):
-            lr.assign_ai_provider(self.p, result['id'], 'text', 'vidi')
+            lr.assign_ai_provider(self.p, result['id'], 'text', 'gemini-developer')
         copy_request = dict(sourceLanguage='auto', targetLanguage='hi', kinds=['summary'])
         lr.copy_results(self.p, copy_request)
         self.assertEqual(lr.active(self.p, 'summary', 'hi')['aiProcessing'], result['aiProcessing'])

@@ -27,9 +27,7 @@ public sealed partial class SettingsDialog : Window
     private Window owner;
     private readonly ScrollViewer sectionHost;
     private ListView? sectionList;
-    internal const int AccountSection = 8;
     private int SelectedSection { get; set; } = -1;
-    private Microsoft.UI.Xaml.Controls.Primitives.ToggleButton? accountNavigation;
     private Action<int>? renderSection;
     private ListViewItem? developerPromptsItem;
     private StackPanel? currentSectionPanel;
@@ -340,7 +338,7 @@ public sealed partial class SettingsDialog : Window
     private List<Voice> voices = new();
     public SettingsDialog(StudioViewModel model, Window window, int initialSection = 0, StudioProject? projectTarget = null)
     {
-        if (initialSection < 0 || initialSection > AccountSection) throw new ArgumentOutOfRangeException(nameof(initialSection));
+        if (initialSection < 0 || initialSection >= 8) throw new ArgumentOutOfRangeException(nameof(initialSection));
         soundPreview = new(action => DispatcherQueue.TryEnqueue(() => action()));
         soundPreview.Changed += UpdateSoundPreviewControls;
         requestedSection = initialSection;
@@ -372,10 +370,10 @@ public sealed partial class SettingsDialog : Window
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "settings-page-title");
         Grid.SetRow(heading, 1); Grid.SetColumn(heading, 1); layout.Children.Add(heading);
         var sections = new ListView { SelectionMode = ListViewSelectionMode.Single };
-        var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About", "Account and billing" };
-        var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946", "\uE8C7" };
+        var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About" };
+        var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946" };
         // Keep section IDs stable for menu/navigation callers while matching the Mac sidebar order.
-        foreach (var i in Enumerable.Range(0, AccountSection))
+        foreach (var i in Enumerable.Range(0, labels.Length))
         {
             var row = new Grid { ColumnSpacing = 12 };
             row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
@@ -401,31 +399,6 @@ public sealed partial class SettingsDialog : Window
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
         Grid.SetColumn(host, 1); Grid.SetRow(host, 2); layout.Children.Add(sections); layout.Children.Add(host);
-        var accountLabel = labels[AccountSection];
-        var accountContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        accountContent.Children.Add(MenuIcons.Create(accountLabel));
-        accountContent.Children.Add(new TextBlock { Text = accountLabel, TextWrapping = TextWrapping.Wrap });
-        var accountButton = new Microsoft.UI.Xaml.Controls.Primitives.ToggleButton
-        {
-            Content = accountContent,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Left,
-            Padding = new Thickness(8, 7, 8, 7),
-            Margin = new Thickness(0, 8, 0, 0),
-            MinHeight = 40,
-        };
-        accountNavigation = accountButton;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(accountButton, accountLabel);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(accountButton, "settings-account-navigation");
-        var accountMenu = new MenuFlyout();
-        var accountMenuItem = new ToggleMenuFlyoutItem { Text = accountLabel, Icon = MenuIcons.Create(accountLabel) };
-        accountMenuItem.Click += (_, _) => SelectSection(AccountSection);
-        accountMenu.Opening += (_, _) => accountMenuItem.IsChecked = SelectedSection == AccountSection;
-        accountMenu.Items.Add(accountMenuItem);
-        accountButton.ContextFlyout = accountMenu;
-        accountButton.Click += (_, _) => SelectSection(AccountSection);
-        Grid.SetRow(accountButton, 3);
-        layout.Children.Add(accountButton);
         var footer = new StackPanel { Spacing = 6, Margin = new Thickness(0, 12, 0, 0) };
         footer.Children.Add(status);
         footer.Children.Add(autoApplyError);
@@ -502,7 +475,6 @@ public sealed partial class SettingsDialog : Window
                 case 0:
                     BuildAppearance(panel);
                     break;
-                case AccountSection: BuildBilling(panel); break;
                 case 1: BuildProjects(panel); break;
                 case 2: BuildNarration(panel); break;
                 case 3: BuildGemini(panel); break;
@@ -585,12 +557,11 @@ public sealed partial class SettingsDialog : Window
     {
         if (section == 4 && !DeveloperModeEnabled) section = 0;
         var item = sectionList?.Items.OfType<ListViewItem>().FirstOrDefault(item => item.Tag is int id && id == section);
-        if (section != AccountSection && item == null)
+        if (item == null)
             throw new ArgumentOutOfRangeException(nameof(section));
         requestedSection = section;
         var changed = SelectedSection != section;
         SelectedSection = section;
-        if (accountNavigation != null) accountNavigation.IsChecked = section == AccountSection;
         if (sectionList != null && !ReferenceEquals(sectionList.SelectedItem, item)) sectionList.SelectedItem = item;
         if (changed) renderSection?.Invoke(section);
     }
@@ -662,7 +633,7 @@ public sealed partial class SettingsDialog : Window
     {
         SettingsStore.NormalizeNarrationPlayback(draft);
         if (narrationPlaybackChoice is not { } field) return;
-        field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("vidi" or "gemini" or "sarvam" or "elevenlabs");
+        field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs");
         field.SelectedItem = ((IEnumerable<PlaybackOption>)field.ItemsSource)
             .First(option => option.Id == SettingsStore.GetString(draft["narrationPlayback"], "generated"));
     }
@@ -709,8 +680,8 @@ public sealed partial class SettingsDialog : Window
     private bool narrationBuilt;
     private void UpdateNarrationEngineOptions()
     {
-        var provider = SettingsStore.GetString(draft["ttsMode"], "vidi");
-        var options = new List<SpeechEngineOption> { new("vidi", "Vidi Account"), new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
+        var provider = SettingsStore.GetString(draft["ttsMode"], "windows-core");
+        var options = new List<SpeechEngineOption> { new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
             new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
         if (mode.ItemsSource is not IEnumerable<SpeechEngineOption> existing)
         {
@@ -786,7 +757,7 @@ public sealed partial class SettingsDialog : Window
         var menu = MenuAccessKeys.Create();
         foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
         {
-            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create(option.Id == "vidi" ? "Account" : "Voices") };
+            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create("Voices") };
             item.Click += (_, _) => { if (mode.IsEnabled) mode.SelectedItem = option; };
             menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = mode.IsEnabled; };
             menu.Items.Add(item);
@@ -814,7 +785,7 @@ public sealed partial class SettingsDialog : Window
                 StopSample(false);
                 draft["ttsMode"] = selected.Id;
                 UpdateNarrationPlaybackChoice();
-                if (selected.Id is not ("vidi" or "gemini" or "sarvam" or "elevenlabs")) draft["systemVoice"] = SettingsStore.GetString(draft[VoiceKey(selected.Id)]);
+                if (selected.Id is not ("gemini" or "sarvam" or "elevenlabs")) draft["systemVoice"] = SettingsStore.GetString(draft[VoiceKey(selected.Id)]);
                 await WarnSelectedVoiceAsync();
                 await RefreshVoices();
             };
@@ -892,7 +863,7 @@ public sealed partial class SettingsDialog : Window
         IconButtonContent.Set(sampleStopButton,"Stop Sample",Symbol.Stop);
         nativePreparingRing = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed };
         controls.Children.Add(sampleStopButton); controls.Children.Add(nativePreparingRing);
-        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && ((mode.SelectedItem as SpeechEngineOption)?.Id != "vidi" && ((mode.SelectedItem as SpeechEngineOption)?.Id != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini))),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
+        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && ((mode.SelectedItem as SpeechEngineOption)?.Id != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
         UpdateSampleControls();
         nativeSampleButtons = controls;
         sampleRows.Children.Add(GeminiRowDivider()); sampleRows.Children.Add(controls);
@@ -930,7 +901,7 @@ public sealed partial class SettingsDialog : Window
             };
             IconButtonContent.Set(samplePlayButton,sampleTitle,sampleState != SampleState.Stopped ? Symbol.Stop : Symbol.Play);
             var provider = (mode.SelectedItem as SpeechEngineOption)?.Id ?? "windows-core";
-            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && provider != "vidi" && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));
+            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));
             if (provider == "piper") samplePlayButton.IsEnabled &= PiperService.IsVoiceDownloaded(SettingsStore.GetString(draft["piperVoice"]));
         }
         nativePreparingRing.IsActive = sampleState == SampleState.Generating;
@@ -985,7 +956,7 @@ public sealed partial class SettingsDialog : Window
             "piper" => "Downloaded Piper voice",
             _ => "Windows OneCore voice"
         };
-        localSpeechControls.Visibility = provider is "vidi" or "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
+        localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
         sapiHost.Visibility = provider == "sapi5" && DeveloperModeEnabled ? Visibility.Visible : Visibility.Collapsed;
         UpdateVoiceEngineVisibility(provider);
         UpdateGeminiVoiceControls(provider);
@@ -995,7 +966,7 @@ public sealed partial class SettingsDialog : Window
         voices = new();
         try
         {
-            if (provider is "vidi" or "sarvam" or "elevenlabs") return;
+            if (provider is "sarvam" or "elevenlabs") return;
             if (provider == "gemini")
             {
                 voices = GeminiVoices.Prebuilt.ToList();

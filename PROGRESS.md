@@ -1,3 +1,9 @@
+## 2026-12-06 — VidiStudio Account branch split, Windows 1.0.507.0
+
+Default source uses a personal Gemini API key and defaults to an on-device voice. Existing personal provider choices, local projects and historic result provenance are preserved. Firebase sign-in, credit-funded generation, account management and billing are retained on the VidiStudio-Account branch. The live desktop Help guide no longer includes account instructions.
+
+Combined menu/UI parity and 74 focused engine tests passed. Roslyn/XML parsing passed for 123 C# and XAML files. ARM64 native build and runtime verification were blocked because the Windows VM ran out of disk space. The installed Windows app and public installers were not changed.
+
 ## 2026-12-06 — Windows editor opens with the project visible, 1.0.506.0
 
 New editor windows load the selected project, apply the theme, and arrange the maximized layout while hidden. Opening the same project again during startup reuses its pending editor.

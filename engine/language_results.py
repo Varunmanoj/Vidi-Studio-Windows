@@ -71,7 +71,7 @@ def assign_ai_provider(p, result_id, task, provider):
     result = find(p, result_id, saved_only=True)
     if (result['kind'] not in AI_TEXT_KINDS or task not in ('text', 'narration')
             or task == 'narration' and result['kind'] != 'descriptions'
-            or provider not in {*AI_PROVIDER_LABELS, 'none', 'unknown'}):
+            or provider not in {'gemini-developer', 'none', 'unknown'}):
         raise ValueError('Choose a valid AI provider and saved result.')
     processing = result.get('aiProcessing') or {}
     if processing.get(task, {}).get('source') == 'recorded':

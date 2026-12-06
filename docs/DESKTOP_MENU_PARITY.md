@@ -91,12 +91,9 @@ The project browser inside each editor starts closed on both platforms. View →
 
 Both editor headers show an icon-only pencil beside the project name, labeled Rename project with a Rename this project tooltip. It uses the same guarded rename dialog as Project → Rename Project. Rename, Bin/Recycle Bin, folder access, and configuration access now act on the selected main-list project or the current editor project, including when the editor project browser is closed. They do not require an API key; processing and file-availability checks remain in place.
 
-
 Editor control parity: Transcript, Summary, Descriptions, and AD Transcript use one native accent-colour pencil/checkmark button to enter/finish editing, with icon-only presentation, descriptive accessibility names, and tooltips. Summary uses the same control to save text and provenance; its second Save/Done button is removed. Generation appears in the inspector while open and falls back to the section toolbar when closed. Overview owns its narration controls without a second inspector group. Menu/context command alternatives remain available.
 
-
 Project-pane transitions: the left project browser remains closed by default. Toolbar, View menu, and list/grid commands share the same native visibility state. Mac uses NavigationSplitView with a reduced-motion-aware animated binding. Windows uses inline SplitView panes for both projects and inspector, preserving editor space and delegating open/close transitions and reduced-motion handling to WinUI. Closing the Windows project pane restores keyboard focus to its toggle when focus was inside the pane.
-
 
 ## Developer-only project configuration
 
@@ -106,7 +103,6 @@ Project-pane transitions: the left project browser remains closed by default. To
 
 Project > Import includes Import Original Audio and Import AD Audio on both desktops. Original Audio is enabled for YouTube projects; AD Audio supports local and YouTube projects. Both actions use the shared command guard, and neither adds a keyboard shortcut. Audio Sources is also available from the editor toolbar, inspector, and YouTube audio export dialog.
 
-
 ## Internet availability (1.0.197)
 
 Both desktops use the same command requirements for toolbar buttons, Project/Playback menus, project and segment context menus, and keyboard actions. Gemini processing requires reachable Gemini plus the existing key/service prerequisites. YouTube details, project creation, metadata refresh and streaming playback require reachable YouTube; local media preparation stays available offline. Cloud narration is gated by the selected provider. Export availability follows the selected soundtrack and AD source: local imported soundtracks, full AD mixes, narration-only audio and text do not acquire a YouTube requirement. Connection changes restore only actions whose other prerequisites are satisfied. Final execution guards recheck availability; Mac also rechecks after modal confirmation. No command IDs, menu order or shortcuts change.
@@ -115,9 +111,7 @@ The Check Connection action is on the connection banner on both platforms. Conne
 
 Project > YouTube > Refresh YouTube Details (stable ID youtube-refresh) now refreshes the inspector and saved project metadata directly. The inspector button shares that action. Both routes can refresh a video that has become private through its connected owning channel. Video Details and caption import remain separate commands.
 
-
 File has adjacent Settings… and Open Project Settings… commands. Open Project Settings uses stable ID `project-settings`, is enabled in an active usable editor, and opens Settings directly to Projects for that project. Project context menus target the clicked project. On Mac, Settings… also remains in the application menu.
-
 
 ## Settings shortcuts (1.0.211)
 
@@ -133,11 +127,9 @@ Read Frame Text remains available for review without segment editing. Mac offers
 
 Every tab, including Overview, uses the single View Project Language picker. Saved-result selectors use that language. Viewing actions preserve section targets; language assignment and target changes retain their Edit-mode guards. There is no separate overview viewing-language override.
 
-
 ## Project Language submenu
 
 View > Project Language uses stable parent ID `project-language` and option IDs `project-language-<code>` on both desktops. Choices and titles match the inspector: supported categories with saved nonempty content only; Auto stays distinct. Exactly the current available viewing language is checked. Selecting an option dispatches the guarded `select-language` action without Edit mode; busy operation, missing editor/project, unsupported/unavailable categories and pending summary edits block selection. Re-selecting the current language keeps it selected and performs no project write. No shortcut is added. Speech inspector metadata uses Engine, project viewing Language, Voice on Summary, Descriptions, Overview and AD Transcript.
-
 
 ## File menu deletion commands
 
@@ -155,7 +147,6 @@ View saved-result menus and inspector/settings pickers include all stored versio
 
 View contains Zoom In (`summary-zoom-in`), Zoom Out (`summary-zoom-out`) and Actual Size (100%) (`summary-zoom-reset`) while Summary is active. They use the shared guard in reader mode with nonempty content and an idle editor, including during reading; editing/processing disables them. Shortcuts are Command/Ctrl + Equals, Minus, and 0. Shifted Plus is accepted too, and Windows accepts Ctrl+keypad Add/Subtract. The native OEM Equals/Minus keys map to 187/189. Range is 50–400%, with 10 percentage point button steps. The playback row always has minus/100%/plus; the footer slider and percentage appear only with Preview hidden. Native pinch zoom reflows text without changing speech or selection. This layout does not require OS full screen. Zoom is per open editor, default 100%, and does not alter project data or exports.
 
-
 ## All Projects window menus
 
 View uses the All Projects source/language filters, reset filters, and checked list/grid layout. Project offers Open Selected Project, Analysis (including description generation), folder/configuration, rename and trash. File Export, deletion, Remove from List and Project Settings target the visible selection. Filtering a selection out disables those actions. Editor-only controls are hidden in this window, including preview/timeline/inspector, saved results, sections, segments, import, narration and playback. Native macOS Edit/Window commands remain system-owned; Windows hides its application-only Edit/Playback menus in All Projects. The macOS grid icon-size slider remains a native Mac presentation control.
@@ -172,10 +163,8 @@ Combined Audio Description is fixed to selectable tracks. The former audio-prese
 
 Created Exports language picker/context menu lists All Languages plus only languages in tracked outputs; each entry shares the same selection and filter behavior. Combined files match each included language, are grouped once under Multilingual, and retain existing file actions and icons. Main menu hierarchy is unchanged.
 
-
 ## Timing validation navigation and sound
 The segment dialog footer action (Show Description / Show Transcript / Show Validation Issues) has a matching context-menu action, stable IDs `show-validation-issue` and `show-validation-issue-menu`, and Command-Option-V / Ctrl-Alt-V keyboard access, scoped to a timing error in the active dialog. Bounds/order errors reveal the local error; overlaps briefly showcase affected rows in their corresponding sections and return to the unchanged draft. Settings > Narration includes the default-on Sound when timing validation fails toggle and a matching checked context-menu toggle (`timing-validation-sound-menu`) on both platforms.
-
 
 ## Segment filter modes and Sort Options
 View > Filter Transcript / Filter Descriptions / Filter AD Transcript exposes All segments, Select segment numbers, Segment number ranges and Time ranges. Filter mode, segment checkbox, range add/remove and time-match actions have matching dialog-local context menus and checked state. Range bounds are separate controls and Apply is guarded by validation. System accent indicates checked rows. View > Sort Segments adds Sort Options… (`sort-segments`) before direct sort commands; its modal exposes saved results and sort choices only. Filter/Sort modals use the already viewed language and omit copy, language, generation-language, synchronization and editing controls. Existing View > Saved Results menu selectors operate on the same result state.
@@ -194,11 +183,9 @@ All Projects Edit contains Search Projects…, Clear Search, a separator, and Re
 
 Project language filters (All Projects toolbar, View > Filter Projects by Language and the editor project-list dropdown) share the library’s unfiltered saved-content language set on both desktops. Include All Languages, plus only distinct languages with saved nonempty transcript/summary/description/imported-AD content. Empty results, drafts and configured-only languages do not add options. Auto requires actual saved Auto content; unknown legacy labels remain accessible when they have content. Clearing/removing the final matching content resets stale selections to All Languages. Reset Project Filters still clears search/source/language. Creation, import and edit-language pickers keep the supported catalog. Native action icons cover static and dynamic menu actions and nested groups; Mac preserves existing images and applies explicit visibility only when needed, while Windows uses the matching Fluent action icons.
 
-
 ## All Projects sorting and website
 
 View > Sort Projects appears only in All Projects, after the language filter, with checked Last Opened (default), Name (A–Z), Duration (Longest First), and Type (Local, then YouTube) choices. Stable IDs projects-sort-opened/name/duration/type share guarded dispatch; sorting requires no selection or API key and remains available during processing. Choices affect list/grid presentation, preserve selection and filters, and last for the window. Reset Project Filters preserves sort. Local opening history persists outside projects, falling back to updatedAt for older projects. Help > VidiStudio Website (website) opens https://vidistudio.varunmanojkumar.in/ in the default browser on both desktops, including during processing; no shortcut. VidiStudio Help stays offline. Windows retains About after the website item; Mac retains native About placement.
-
 
 ## Matching context menus (1.0.287)
 
@@ -212,7 +199,6 @@ Deletion icons: Windows command IDs and display labels resolve through the share
 
 Playback > Jump to Time… (`jump-to-time`) follows Fast Forward 5 Seconds on both desktops. Command-Shift-J translates to Ctrl-Shift-J. It requires an idle editor, finite positive video duration and an available connection for YouTube projects. The native Time field accepts seconds, m:ss or h:mm:ss, including fractional seconds. Jump validates the range, preserves playing/paused/stopped transport intent, and resets active narration to the new position. Opening and cancelling do not change playback. Jump and Cancel are also exposed in the dialog context menu; Enter/Escape activate the native dialog buttons. No project data is rewritten.
 
-
 ### Generation completion sound
 
 Settings > Narration > Play sound after generation is on by default on both desktops. The matching checked context command (generation-completion-sound-menu) changes the same device-wide setting. The scoped preview command and adjacent button play the existing export WAV without changing that setting. No new shortcut. Analysis, Edit, segment editor, inspector and project controls converge at the same completion handler, including whole-project, section and segment work.
@@ -224,10 +210,8 @@ Each of the four Narration sound rows now has an icon-only preview and a matchin
 
 Narration groups are aligned: engine/playback, four sound switches with preview, Voice controls (rate, pitch, volume, Restore Defaults), Voices, then Summary readback. Restore Defaults and Restore Highlight Defaults have matching context menu IDs restore-speech-defaults-menu and restore-summary-highlight-defaults-menu. Windows retains native OneCore/SAPI/Piper/Gemini provider choices and its voice picker; Mac retains Apple/Piper/Gemini and the Apple voice browser.
 
-
 ### Summary readback highlighting in Appearance (1.0.295)
 Both desktops place sentence/word highlight toggles, their color pickers and Restore Highlight Defaults in Settings > Appearance. Narration contains no summary-highlighting controls. The toggles expose checked context-menu items summary-sentence-highlight-menu and summary-word-highlight-menu through the same shared state; restore-summary-highlight-defaults-menu stays with the moved reset button. Both highlights default on and work independently; restoring defaults turns both on and resets only highlight colors. Settings apply immediately to open summary views without restarting speech. Existing colors and Windows toggle choices are preserved.
-
 
 1.0.297 accessibility/gallery follow-up: Windows All Projects exposes New Project as an icon-only plus button and adds Open Project Folder beside it, with the existing File menu actions/guards and accessible names; both destinations already exist on Mac. Search stays centered above these controls. Read-only heading semantics and spoken media-unit labels add no new application action or shortcut. Timing editing and native slider adjustment retain their existing routes.
 
@@ -247,13 +231,11 @@ Windows native menu access (1.0.307): Alt/F10 focuses the menu bar with native c
 
 Context access keys (1.0.307): app-owned Windows MenuFlyouts share unique scoped access keys and native key-tip display; existing keyboard ContextRequested dispatch targets the focused row/selection. At the user's request, macOS keeps its existing native context menus and shortcuts with no added context letter equivalents. The original guarded actions, menu hierarchy and confirmations are unchanged.
 
-
 ## Project editor search
 
 Search is per window/project and covers all saved versions and drafts in the viewing language. Plain queries retain the tab; Tr:, Sum:, Des: and ADT: scope and navigate. Results are read-only, grouped by source result with complete segment or summary-sentence excerpts. Opening saved results and reviewing drafts use existing guarded handlers. Clear Search resets only query text and focuses its field. Focus/clear require no selected gallery project or API key and remain available during processing, outside modal/editing guards. Both desktops use native clear icons and matching Edit commands; saved-result opening requires an idle editor without pending summary edits. Overview remains outside text search.
 
 On Mac the shared Edit commands replace the pasteboard group in its File–Edit–View position. Summary formatting stays in the Summary editor. Windows presents the same application commands in Edit.
-
 
 Search highlighting: Settings > Appearance has the default-on Highlight search matches switch and Search highlight color control (yellow #FFD60A). Their context menus mirror the checked toggle and Search Highlight Color… action with shared IDs search-highlight-menu and search-highlight-color-menu. The color command activates the same native color well/picker. Settings apply across open editor search results without changing query/result selection. Both desktop renderers highlight every matching occurrence with contrasting text, excluding scope prefixes.
 
@@ -275,11 +257,9 @@ Voice samples now share immediate Play/Stop labels/icons and an accessible prepa
 
 ElevenLabs Narration mirrors the key edit/check/delete/dashboard actions, model/voice search and sorting, source/language/filter choices, refresh/pagination/reset, Add & Select confirmation, recorded-demo Play/Stop and capability-specific adjustments through native context menus on both platforms. Account Plan rows are read-only.
 
-
 ## Shared inspector language (1.0.350)
 
 View > Project Language and Project > Language and Saved Results… keep the same guarded project selection on both desktops. The inspector places that selector before its actions. Per-section generation, manual sync and review-language controls are removed together on both platforms; imports inherit the project language. Edit > Copy and Translate… and the section-specific inspector action share the selected source language and expose only the destination-language choice in their dialog. Existing native Edit/Done, Assign Language and saved-result actions retain their guards.
-
 
 ## 2026-11-17 — Help/About information actions (1.0.351)
 
@@ -331,16 +311,9 @@ When Gemini Developer API is selected, editor AI commands, their keyboard shortc
 
 File > Export uses the same source checks on both desktops. A YouTube link alone offers transcript captions. An attached local playback video enables media exports and Import & Combine.
 
-Account and billing in Settings exposes Sign in or Sign out, Refresh, Open account dashboard and Request account deletion through each control and its corresponding context menu.
-
 Personal Gemini, Sarvam and ElevenLabs key trash buttons and their delete menu entries open a provider-specific confirmation. Cancel or Escape keeps the local credential. Delete API Key confirms removal. macOS uses its native modal alert and Windows uses the Settings confirmation window.
 
-Managed generation in both desktop editors follows the available balance of the signed-in Vidi account. A zero or negative balance disables provider-funded generation without personal credentials. Account top-ups and monthly charges refresh the matching controls, context menus and shortcuts automatically. Local voices, editing and saved results remain available.
-
-With Vidi Account selected, File > New Cloud Project and Open Cloud Videos are visible only after separate Google Cloud sign-in. The existing browser shortcuts use the same guarded commands as File. Outside Vidi Account, the existing Google sign-in discovery paths remain available. The native AI and Narration provider pickers expose the matching selected choice in their context menus.
-
 File > Browse Gemini Files… uses `gemini-files-browser` on both desktops. It appears only for Gemini Developer API with the current verified personal key. The browser’s Actions menu mirrors Search files, Refresh, Delete, List View, Table View and Done. Delete from the Actions menu, the row menu, or the selection summary opens the same confirmation with Cancel as the default.
-
 
 ## Public YouTube details and Gemini configuration
 
@@ -348,4 +321,4 @@ File > New Project opens with Video File selected. File > New YouTube Project op
 
 Project > YouTube retains Video Details and Refresh YouTube Details. The Inspector keeps caption availability, the saved URL, and metadata refresh. File > Open in YouTube opens that link with Command-Shift-Return on Mac or Ctrl-Shift-Enter on Windows. Local caption file import and caption export remain available. Saved ASCII or Unicode transcripts are unchanged. Existing private projects can still be edited locally and used with a matching local playback video.
 
-Settings > AI and inspector provider assignments retain Gemini Developer API and Vidi Account. Older results remain saved without offering a retired provider as a choice. The 2 GB video limit and the existing smaller-copy actions are unchanged.
+Settings > AI uses Gemini Developer API with a personal key. Saved result provenance stays readable. The 2 GB video limit and the existing smaller-copy actions are unchanged.

@@ -94,7 +94,7 @@ public sealed partial class SettingsDialog
     {
         layout.UpdateLayout();
         var cards = SpeechItems<Border>(currentSectionPanel!).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("gemini-section-",StringComparison.Ordinal)).ToArray();
-        var expected = new[] { "ai-provider", "language", "connect-to-gemini", "gemini-files",
+        var expected = new[] { "language", "connect-to-gemini", "gemini-files",
             "account-plan", "local-video", "youtube-video", "advanced" }.Select(id => "gemini-section-" + id);
         if (!cards.Select(AutomationProperties.GetAutomationId).SequenceEqual(expected))
             throw new InvalidOperationException("Gemini Developer API must show its labeled groups without Cloud controls.");
@@ -121,13 +121,6 @@ public sealed partial class SettingsDialog
     internal async Task VerifyGeminiKeyLayoutForSmokeTestAsync(Func<Task> capture)
     {
         NavigateForSmokeTest(3); await Task.Delay(150); layout.UpdateLayout();
-        ComboBox Provider() => SpeechItems<ComboBox>(currentSectionPanel!).Single(box => AutomationProperties.GetAutomationId(box) == "ai-provider");
-        if (Provider().ItemsSource is not string[] providers || !providers.SequenceEqual(new[] { "Vidi Account", "Gemini Developer API" }))
-            throw new InvalidOperationException("AI Settings must offer only Vidi Account and Gemini Developer API.");
-        Provider().SelectedIndex = 0; await Task.Delay(100);
-        if (SpeechItems<PasswordBox>(currentSectionPanel!).Any())
-            throw new InvalidOperationException("Vidi Account must not show a personal API-key field.");
-        Provider().SelectedIndex = 1; await Task.Delay(150); layout.UpdateLayout();
         var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
         var row = key.Parent as Grid ?? throw new InvalidOperationException("Gemini key must use an inline grid.");
         var icon = row.Children.OfType<FontIcon>().Single();
@@ -242,35 +235,7 @@ public sealed partial class SettingsDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(titleCard,"gemini-title-card");
         panel.Children.Add(titleCard);
 
-        var connection = AddGeminiGroup(panel, "AI provider");
-        var providers = new (string Id, string Label)[] {
-            ("vidi", "Vidi Account"), ("developer", "Gemini Developer API")
-        };
-        var savedProvider = SettingsStore.GetString(draft["aiProvider"]);
-        var provider = new ComboBox { ItemsSource = providers.Select(option => option.Label).ToArray(),
-            SelectedIndex = Math.Max(0, Array.FindIndex(providers, option => option.Id == savedProvider)) };
-        AutomationProperties.SetAutomationId(provider, "ai-provider");
-        AddChoiceMenu(provider);
-        AddGeminiRow(connection, "Provider", provider, true);
-        provider.SelectionChanged += (_, _) => {
-            if (provider.SelectedIndex < 0) return;
-            draft["aiProvider"] = providers[provider.SelectedIndex].Id;
-            UpdateGeminiVoiceControls(SettingsStore.GetString(draft["ttsMode"]));
-            RebuildAiPage(panel);
-        };
         BuildOutputLanguages(panel);
-        var selectedProvider = providers[provider.SelectedIndex].Id;
-        if (selectedProvider == "vidi")
-        {
-            foreach (var group in VertexPolicy.Value.ProjectModelGroups.Where(group => group.Title is "Local video" or "YouTube video"))
-            {
-                var modelRows = AddGeminiGroup(panel, group.Title);
-                foreach (var row in group.Rows)
-                    AddCreditChoice(modelRows, row.Label, CreditModelKey(row), () => CreditModelOptions(row));
-            }
-            return;
-        }
-
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 
         var keyRow = new Grid { ColumnSpacing = 8 };
@@ -858,95 +823,6 @@ public sealed partial class SettingsDialog
             selector.PlaceholderText = choices.Count == 0 ? "No suitable models available" : "Choose a model";
 
         }
-    }
-
-    private static string CreditModelKey(VertexModelRow row) => row.Stage != "tts_audio"
-        ? "analysis.gemini." + row.Id
-        : row.Id == "tts_audio" ? "narration.gemini.model" : "narration.gemini.model.youtube";
-
-    private (string Id, string Label)[] CreditModelOptions(VertexModelRow row)
-    {
-        var models = row.Stage switch
-        {
-            "tts_audio" => model.CreditNarrationOptions("gemini")?.Models ?? [],
-            "transcript" => model.CreditTranscriptionOptions,
-            _ => model.CreditAnalysisOptions("gemini")
-        };
-        return models.Select(id => (id,id)).ToArray();
-    }
-
-    private void TrackCreditChoices(FrameworkElement control, Action refresh)
-    {
-        System.ComponentModel.PropertyChangedEventHandler changed = (_, args) =>
-        {
-            if (args.PropertyName == nameof(model.BillingSummary) || args.PropertyName == nameof(model.Busy))
-                refresh();
-        };
-        control.Loaded += (_, _) => { model.PropertyChanged += changed; refresh(); };
-        control.Unloaded += (_, _) => model.PropertyChanged -= changed;
-    }
-
-    private void PopulateCreditChoice(ComboBox selector, string key, (string Id, string Label)[] options)
-    {
-        selector.IsEnabled = false;
-        selector.Items.Clear();
-        var menu = MenuAccessKeys.Create();
-        foreach (var (id, label) in options)
-        {
-            var choice = new ComboBoxItem { Content = label, Tag = id };
-            selector.Items.Add(choice);
-            var action = new ToggleMenuFlyoutItem { Text = label, Icon = MenuIcons.Create(key.EndsWith(".voice", StringComparison.Ordinal) ? "Voices" : "AI") };
-            action.Click += (_, _) => { if (selector.IsEnabled) selector.SelectedItem = choice; };
-            menu.Opening += (_, _) => { action.IsChecked = Equals(selector.SelectedItem, choice); action.IsEnabled = selector.IsEnabled; };
-            menu.Items.Add(action);
-        }
-        selector.ContextFlyout = menu;
-        bool selectingProvider = key == "narration.provider";
-        var saved = selectingProvider ? SettingsStore.ManagedNarrationProvider(draft) : SettingsStore.GetString(draft["managedSelections"]?[key]);
-        selector.SelectedItem = selector.Items.OfType<ComboBoxItem>().FirstOrDefault(item => (string)item.Tag == saved)
-            ?? (selectingProvider ? null : selector.Items.FirstOrDefault());
-        selector.PlaceholderText = selectingProvider && options.Length > 0 ? "Choose a voice provider" : "Unavailable";
-        selector.IsEnabled = options.Length > 0 && !model.Busy;
-    }
-
-    private void StoreCreditChoice(ComboBox selector, string key)
-    {
-        if (!selector.IsEnabled || model.Busy || !model.BillingSignedIn || model.BillingBalanceIsStale ||
-            model.BillingCredits is not { Available: > 0 } || selector.SelectedItem is not ComboBoxItem { Tag: string id }) return;
-        if (draft["managedSelections"] is not JsonObject) draft["managedSelections"] = new JsonObject();
-        draft["managedSelections"]![key] = id;
-    }
-
-    private Action AddCreditChoice(StackPanel panel, string label, string key, Func<(string Id, string Label)[]> options, Action? onSelection = null)
-    {
-        var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(selector, label);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(selector, "credit-" + key);
-        selector.SelectionChanged += (_, _) =>
-        {
-            if (!selector.IsEnabled) return;
-            StoreCreditChoice(selector, key);
-            onSelection?.Invoke();
-        };
-        void Refresh() => PopulateCreditChoice(selector, key, options());
-        TrackCreditChoices(selector, Refresh);
-        Refresh();
-        AddGeminiRow(panel, label, selector, true);
-        return Refresh;
-    }
-
-    private void BuildCreditNarrationChoices(StackPanel panel, string engine)
-    {
-        var prefix = "narration." + engine + ".";
-        Action? refreshVoice = null;
-        AddCreditChoice(panel, "Model", prefix + "model", () => model.CreditNarrationOptions(engine)?.Models.Select(id => (id,id)).ToArray() ?? [], () => refreshVoice?.Invoke());
-        refreshVoice = AddCreditChoice(panel, "Voice", prefix + "voice", () =>
-        {
-            if (model.CreditNarrationOptions(engine) is not { Models.Length: > 0 } choices) return [];
-            var saved = SettingsStore.GetString(draft["managedSelections"]?[prefix + "model"]);
-            var active = choices.Models.Contains(saved) ? saved : choices.Models[0];
-            return choices.ForModel(active).OrderBy(voice => voice.Key, StringComparer.Ordinal).Select(voice => (voice.Key,voice.Value)).ToArray();
-        });
     }
 
     private void AddModelSelector(StackPanel panel, VertexModelRow row)

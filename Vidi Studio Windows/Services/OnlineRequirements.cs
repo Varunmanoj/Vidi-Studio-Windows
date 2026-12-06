@@ -51,7 +51,6 @@ public static class OnlineRequirements
         if (NarrationCommand(command))
         {
             var provider = narrationProvider ?? settings.Get("ttsMode", "windows-core");
-            if (provider == "vidi") provider = SettingsStore.ManagedNarrationProvider(settings.Data);
             return provider switch { "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
         }
         if (command is "import-youtube" or "youtube-playback") return new[] { OnlineService.YouTube };

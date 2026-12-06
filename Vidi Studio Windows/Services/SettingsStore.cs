@@ -23,9 +23,8 @@ public sealed class SettingsStore
             Merge(Data, saved);
         }
         if (Get("videoProcessing") == "standard") Set("videoProcessing", "static");
-        if (Data["aiProvider"] == null) Set("aiProvider", "vidi");
-        if (Data["ttsMode"] == null) Set("ttsMode", "vidi");
-        if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
+        if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
+        if (Get("ttsMode") is "" or "vidi" or "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = false;
@@ -59,12 +58,6 @@ public sealed class SettingsStore
         Data["vertexBucket"] = "";
         return true;
     }
-    internal static string ManagedNarrationProvider(JsonObject data) => GetString(data["managedSelections"]?["narration.provider"]) switch
-    {
-        "sarvam" => "sarvam",
-        "elevenlabs" => "elevenlabs",
-        _ => "gemini"
-    };
     public bool HasDeveloperKey => !string.IsNullOrWhiteSpace(Get("apiKey"));
     public bool HasPersonalGeminiKey => HasDeveloperKey;
     public bool DeveloperKeyInvalid => HasDeveloperKey && (Get("apiKeyValid", "") == "false" || Get("apiPlan", "") == "invalid");
@@ -79,9 +72,8 @@ public sealed class SettingsStore
             PromptDefaults.Upgrade(saved, Data);
             Merge(Data, saved);
         }
-        if (Data["aiProvider"] == null) Set("aiProvider", "vidi");
-        if (Data["ttsMode"] == null) Set("ttsMode", "vidi");
-        if (Get("ttsMode") == "system") Set("ttsMode", "windows-core");
+        if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
+        if (Get("ttsMode") is "" or "vidi" or "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = false;
@@ -206,7 +198,7 @@ public sealed class SettingsStore
     public static bool NormalizeNarrationPlayback(JsonObject data)
     {
         var playback = GetString(data["narrationPlayback"], "generated");
-        if (GetString(data["ttsMode"]) is "vidi" or "gemini" or "sarvam" or "elevenlabs")
+        if (GetString(data["ttsMode"]) is "gemini" or "sarvam" or "elevenlabs")
         {
             if (playback == "generated") return false;
             data["narrationPlayback"] = "generated";

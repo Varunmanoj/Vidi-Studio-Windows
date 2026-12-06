@@ -17,7 +17,6 @@ public sealed partial class SettingsDialog
     private TextBlock geminiConnectionLabel = new();
     private TextBlock geminiVoiceLabel = new();
     private StackPanel geminiCatalogControls = new();
-    private StackPanel geminiCreditControls = new();
     private TextBlock geminiExpressStatus = new();
     private Grid? installedVoiceRow;
     private Button? refreshVoiceList;
@@ -35,46 +34,20 @@ public sealed partial class SettingsDialog
         geminiVoiceControls.Children.Add(geminiExpressStatus);
         BuildGeminiNarrationCatalog(geminiCatalogControls);
         geminiVoiceControls.Children.Add(geminiCatalogControls);
-        geminiCreditControls = new StackPanel();
-        (string Id, string Label)[] providers = [("gemini", "Gemini"), ("sarvam", "Sarvam"), ("elevenlabs", "ElevenLabs")];
-        var providerPanels = new Dictionary<string, StackPanel>();
-        var planNotice = new TextBlock { Text = "ElevenLabs requires a monthly plan.", TextWrapping = TextWrapping.Wrap };
-        void RefreshManagedVoiceProvider()
-        {
-            var selected = SettingsStore.ManagedNarrationProvider(draft);
-            foreach (var (id, controls) in providerPanels)
-                controls.Visibility = id == selected ? Visibility.Visible : Visibility.Collapsed;
-            planNotice.Visibility = model.ShowsElevenLabsPlanRequirement ? Visibility.Visible : Visibility.Collapsed;
-        }
-        AddCreditChoice(geminiCreditControls, "Voice provider", "narration.provider",
-            () => providers.Where(provider => model.CreditNarrationOptions(provider.Id) != null).ToArray(), RefreshManagedVoiceProvider);
-        foreach (var (id, _) in providers)
-        {
-            var controls = new StackPanel();
-            providerPanels[id] = controls;
-            BuildCreditNarrationChoices(controls, id);
-            geminiCreditControls.Children.Add(controls);
-        }
-        geminiCreditControls.Children.Add(planNotice);
-        TrackCreditChoices(geminiCreditControls, RefreshManagedVoiceProvider);
-        RefreshManagedVoiceProvider();
-        geminiVoiceControls.Children.Add(geminiCreditControls);
         parent.Children.Add(geminiVoiceControls);
     }
 
     private void UpdateGeminiVoiceControls(string provider)
     {
-        var gemini = provider is "vidi" or "gemini";
+        var gemini = provider == "gemini";
         geminiVoiceControls.Visibility = gemini ? Visibility.Visible : Visibility.Collapsed;
         if (installedVoiceRow != null) installedVoiceRow.Visibility = gemini ? Visibility.Collapsed : Visibility.Visible;
         if (refreshVoiceList != null) refreshVoiceList.Visibility = gemini ? Visibility.Collapsed : Visibility.Visible;
         if (!gemini) return;
-        var personal = provider == "gemini";
-        geminiConnectionLabel.Text = personal ? OnlineRequirements.Title(DraftAIConnection) : "Vidi credits";
+        geminiConnectionLabel.Text = OnlineRequirements.Title(DraftAIConnection);
         geminiVoiceLabel.Text = "Selected: " + GeminiVoices.Selected(draft).Name;
-        geminiCatalogControls.Visibility = personal && DraftAIConnection != AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
-        geminiExpressStatus.Visibility = personal && DraftAIConnection == AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
-        geminiCreditControls.Visibility = personal ? Visibility.Collapsed : Visibility.Visible;
+        geminiCatalogControls.Visibility = DraftAIConnection != AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
+        geminiExpressStatus.Visibility = DraftAIConnection == AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private static string GeminiVoiceLanguage(Voice voice)

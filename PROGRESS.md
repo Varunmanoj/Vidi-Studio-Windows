@@ -1,3 +1,13 @@
+## 2026-12-09 — Windows 1.0.510 GitHub prerelease and Store draft
+
+Published x64 and ARM64 Release installers built from `8e2da05`. The self-signed ZIPs, public certificate, dependencies, installation notes and checksums are archived in `dist/release/1.0.510.0/`. Both signed MSIX payloads passed architecture, manifest and runtime inspection. The signing certificate matches 1.0.507. GitHub asset sizes and SHA-256 digests matched, and complete anonymous downloads produced the published checksums. [GitHub v1.0.510](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.510)
+
+Installed the ARM64 Release payload in the Windows 11 VM and verified a single package and Start entry, a responsive window and the packaged engine. Keyboard-only testing in the Release app reached the location button with Tab, opened the context menu with Shift+F10, and used Enter to open the owned folder picker. Selection, cancellation, focus restoration and the default library all behaved as expected. Native x64 runtime was unavailable.
+
+Separate Store-identity x64 and ARM64 upload archives passed validation for package identity, version 1.0.510.0 and default registry and AppData isolation. The built-in browser uploaded both to submission 6. After analysis and Save, the reopened Packages section listed both matching versions and architectures. The English Store listing saved “Fix certain bugs.” The product overview shows the update in draft. [Partner Center](https://partner.microsoft.com/en-us/dashboard/products/9PMC3Z6XGJ4J/overview)
+
+Cloudflare deployed website source `2765b66` in production deployment `5dc1b6e8-7a00-4318-8fcd-6b410e6bf921`. Live desktop and mobile checks verified the homepage links and both Downloads version labels, and the Mac and Windows Help views passed link, navigation and search checks.
+
 ## 2026-12-09 — Windows New Project keyboard context menu, 1.0.510.0
 
 Shift+F10 on the focused Choose Project Location button explicitly opens the same native menu as right-click. The menu takes keyboard focus, and its enabled item invokes the existing owned folder picker. The shortcut is scoped to the location button.

@@ -1,3 +1,17 @@
+## 2026-12-09 — New Project local file and location parity, Windows 1.0.509.0
+
+The Video File section shows the selected filename and validation status. Playback and file metadata are available in the editor. The existing project-location button and new icon-bearing row context command open the same owned native folder picker. A chosen parent remains local to this project.
+
+Built and inspected the public 1.0.509.0 ARM64 development MSIX. Replaced the previous Windows app and verified one registered package and Start entry, a responsive launch, and a healthy bundled engine matching the build. Packaged DialogsOnly passed in light and dark, including source switching, invalid-video handling, and the folder button/context action contract. Native picker tests passed at regular widths and at 628 DIPs in light and dark. They checked mouse and keyboard selection, no rendered playback or successful-file metadata, create/cancel behavior and focus. A custom parent was selected in the compact dialog, retained after canceling the folder picker, and used to create a project with the default library unchanged. Native x64 and spoken Narrator were not exercised. The website guide was verified locally.
+
+## 2026-12-09 — Windows New Project local video picker, 1.0.508.0
+
+Restore the existing Choose Video button, file status, preview and details in the Video File card. Return the companion height to 544 DIPs so the basic form fits with the chooser present. The same native picker and icon-bearing context action retain their keyboard and accessibility behavior. The desktop guide already documents this workflow.
+
+Built and inspected the public Windows 11 ARM64 development MSIX 1.0.508.0. Installed it at the existing path, verified a responsive launch, a matching packaged engine and successful doctor check, and confirmed one ARM64 installation and Start entry after removing the previous unpacked app and compiler output. The paired Mac public build is 1.0.508 (508), with all three signed extensions registered. The public source pair passed 99 menu/layout tests in each checkout and the Account source pair passed 101 each.
+
+Installed `DialogsOnly` passed. Captures verified the rendered Video File card before selection and when switching back from YouTube in light and dark. Native UI Automation exercised ordinary and 628-DIP compact dialogs, including initial button visibility and disabled creation, the owned file picker, mouse Open and keyboard Enter, focus returning to Choose Different Video, selection preservation on Cancel, project creation from All Projects, and cancellation back to the invoking editor. The broader `GallerySettingsOnly` suite stopped at the gallery context-menu access-key tip check and timed out on retry. Evidence is in `build/vidi508-{install,smoke,picker,followup,finish}.log`. Standalone x64 and spoken Narrator were outside this validation.
+
 ## 2026-12-06 — Windows account-branch audio-source routing tests
 
 The routing tests now load isolated Gemini Developer settings with distinct models for local video, linked YouTube video, imported speech, and imported audio understanding. They verify the selected models and input adapters for full transcription and range analysis. YouTube descriptions keep their configured visual model with imported audio, and the tests cover the legacy description fallback and invalid YouTube video transcription models.

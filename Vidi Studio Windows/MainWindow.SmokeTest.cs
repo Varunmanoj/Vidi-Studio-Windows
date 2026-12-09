@@ -1249,8 +1249,8 @@ public sealed partial class MainWindow
             newProject.VerifyLocalAccessibilityForSmokeTest(selected: false);
             await newProject.InspectVideoForSmokeTestAsync(Model.Project!.Resolve(Model.Project.Source));
             newProject.VerifyLocalAccessibilityForSmokeTest(selected: true);
-            if (!newProject.IsPrimaryButtonEnabled || newProject.VideoPath == null || !newProject.DetailsForSmokeTest.Contains("320 × 180"))
-                throw new InvalidOperationException("New Project did not preview local video details before creation: " + newProject.DetailsForSmokeTest);
+            if (!newProject.IsPrimaryButtonEnabled || newProject.VideoPath == null)
+                throw new InvalidOperationException("New Project did not validate the local video before creation.");
             if (newProject.ActualWidth <= 0 || newProject.ActualHeight <= 0)
                 throw new InvalidOperationException($"New Project dialog did not render: {newProject.ActualWidth} × {newProject.ActualHeight}.");
             await CaptureSmokeImage(newProject, Path.Combine(Path.GetDirectoryName(report)!, "new-project-dark.png"));
@@ -2636,6 +2636,8 @@ public sealed partial class MainWindow
                     VerifyCompactDialogLayout(dialog);
                     if (dialog is Views.NewProjectDialog newProject)
                     {
+                        newProject.VerifyLocalAccessibilityForSmokeTest(selected: false);
+                        newProject.VerifyLocationMenuForSmokeTest();
                         var window = dialogPresentationVerifier!.WindowFor(dialog).AppWindow;
                         var size = window.Size;
                         var position = window.Position;
@@ -2654,6 +2656,7 @@ public sealed partial class MainWindow
                             Math.Abs(before.X - after.X) <= 1 && Math.Abs(before.Y - after.Y) <= 1;
                         await newProject.VerifySourceSwitchesForSmokeTestAsync(async source =>
                         {
+                            if (source == "local") newProject.VerifyLocalAccessibilityForSmokeTest(selected: false);
                             var titleNow = title.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
                             var cancelNow = cancel.TransformToVisual(root).TransformPoint(new Windows.Foundation.Point());
                             if (!window.Size.Equals(size) || !window.Position.Equals(position) ||
@@ -2739,6 +2742,15 @@ public sealed partial class MainWindow
         {
             var dialog = await sourceDialog.Task.WaitAsync(TimeSpan.FromSeconds(15));
             dialog.VerifyLocalAccessibilityForSmokeTest(selected: false);
+            var invalid = Path.Combine(Path.GetTempPath(), $"vidistudio-invalid-{Guid.NewGuid():N}.mp4");
+            try
+            {
+                await File.WriteAllTextAsync(invalid, "This is not a video.");
+                await dialog.InspectVideoForSmokeTestAsync(invalid);
+                if (dialog.IsPrimaryButtonEnabled || dialog.VideoPath != null || !dialog.HasLocalVideoErrorForSmokeTest)
+                    throw new InvalidOperationException("New Project accepted an invalid video or hid the validation error.");
+            }
+            finally { File.Delete(invalid); }
             await dialog.InspectVideoForSmokeTestAsync(project.Resolve(project.Source));
             dialog.VerifyLocalAccessibilityForSmokeTest(selected: true);
             Invoke(dialog, "Create Project");

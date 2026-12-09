@@ -349,3 +349,5 @@ File > New Project opens with Video File selected. File > New YouTube Project op
 Project > YouTube retains Video Details and Refresh YouTube Details. The Inspector keeps caption availability, the saved URL, and metadata refresh. File > Open in YouTube opens that link with Command-Shift-Return on Mac or Ctrl-Shift-Enter on Windows. Local caption file import and caption export remain available. Saved ASCII or Unicode transcripts are unchanged. Existing private projects can still be edited locally and used with a matching local playback video.
 
 Settings > AI and inspector provider assignments retain Gemini Developer API and Vidi Account. Older results remain saved without offering a retired provider as a choice. The 2 GB video limit and the existing smaller-copy actions are unchanged.
+
+In New Project, the Project location row on each desktop has a **Choose Project Location…** context action with a folder icon. The row action and button open the same native chooser for the current dialog. They are unavailable while a file or folder chooser is open.

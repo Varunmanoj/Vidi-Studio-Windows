@@ -75,6 +75,7 @@ public static class MenuIcons
             "summary-zoom-out" => "\uE71F",
             "summary-zoom-reset" => "\uE7A7",
             "open-project-here" => "\uE8E5",
+            "choose-project-location" => "\uE8B7",
             "copy" => "\uE8C8",
             "select-all" or "selection-toggle" => "\uE8B3",
             "Sign in" => "\uE77B",

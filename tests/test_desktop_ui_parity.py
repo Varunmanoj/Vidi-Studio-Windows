@@ -227,10 +227,25 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Mac/ContentView.swift', 'libraryStudio.newProjectPresentation(for: windowOwner)'),
             ('Mac/ContentView.swift', 'studio.pickLocalVideo(attachedTo: sheet)'),
             ('Windows/Views/NewProjectDialog.cs', 'FileOpenPicker(pickerOwner.AppWindow.Id)'),
+            ('Windows/Views/NewProjectDialog.cs', 'fileRow.Children.Add(chooseVideo);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(fileRow);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(selectedFile);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);'),
             ('Windows/Views/NewProjectDialog.cs', 'AutomationProperties.SetName(control, label);'),
             ('Windows/Views/NewProjectDialog.cs', 'chooseVideo.Focus(FocusState.Programmatic);'),
         ):
             self.mutated(path, token, '', 'New Project must keep the native file picker owned and accessible')
+
+    def test_new_project_location_and_local_file_status(self):
+        self.mutated('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);',
+                     'localFields.Children.Add(details);\n        localFields.Children.Add(new MediaPlayerElement());',
+                     'New Project shows local file status without a video player')
+        for path, token in (
+            ('Mac/ContentView.swift', 'smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished'),
+            ('Mac/ContentView.swift', 'reuseExisting: false, projectLocation: projectLocation, completion: finished'),
+            ('Windows/Views/NewProjectDialog.cs', 'locationRow.ContextFlyout = locationMenu;'),
+        ):
+            self.mutated(path, token, '', 'New Project must offer a per-project location and its matching context action')
 
     def test_new_project_preserves_title_inset_in_taller_modes(self):
         self.mutated('Mac/ContentView.swift', 'maxHeight: preferredHeight, alignment: .topLeading',

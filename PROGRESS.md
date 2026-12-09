@@ -1,8 +1,18 @@
+## 2026-12-09 — Windows New Project keyboard context menu, 1.0.510.0
+
+Shift+F10 on the focused Choose Project Location button explicitly opens the same native menu as right-click. The menu takes keyboard focus, and its enabled item invokes the existing owned folder picker. The shortcut is scoped to the location button.
+
+Built and inspected the public Windows 11 ARM64 development MSIX. Replaced the old app, verified the responsive launch and packaged engine, and confirmed one 1.0.510.0 app registration and Start entry. Keyboard-only tests passed at ordinary width in light mode and at compact width in dark mode. Ctrl+N opened New Project, Tab reached the chooser, Shift+F10 opened the context menu, and Enter on its focused item opened Select Folder. The keyboard selected a disposable parent folder, returned focus to Choose Project Location, and preserved the selection when the picker was reopened and canceled. The configured library was unchanged and no project was created. Logs are under `build/vidi510-keyboard-native-*`. The paired public and Account source checkouts passed 101 and 103 menu/layout tests each, respectively. The Windows shortcut documentation passed local Help navigation and search checks.
+
+The full installed `DialogsOnly` suite passed on retry with a 360-second time limit after the first 200-second run timed out while progressing through the broader dialog fixtures.
+
 ## 2026-12-09 — New Project local file and location parity, Windows 1.0.509.0
 
 The Video File section shows the selected filename and validation status. Playback and file metadata are available in the editor. The existing project-location button and new icon-bearing row context command open the same owned native folder picker. A chosen parent remains local to this project.
 
 Built and inspected the public 1.0.509.0 ARM64 development MSIX. Replaced the previous Windows app and verified one registered package and Start entry, a responsive launch, and a healthy bundled engine matching the build. Packaged DialogsOnly passed in light and dark, including source switching, invalid-video handling, and the folder button/context action contract. Native picker tests passed at regular widths and at 628 DIPs in light and dark. They checked mouse and keyboard selection, no rendered playback or successful-file metadata, create/cancel behavior and focus. A custom parent was selected in the compact dialog, retained after canceling the folder picker, and used to create a project with the default library unchanged. Native x64 and spoken Narrator were not exercised. The website guide was verified locally.
+
+Follow-up on the installed Windows 11 ARM64 application verified the right-click route end to end. Right-clicking the location button exposed an enabled Choose Project Location menu item. Invoking the item opened the native folder picker owned by New Project. Confirming a different parent updated the same dialog and returned focus to the location button. Reopening through the menu and closing the folder picker preserved the staged path and focus. The test created no project and left the default library unchanged. A separate Shift+F10 attempt from the location button did not open the menu. Evidence is in `build/vidi509-location-context-native.log`.
 
 ## 2026-12-09 — Windows New Project local video picker, 1.0.508.0
 

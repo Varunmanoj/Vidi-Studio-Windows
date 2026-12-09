@@ -247,6 +247,12 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         ):
             self.mutated(path, token, '', 'New Project must offer a per-project location and its matching context action')
 
+    def test_windows_new_project_location_context_shortcut_stays_scoped(self):
+        for token in ('ScopeOwner = chooseLocation', 'Modifiers = VirtualKeyModifiers.Shift',
+                      'locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });'):
+            self.mutated('Windows/Views/NewProjectDialog.cs', token, '',
+                         'Windows New Project must open the same location context menu with focused Shift')
+
     def test_new_project_preserves_title_inset_in_taller_modes(self):
         self.mutated('Mac/ContentView.swift', 'maxHeight: preferredHeight, alignment: .topLeading',
                      'maxHeight: preferredHeight', 'New Project must keep its title inset')

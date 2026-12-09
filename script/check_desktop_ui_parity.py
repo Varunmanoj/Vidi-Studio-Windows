@@ -290,6 +290,10 @@ def validate(source):
         ('Windows/Views/NewProjectDialog.cs', 'locationRow.ContextFlyout = locationMenu;'),
     ):
         require(path, token, 'New Project must offer a per-project location and its matching context action')
+    for token in ('Key = VirtualKey.F10', 'Modifiers = VirtualKeyModifiers.Shift', 'ScopeOwner = chooseLocation',
+                  'chooseLocation.KeyboardAccelerators.Add(locationMenuShortcut);',
+                  'locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });'):
+        require('Windows/Views/NewProjectDialog.cs', token, 'Windows New Project must open the same location context menu with focused Shift+F10')
     for path, token in (
         ('Mac/ContentView.swift', 'announceProcessingStart(studio, suppress: openProjects.sharedVideoOpening != nil)'),
         ('Mac/ContentView.swift', '.announceProcessingStart(studio, usesGenerationIndicator: true)'),

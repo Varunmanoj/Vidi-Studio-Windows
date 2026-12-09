@@ -2,6 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -20,6 +22,7 @@ using Vidi_Studio_Windows.Services;
 using Vidi_Studio_Windows.Models;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 
 namespace Vidi_Studio_Windows.Views;
 
@@ -111,8 +114,11 @@ public sealed class NewProjectDialog : ContentDialog
     internal void VerifyLocationMenuForSmokeTest()
     {
         if (!chooseLocation.IsEnabled || chooseLocation.Parent is not Grid { ContextFlyout: MenuFlyout menu } ||
-            menu.Items.Single() is not MenuFlyoutItem { Text: ChooseProjectLocationTitle, Icon: not null })
-            throw new InvalidOperationException("New Project must offer the same project location action on the button and context menu.");
+            menu.Items.Single() is not MenuFlyoutItem { Text: ChooseProjectLocationTitle, Icon: not null } ||
+            chooseLocation.KeyboardAccelerators.SingleOrDefault() is not
+                { Key: VirtualKey.F10, Modifiers: VirtualKeyModifiers.Shift } accelerator ||
+            accelerator.ScopeOwner != chooseLocation)
+            throw new InvalidOperationException("New Project must offer the same location context menu by right-click and focused Shift+F10.");
     }
 
     internal void VerifyLocalAccessibilityForSmokeTest(bool selected)
@@ -335,6 +341,20 @@ public sealed class NewProjectDialog : ContentDialog
         chooseLocationItem.Click += async (_, _) => await ChooseProjectLocationAsync();
         locationMenu.Opening += (_, _) => chooseLocationItem.IsEnabled = CanChooseProjectLocation;
         locationMenu.Items.Add(chooseLocationItem);
+        var locationMenuShortcut = new KeyboardAccelerator
+        {
+            Key = VirtualKey.F10,
+            Modifiers = VirtualKeyModifiers.Shift,
+            ScopeOwner = chooseLocation
+        };
+        locationMenuShortcut.Invoked += (_, args) =>
+        {
+            if (!CanChooseProjectLocation) return;
+            args.Handled = true;
+            locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });
+        };
+        chooseLocation.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        chooseLocation.KeyboardAccelerators.Add(locationMenuShortcut);
         var locationRow = new Grid { ColumnSpacing = 8 };
         locationRow.ContextFlyout = locationMenu;
         locationRow.ColumnDefinitions.Add(new ColumnDefinition());

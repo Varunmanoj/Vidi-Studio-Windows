@@ -351,3 +351,5 @@ Project > YouTube retains Video Details and Refresh YouTube Details. The Inspect
 Settings > AI and inspector provider assignments retain Gemini Developer API and Vidi Account. Older results remain saved without offering a retired provider as a choice. The 2 GB video limit and the existing smaller-copy actions are unchanged.
 
 In New Project, the Project location row on each desktop has a **Choose Project Location…** context action with a folder icon. The row action and button open the same native chooser for the current dialog. They are unavailable while a file or folder chooser is open.
+
+On Windows, **Shift+F10** on the focused **Choose Project Location…** button opens that row’s context menu and moves focus into it. Use the arrow keys and **Enter** to select the command. Mac uses its native contextual-menu interaction.

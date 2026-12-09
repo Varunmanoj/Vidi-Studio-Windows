@@ -235,11 +235,31 @@ def validate(source):
         ('Mac/ContentView.swift', 'studio.pickLocalVideo(attachedTo: sheet)'),
         ('Mac/ContentView.swift', 'Button(chooseVideoTitle, systemImage: "folder", action: chooseVideo)'),
         ('Windows/Views/NewProjectDialog.cs', 'FileOpenPicker(pickerOwner.AppWindow.Id)'),
+        ('Windows/Views/NewProjectDialog.cs', 'fileRow.Children.Add(chooseVideo);'),
+        ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(fileRow);'),
+        ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(selectedFile);'),
+        ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);'),
         ('Windows/Views/NewProjectDialog.cs', 'AutomationProperties.SetName(control, label);'),
         ('Windows/Views/NewProjectDialog.cs', 'chooseVideo.Focus(FocusState.Programmatic);'),
         ('Windows/Views/NewProjectDialog.cs', 'chooseVideoItem.Click += async (_, _) => await ChooseVideoAsync();'),
     ):
         require(path, token, 'New Project must keep the native file picker owned and accessible')
+    if 'MediaPlayerElement' in source['Windows/Views/NewProjectDialog.cs']:
+        raise ValueError('New Project shows local file status without a video player')
+    for path, token in (
+        ('Mac/ContentView.swift', 'pickProjectLocation(startingAt: projectLocation, attachedTo: sheet)'),
+        ('Mac/ContentView.swift', 'smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished'),
+        ('Mac/ContentView.swift', 'reuseExisting: false, projectLocation: projectLocation, completion: finished'),
+        ('Mac/YouTubeViews.swift', '"--library", projectLocation?.path ?? settings.libraryPath'),
+        ('Windows/Views/NewProjectDialog.cs', 'Icon = MenuIcons.Create("choose-project-location")'),
+        ('Windows/Views/NewProjectDialog.cs', 'chooseLocationItem.Click += async (_, _) => await ChooseProjectLocationAsync();'),
+        ('Windows/Views/NewProjectDialog.cs', 'locationRow.ContextFlyout = locationMenu;'),
+    ):
+        require(path, token, 'New Project must offer a per-project location and its matching context action')
+    for token in ('Key = VirtualKey.F10', 'Modifiers = VirtualKeyModifiers.Shift', 'ScopeOwner = chooseLocation',
+                  'chooseLocation.KeyboardAccelerators.Add(locationMenuShortcut);',
+                  'locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });'):
+        require('Windows/Views/NewProjectDialog.cs', token, 'Windows New Project must open the same location context menu with focused Shift+F10')
     for path, token in (
         ('Mac/ContentView.swift', 'announceProcessingStart(studio, suppress: openProjects.sharedVideoOpening != nil)'),
         ('Mac/ContentView.swift', '.announceProcessingStart(studio, usesGenerationIndicator: true)'),

@@ -2,6 +2,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Markup;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
@@ -18,9 +20,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Vidi_Studio_Windows.Services;
 using Vidi_Studio_Windows.Models;
-using Windows.Media.Core;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 
 namespace Vidi_Studio_Windows.Views;
 
@@ -28,7 +30,7 @@ namespace Vidi_Studio_Windows.Views;
 public sealed class NewProjectDialog : ContentDialog
 {
     internal const int WindowWidth = 760;
-    internal const int WindowHeight = 488;
+    internal const int WindowHeight = 544;
 
     internal YouTubeVideo? SelectedYouTubeVideo { get; private set; }
     private readonly Window owner;
@@ -51,7 +53,6 @@ public sealed class NewProjectDialog : ContentDialog
     private readonly StackPanel youtubeFields = new() { Spacing = 12 };
     private readonly TextBlock selectedFile = new() { Text = "No video selected", Opacity = .7, TextWrapping = TextWrapping.Wrap };
     private readonly TextBlock details = new() { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-    private readonly MediaPlayerElement preview = new() { Height = 160, AreTransportControlsEnabled = true, Visibility = Visibility.Collapsed };
     private readonly TextBox youtubeUrl = new() { PlaceholderText = "https://youtu.be/…", Header = "YouTube video URL", Width = 470, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Button fetchDetails = new() { Content = "Fetch Details", Width = 120, VerticalAlignment = VerticalAlignment.Bottom };
     private readonly RadioButton createDescription = new() { GroupName = "ad-mode", Content = "Create Audio Description in VidiStudio", IsChecked = true };
@@ -65,6 +66,9 @@ public sealed class NewProjectDialog : ContentDialog
     private readonly Border originalAssetsCard;
     private readonly Border assetsCard;
     private readonly TextBlock libraryLocation = new() { TextWrapping = TextWrapping.Wrap, Opacity = .7, FontSize = 12 };
+    private const string ChooseProjectLocationTitle = "Choose Project Location…";
+    private readonly Button chooseLocation = new() { Content = ChooseProjectLocationTitle };
+    private bool choosingProjectLocation;
     public string LibraryPath { get; private set; }
     public ImportAssetSelection AssetSelection => (ImportAssetsAfterCreation ? assets.Selection : new ImportAssetSelection()) with
     {
@@ -105,10 +109,31 @@ public sealed class NewProjectDialog : ContentDialog
     }
 
     internal Task InspectVideoForSmokeTestAsync(string path) => InspectVideoAsync(path);
-    internal string DetailsForSmokeTest => details.Text;
+    internal bool HasLocalVideoErrorForSmokeTest => details.Visibility == Visibility.Visible && details.Text.StartsWith("Could not read this video", StringComparison.Ordinal);
+
+    internal void VerifyLocationMenuForSmokeTest()
+    {
+        if (!chooseLocation.IsEnabled || chooseLocation.Parent is not Grid { ContextFlyout: MenuFlyout menu } ||
+            menu.Items.Single() is not MenuFlyoutItem { Text: ChooseProjectLocationTitle, Icon: not null } ||
+            chooseLocation.KeyboardAccelerators.SingleOrDefault() is not
+                { Key: VirtualKey.F10, Modifiers: VirtualKeyModifiers.Shift } accelerator ||
+            accelerator.ScopeOwner != chooseLocation)
+            throw new InvalidOperationException("New Project must offer the same location context menu by right-click and focused Shift+F10.");
+    }
+
     internal void VerifyLocalAccessibilityForSmokeTest(bool selected)
     {
         var expectedChooser = selected ? "Choose Different Video…" : "Choose Video…";
+        if (XamlRoot is not { } root || !ReferenceEquals(chooseVideo.XamlRoot, root) ||
+            !ReferenceEquals(selectedFile.XamlRoot, root) || !chooseVideo.IsLoaded || !selectedFile.IsLoaded ||
+            chooseVideo.ActualWidth <= 0 || chooseVideo.ActualHeight <= 0 ||
+            selectedFile.ActualWidth <= 0 || selectedFile.ActualHeight <= 0)
+            throw new InvalidOperationException("New Project did not render the local video chooser and file status.");
+
+        if (!localFields.Children.SequenceEqual(new UIElement[] { videoFileRow, selectedFile, details }) ||
+            (selected && (details.Visibility != Visibility.Collapsed || selectedFile.Text != Path.GetFileName(VideoPath))))
+            throw new InvalidOperationException("The Video File section should only show the selected filename after validation.");
+
         foreach (var (control, name, kind, pattern) in new (Control, string, AutomationControlType, PatternInterface)[] {
             (local, "Video File", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
             (youtube, "YouTube Video", AutomationControlType.RadioButton, PatternInterface.SelectionItem),
@@ -219,6 +244,10 @@ public sealed class NewProjectDialog : ContentDialog
         fileRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         fileRow.Children.Add(new TextBlock { Text = "Video file", VerticalAlignment = VerticalAlignment.Center });
         Grid.SetColumn(chooseVideo, 1); fileRow.Children.Add(chooseVideo);
+        localFields.Children.Add(fileRow);
+        localFields.Children.Add(selectedFile);
+        localFields.Children.Add(details);
+
         var youtubeRow = new Grid { ColumnSpacing = 8 };
         youtubeRow.ColumnDefinitions.Add(new ColumnDefinition());
         youtubeRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -301,19 +330,33 @@ public sealed class NewProjectDialog : ContentDialog
         importDescription.Checked += (_, _) => UpdateCreationState();
         ToolTipService.SetToolTip(importDescription, "Choose existing transcript, summary, AD transcript, or AD audio files before creating the project");
         var location = new StackPanel { Spacing = 6 };
-        var chooseLocation = new Button { Content = "Choose Project Location…" };
         ToolTipService.SetToolTip(chooseLocation, "Choose the parent folder; a new project folder is created inside it");
-        chooseLocation.Click += async (_, _) =>
+        chooseLocation.Click += async (_, _) => await ChooseProjectLocationAsync();
+        var locationMenu = MenuAccessKeys.Create();
+        var chooseLocationItem = new MenuFlyoutItem
         {
-            try
-            {
-                var picker = new FolderPicker(); picker.FileTypeFilter.Add("*");
-                WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(CompanionWindow ?? owner));
-                if (await picker.PickSingleFolderAsync() is { } folder) { LibraryPath = folder.Path; UpdateCreationState(); }
-            }
-            catch (Exception ex) { libraryLocation.Text = "The folder chooser could not open: " + ex.Message; }
+            Text = ChooseProjectLocationTitle,
+            Icon = MenuIcons.Create("choose-project-location")
         };
+        chooseLocationItem.Click += async (_, _) => await ChooseProjectLocationAsync();
+        locationMenu.Opening += (_, _) => chooseLocationItem.IsEnabled = CanChooseProjectLocation;
+        locationMenu.Items.Add(chooseLocationItem);
+        var locationMenuShortcut = new KeyboardAccelerator
+        {
+            Key = VirtualKey.F10,
+            Modifiers = VirtualKeyModifiers.Shift,
+            ScopeOwner = chooseLocation
+        };
+        locationMenuShortcut.Invoked += (_, args) =>
+        {
+            if (!CanChooseProjectLocation) return;
+            args.Handled = true;
+            locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });
+        };
+        chooseLocation.KeyboardAcceleratorPlacementMode = KeyboardAcceleratorPlacementMode.Hidden;
+        chooseLocation.KeyboardAccelerators.Add(locationMenuShortcut);
         var locationRow = new Grid { ColumnSpacing = 8 };
+        locationRow.ContextFlyout = locationMenu;
         locationRow.ColumnDefinitions.Add(new ColumnDefinition());
         locationRow.ColumnDefinitions.Add(new ColumnDefinition { Width=GridLength.Auto });
         libraryLocation.VerticalAlignment = VerticalAlignment.Center;
@@ -336,7 +379,7 @@ public sealed class NewProjectDialog : ContentDialog
         youtubeUrl.TextChanged += (_, _) => UpdateYouTubeDetails();
         PrimaryButtonClick += (_, args) => { if (!IsPrimaryButtonEnabled) args.Cancel = true; };
         SecondaryButtonClick += (_, args) => { args.Cancel = !IsSecondaryButtonEnabled; CombineRequested = !args.Cancel; };
-        Closing += (_, _) => { inspection?.Cancel(); youtubeInspection?.Cancel(); preview.Source = null; };
+        Closing += (_, _) => { inspection?.Cancel(); youtubeInspection?.Cancel(); };
         Opened += (_, _) =>
         {
             UpdateSource();
@@ -360,13 +403,11 @@ public sealed class NewProjectDialog : ContentDialog
     private void UpdateSource()
     {
         selectedFile.Visibility = Visibility.Visible;
-        preview.Visibility = true && validLocal && preview.Source != null ? Visibility.Visible : Visibility.Collapsed;
         videoFileRow.Visibility = Visibility.Visible;
         UpdateLocalDetailsVisibility();
         localCard.Visibility = IsYouTube ? Visibility.Collapsed : Visibility.Visible;
         youtubeCard.Visibility = IsYouTube ? Visibility.Visible : Visibility.Collapsed;
         sourceHeading.Text = IsYouTube ? "YouTube Video" : "Video File";
-        if (IsYouTube) preview.MediaPlayer?.Pause();
         fetchDetails.IsEnabled = ValidYouTubeId(YouTubeUrl) != null && youtubeInspection == null && ConnectivityService.Shared.Available(OnlineService.YouTube);
         ToolTipService.SetToolTip(fetchDetails, ConnectivityService.Shared.Reason(OnlineService.YouTube) ?? "Check the video's availability and visibility.");
         assets.SetContext(IsYouTube, false);
@@ -401,11 +442,12 @@ public sealed class NewProjectDialog : ContentDialog
         descriptionGuidance.Text = ImportAssetsAfterCreation ? "Choose existing files below. Text timing is reviewed before import. Combining audio is optional." : "Generate a transcript, summary, and descriptions after creating the project.";
         var sourceReady = IsYouTube ? fetchedYouTubeId != null && fetchedYouTubeId == ValidYouTubeId(YouTubeUrl) && ConnectivityService.Shared.Available(OnlineService.YouTube) : validLocal && !videoRequiresCloud;
         var assetsReady = !ImportAssetsAfterCreation || !assets.Selection.HasAny || assets.CanImport;
-        IsPrimaryButtonEnabled = !choosingVideo && sourceReady && assetsReady && !string.IsNullOrWhiteSpace(LibraryPath);
+        IsPrimaryButtonEnabled = !choosingVideo && !choosingProjectLocation && sourceReady && assetsReady && !string.IsNullOrWhiteSpace(LibraryPath);
+        chooseLocation.IsEnabled = CanChooseProjectLocation;
         PrimaryButtonText = ImportAssetsAfterCreation ? "Create Project & Open Editor" : "Create Project";
         SecondaryButtonText = !IsYouTube && ImportAssetsAfterCreation && assets.Selection.ADAudioPath != null ? "Create Project & Combine" : "";
         IsSecondaryButtonEnabled = IsPrimaryButtonEnabled;
-        libraryLocation.Text = "A new portable project folder will be created in:\n" + LibraryPath;
+        libraryLocation.Text = "Project location\n" + LibraryPath;
     }
     private void ConnectivityChanged(object? sender, EventArgs e) => UpdateSource();
     private static string? ValidYouTubeId(string text)
@@ -493,8 +535,48 @@ public sealed class NewProjectDialog : ContentDialog
         youtubePreview.Child = card; youtubePreview.Visibility = Visibility.Visible;
     }
     private string ChooseVideoTitle => VideoPath == null ? "Choose Video…" : "Choose Different Video…";
-    private bool CanChooseVideo => !choosingVideo && !IsYouTube &&
+    private bool CanChooseVideo => !choosingVideo && !choosingProjectLocation && !IsYouTube &&
         CompanionWindow != null;
+
+    private bool CanChooseProjectLocation => !choosingVideo && !choosingProjectLocation && CompanionWindow != null;
+
+    private async Task ChooseProjectLocationAsync()
+    {
+        if (!CanChooseProjectLocation || CompanionWindow is not { } pickerOwner) return;
+        choosingProjectLocation = true;
+        UpdateCreationState();
+        string? announcement = null;
+        string? error = null;
+        try
+        {
+            var picker = new FolderPicker();
+            picker.FileTypeFilter.Add("*");
+            WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(pickerOwner));
+            if (await picker.PickSingleFolderAsync() is { } folder && CompanionWindow == pickerOwner)
+            {
+                LibraryPath = folder.Path;
+                announcement = "Project location: " + LibraryPath;
+            }
+        }
+        catch (Exception ex)
+        {
+            error = "The folder chooser could not open.";
+            new EngineClient(settings).Log(ex.ToString());
+        }
+        finally
+        {
+            choosingProjectLocation = false;
+        }
+        if (CompanionWindow != pickerOwner) return;
+        UpdateCreationState();
+        chooseLocation.Focus(FocusState.Programmatic);
+        if (error != null) libraryLocation.Text += "\n" + error;
+        if ((error ?? announcement) is { } message)
+            FrameworkElementAutomationPeer.CreatePeerForElement(libraryLocation)?.RaiseNotificationEvent(
+                error == null ? AutomationNotificationKind.ActionCompleted : AutomationNotificationKind.ActionAborted,
+                AutomationNotificationProcessing.MostRecent, message, "new-project-location");
+    }
+
     private static readonly string[] videoExtensions = { ".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm" };
 
     private async Task ChooseVideoAsync()
@@ -587,22 +669,19 @@ public sealed class NewProjectDialog : ContentDialog
     {
         inspection?.Cancel();
         var request = new CancellationTokenSource(); inspection = request;
-        validLocal = false; VideoPath = null; preview.Source = null; UpdateSource();
+        validLocal = false; VideoPath = null; UpdateSource();
         selectedFile.Text = Path.GetFileName(path);
-        details.Text = "Reading video details…";
+        details.Text = "Checking video…";
         try
         {
-            var metadata = await ProbeAsync(path, request.Token);
+            await ProbeAsync(path, request.Token);
             if (inspection != request || request.IsCancellationRequested) return;
             SmallerAICopy = smallerAICopy;
             videoRequiresCloud = !smallerAICopy && new FileInfo(path).Length > MaximumLocalVideoBytes;
             VideoPath = path;
             validLocal = true;
-            details.Text = metadata;
+            details.Text = "";
             SetIconLabel(chooseVideo, "\uE8B7", ChooseVideoTitle);
-            try { preview.Source = MediaSource.CreateFromUri(new Uri(path)); }
-            catch (Exception ex) when (ex is ArgumentException or System.Runtime.InteropServices.COMException)
-            { new EngineClient(settings).Log(ex.ToString()); }
             UpdateSource();
             FrameworkElementAutomationPeer.CreatePeerForElement(selectedFile)?.RaiseNotificationEvent(
                 AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
@@ -620,14 +699,14 @@ public sealed class NewProjectDialog : ContentDialog
         }
         finally { if (inspection == request) inspection = null; request.Dispose(); }
     }
-    private async Task<string> ProbeAsync(string path, CancellationToken token)
+    private async Task ProbeAsync(string path, CancellationToken token)
     {
         var executable = settings.Get("ffprobePath");
         var bundled = Path.Combine(AppContext.BaseDirectory, "engine-bin", "media", "ffprobe.exe");
         if (string.IsNullOrWhiteSpace(executable)) executable = File.Exists(bundled) ? bundled : "ffprobe.exe";
         var start = new ProcessStartInfo(executable) { UseShellExecute = false, CreateNoWindow = true,
             RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var arg in new[] { "-v", "error", "-show_format", "-show_streams", "-of", "json", path }) start.ArgumentList.Add(arg);
+        foreach (var arg in new[] { "-v", "error", "-show_entries", "stream=codec_type", "-of", "json", path }) start.ArgumentList.Add(arg);
         using var process = Process.Start(start) ?? throw new IOException("FFprobe could not start.");
         using var registration = token.Register(() => { try { process.Kill(true); } catch (InvalidOperationException) { } });
         var output = process.StandardOutput.ReadToEndAsync(token);
@@ -635,21 +714,8 @@ public sealed class NewProjectDialog : ContentDialog
         await process.WaitForExitAsync(token);
         if (process.ExitCode != 0) throw new IOException((await error).Trim());
         using var document = JsonDocument.Parse(await output);
-        var root = document.RootElement;
-        var video = root.GetProperty("streams").EnumerateArray().FirstOrDefault(s => s.TryGetProperty("codec_type", out var kind) && kind.GetString() == "video");
-        if (video.ValueKind != JsonValueKind.Object) throw new InvalidDataException("No video stream was found.");
-        var format = root.GetProperty("format");
-        string Value(JsonElement node, string key) => node.TryGetProperty(key, out var value) ? value.ToString() : "";
-        var duration = double.TryParse(Value(format, "duration"), NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds) && seconds > 0
-            ? TimeSpan.FromSeconds(seconds).ToString(@"hh\:mm\:ss") : "Unknown";
-        var frameRate = Value(video, "avg_frame_rate");
-        var rateParts = frameRate.Split('/');
-        if (rateParts.Length == 2 && double.TryParse(rateParts[0], NumberStyles.Float, CultureInfo.InvariantCulture, out var numerator)
-            && double.TryParse(rateParts[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var denominator) && denominator > 0)
-            frameRate = $"{numerator / denominator:0.##} fps";
-        var audio = root.GetProperty("streams").EnumerateArray().FirstOrDefault(s => s.TryGetProperty("codec_type", out var kind) && kind.GetString() == "audio");
-        var audioLabel = audio.ValueKind == JsonValueKind.Object ? Value(audio, "codec_name") : "None";
-        var bytes = double.TryParse(Value(format, "size"), NumberStyles.Float, CultureInfo.InvariantCulture, out var size) ? size : new FileInfo(path).Length;
-        return $"Duration: {duration}    Picture: {Value(video, "width")} × {Value(video, "height")}    Frame rate: {frameRate}\nVideo: {Value(video, "codec_name")}    Audio: {audioLabel}    Size: {bytes / 1024 / 1024:0.0} MB";
+        if (!document.RootElement.GetProperty("streams").EnumerateArray()
+            .Any(stream => stream.TryGetProperty("codec_type", out var kind) && kind.GetString() == "video"))
+            throw new InvalidDataException("No video stream was found.");
     }
 }

@@ -1,3 +1,25 @@
+## 2026-12-09 — Windows New Project keyboard context menu, 1.0.510.0
+
+Shift+F10 on the focused Choose Project Location button explicitly opens the same native menu as right-click. The menu takes keyboard focus, and its enabled item invokes the existing owned folder picker. The shortcut is scoped to the location button.
+
+Built and inspected the public Windows 11 ARM64 development MSIX. Replaced the old app, verified the responsive launch and packaged engine, and confirmed one 1.0.510.0 app registration and Start entry. Keyboard-only tests passed at ordinary width in light mode and at compact width in dark mode. Ctrl+N opened New Project, Tab reached the chooser, Shift+F10 opened the context menu, and Enter on its focused item opened Select Folder. The keyboard selected a disposable parent folder, returned focus to Choose Project Location, and preserved the selection when the picker was reopened and canceled. The configured library was unchanged and no project was created. Logs are under `build/vidi510-keyboard-native-*`. The paired public and Account source checkouts passed 101 and 103 menu/layout tests each, respectively. The Windows shortcut documentation passed local Help navigation and search checks.
+
+The full installed `DialogsOnly` suite passed on retry with a 360-second time limit after the first 200-second run timed out while progressing through the broader dialog fixtures.
+
+## 2026-12-09 — New Project local file and location parity, Windows 1.0.509.0
+
+The Video File section shows the selected filename and validation status. Playback and file metadata are available in the editor. The existing project-location button and new icon-bearing row context command open the same owned native folder picker. A chosen parent remains local to this project.
+
+Built and inspected the public 1.0.509.0 ARM64 development MSIX. Replaced the previous Windows app and verified one registered package and Start entry, a responsive launch, and a healthy bundled engine matching the build. Packaged DialogsOnly passed in light and dark, including source switching, invalid-video handling, and the folder button/context action contract. Native picker tests passed at regular widths and at 628 DIPs in light and dark. They checked mouse and keyboard selection, no rendered playback or successful-file metadata, create/cancel behavior and focus. A custom parent was selected in the compact dialog, retained after canceling the folder picker, and used to create a project with the default library unchanged. Native x64 and spoken Narrator were not exercised. The website guide was verified locally.
+
+## 2026-12-09 — Windows New Project local video picker, 1.0.508.0
+
+Restore the existing Choose Video button, file status, preview and details in the Video File card. Return the companion height to 544 DIPs so the basic form fits with the chooser present. The same native picker and icon-bearing context action retain their keyboard and accessibility behavior. The desktop guide already documents this workflow.
+
+Built and inspected the public Windows 11 ARM64 development MSIX 1.0.508.0. Installed it at the existing path, verified a responsive launch, a matching packaged engine and successful doctor check, and confirmed one ARM64 installation and Start entry after removing the previous unpacked app and compiler output. The paired Mac public build is 1.0.508 (508), with all three signed extensions registered. The public source pair passed 99 menu/layout tests in each checkout and the Account source pair passed 101 each.
+
+Installed `DialogsOnly` passed. Captures verified the rendered Video File card before selection and when switching back from YouTube in light and dark. Native UI Automation exercised ordinary and 628-DIP compact dialogs, including initial button visibility and disabled creation, the owned file picker, mouse Open and keyboard Enter, focus returning to Choose Different Video, selection preservation on Cancel, project creation from All Projects, and cancellation back to the invoking editor. The broader `GallerySettingsOnly` suite stopped at the gallery context-menu access-key tip check and timed out on retry. Evidence is in `build/vidi508-{install,smoke,picker,followup,finish}.log`. Standalone x64 and spoken Narrator were outside this validation.
+
 ## 2026-12-06 — Windows 1.0.507.0 GitHub release and Store draft
 
 Released [v1.0.507](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.507) from `f568573`. The x64 and ARM64 self-signed evaluation ZIPs passed the package inspector, ZIP integrity, signer and transferred SHA-256 checks. GitHub's byte counts and digests matched the local release files in `dist/release/1.0.507.0/`, and both public links responded without authentication.

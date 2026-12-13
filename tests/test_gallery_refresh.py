@@ -13,13 +13,13 @@ class GalleryRefresh(unittest.TestCase):
         reload = view_model[reload_start:reload_end]
         self.assertNotIn('Projects.Clear()', reload)
         self.assertIn('knownProjects.TryGetValue(folder, out var cached)', reload)
-        self.assertIn('ApplyProjectList(desired)', reload)
+        self.assertIn('ApplyProjectList(ProjectListSort.Apply(desired, ProjectSort, Settings.Data["projectLastOpened"] as System.Text.Json.Nodes.JsonObject).ToList())', reload)
         self.assertIn('public bool ReloadIfProjectsChanged', view_model)
         self.assertIn('ProjectStamp', view_model)
 
     def test_integrity_timer_does_not_reload_an_unchanged_gallery(self):
         main = (APP / 'MainWindow.xaml.cs').read_text(encoding='utf-8')
-        start = main.index('private void RefreshProjectIntegrity()')
+        start = main.index('internal void RefreshProjectIntegrity()')
         end = main.index('private void UpdateProjectIntegrityUi()', start)
         watchdog = main[start:end]
         self.assertIn('ReloadIfProjectsChanged', watchdog)

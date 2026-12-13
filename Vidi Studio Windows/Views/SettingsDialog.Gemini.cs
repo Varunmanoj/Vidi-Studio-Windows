@@ -94,8 +94,10 @@ public sealed partial class SettingsDialog
     {
         layout.UpdateLayout();
         var cards = SpeechItems<Border>(currentSectionPanel!).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("gemini-section-",StringComparison.Ordinal)).ToArray();
-        var expected = new[] { "language", "connect-to-gemini", "gemini-files",
-            "account-plan", "local-video", "youtube-video", "advanced" }.Select(id => "gemini-section-" + id);
+        var expected = new[] { "language", "connect-to-openai", "local-video-providers" }
+            .Concat(OpenAIKeyVerification.Ready(draft) ? new[] { "openai-·-local-video" } : Array.Empty<string>())
+            .Concat(new[] { "connect-to-gemini", "gemini-files",
+            "account-plan", "local-video", "youtube-video", "advanced" }).Select(id => "gemini-section-" + id);
         if (!cards.Select(AutomationProperties.GetAutomationId).SequenceEqual(expected))
             throw new InvalidOperationException("Gemini Developer API must show its labeled groups without Cloud controls.");
         foreach (var card in cards) {
@@ -113,7 +115,7 @@ public sealed partial class SettingsDialog
             if (row.ActualWidth >= 480 && (f.X <= l.X || System.Math.Abs((l.Y+label.ActualHeight/2)-(f.Y+field.ActualHeight/2)) > 2))
                 throw new InvalidOperationException("Gemini labels and selectors must appear beside one another.");
         }
-        var actions = SpeechItems<CompactActionsPanel>(currentSectionPanel!).Single();
+        var actions = SpeechItems<CompactActionsPanel>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-key-actions");
         if (actions.Children.OfType<Button>().Count() != 2) throw new InvalidOperationException("Gemini key actions must use matching native buttons.");
         var sizes = actions.Children.Cast<FrameworkElement>().Select(b => b.ActualHeight).ToArray();
         if (System.Math.Abs(sizes[0]-sizes[1]) > 2) throw new InvalidOperationException("Gemini key buttons must have matching heights.");
@@ -121,7 +123,7 @@ public sealed partial class SettingsDialog
     internal async Task VerifyGeminiKeyLayoutForSmokeTestAsync(Func<Task> capture)
     {
         NavigateForSmokeTest(3); await Task.Delay(150); layout.UpdateLayout();
-        var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+        var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
         var row = key.Parent as Grid ?? throw new InvalidOperationException("Gemini key must use an inline grid.");
         var icon = row.Children.OfType<FontIcon>().Single();
         var trash = row.Children.OfType<Button>().Single();
@@ -145,7 +147,7 @@ public sealed partial class SettingsDialog
 
     private static string CleanModelName(string id, string rawName)
     {
-        if (id == "gemini-3.5-transcribe") return "Gemini 3.5 Transcribe";
+        if (id == "gemini-transcribe-1") return "Gemini Transcribe 1";
         if (id == "gemini-3.8-flash") return "Gemini Flash — Latest";
         if (id == "gemini-3.8-flash-lite") return "Gemini Flash-Lite — Latest";
         if (id == "gemini-3.8-flash-lite-tts") return "Gemini 3.8 Flash-Lite TTS";
@@ -154,7 +156,7 @@ public sealed partial class SettingsDialog
         if (id == "gemini-2.5-pro") return "Gemini 2.5 Pro";
         if (id == "gemini-2.5-flash-lite") return "Gemini 2.5 Flash-Lite";
         if (!string.IsNullOrWhiteSpace(rawName) && rawName != id) return rawName;
-        return id;
+        return Models.AIModelDisplay.Name(id);
     }
 
     private async Task<List<Services.EngineEvent>> QueryGeminiCatalogAsync(string command, CancellationToken cancellation, string? search = null)
@@ -236,6 +238,7 @@ public sealed partial class SettingsDialog
         panel.Children.Add(titleCard);
 
         BuildOutputLanguages(panel);
+        BuildOpenAI(panel);
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 
         var keyRow = new Grid { ColumnSpacing = 8 };
@@ -748,7 +751,7 @@ public sealed partial class SettingsDialog
     }
     private static StackPanel AddGeminiGroup(StackPanel panel, string title)
     {
-        panel.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) }));
+        panel.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) }));
         var rows = new StackPanel { Spacing = 0 };
         var card = GeminiSettingsCard(rows);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(card,"gemini-section-"+title.Replace(" ","-").ToLowerInvariant());
@@ -758,10 +761,8 @@ public sealed partial class SettingsDialog
 
     private bool SupportsModelStage(string stage, string id)
     {
-        bool Contains(string term) => id.Contains(term, StringComparison.OrdinalIgnoreCase);
-        if (stage == "tts_audio") return Contains("tts");
-        if (stage == "transcript") return Contains("transcribe") && !Contains("live");
-        return !new[] { "tts", "transcribe", "image", "embedding", "live", "computer-use", "robotics", "research" }.Any(Contains);
+        var policy = VertexPolicy.Value;
+        return policy.Preferred[policy.Stages.GetValueOrDefault(stage, "multimodal")].Contains(id);
     }
 
     private static readonly string[] DeveloperGroupTitles =
@@ -809,19 +810,10 @@ public sealed partial class SettingsDialog
                 }
             }
             selector.ContextFlyout = menu;
-            var preferred = row.Stage switch
-            {
-                "transcript" => new[] { "gemini-3.5-transcribe" },
-                "tts_audio" => new[] { "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts" },
-                _ => Array.Empty<string>()
-            };
-            selector.SelectedItem = choices.FirstOrDefault(option => option.Id == current)
-                ?? choices.FirstOrDefault(option => option.Id == inherited)
-                ?? preferred.Concat(new[] { "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash" })
-                    .Select(id => choices.FirstOrDefault(option => option.Id == id)).FirstOrDefault(option => option != null)
-                ?? choices.FirstOrDefault();
-            selector.PlaceholderText = choices.Count == 0 ? "No suitable models available" : "Choose a model";
-
+            var expected = current.Length > 0 ? current : inherited;
+            selector.SelectedItem = choices.FirstOrDefault(option => option.Id == expected);
+            selector.PlaceholderText = choices.Count == 0 ? "No suitable models available"
+                : expected.Length == 0 ? "Choose a model" : "Replace " + expected;
         }
     }
 
@@ -874,7 +866,7 @@ public sealed partial class SettingsDialog
         try
         {
             NavigateForSmokeTest(3);
-            var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+            var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
             model.Settings.ReadDeveloperKey = () => SettingsStore.GetString(draft["apiKey"]);
             async Task EnterKeyAsync(string value) {
                 key.Password = value;
@@ -907,7 +899,7 @@ public sealed partial class SettingsDialog
             var oldCheck = CheckApiKeyAndPlanAsync();
             CheckControls(false);
             await EnterKeyAsync("settings-test-second");
-            var ids = new[] { "gemini-3.8-flash", "gemini-3.5-transcribe", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" };
+            var ids = new[] { "gemini-3.8-flash", "gemini-transcribe-1", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" };
             var success = new List<EngineEvent> { new("Verified", null, JsonSerializer.SerializeToElement(new {
                 keyValid = true, models = ids.Select(id => new { name = id, displayName = id }) })) };
             pending.SetResult(success);
@@ -931,14 +923,14 @@ public sealed partial class SettingsDialog
             foreach (var (stage, selector) in modelSelectors)
             {
                 var capabilityStage = modelSelectorRows.Single(row => row.Selector == selector).Row.Stage;
-                var expected = capabilityStage == "transcript" ? "gemini-3.5-transcribe" :
+                var expected = capabilityStage == "transcript" ? "gemini-transcribe-1" :
                     capabilityStage == "tts_audio" ? "gemini-3.8-flash-lite-tts" : "gemini-3.8-flash";
                 var choices = selector.Items.OfType<GeminiModelOption>().ToList();
                 if (choices.Count != 1 || choices[0].Id != expected || (selector.SelectedItem as GeminiModelOption)?.Id != expected)
                     throw new InvalidOperationException("Unsuitable Gemini model offered for " + stage);
             }
             SelectLatestModels();
-            if (SettingsStore.GetString(draft["models"]?["transcript"]) != "gemini-3.5-transcribe")
+            if (SettingsStore.GetString(draft["models"]?["transcript"]) != "gemini-transcribe-1")
                 throw new InvalidOperationException("Latest model selection bypassed transcription filtering.");
             foreach (var id in new[] { "gemini-4-neon", "gemini-4-argon" })
                 availableModels.Add(new GeminiModelOption(id, CleanModelName(id, id)));

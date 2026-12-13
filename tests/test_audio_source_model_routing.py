@@ -14,8 +14,13 @@ from test_engine import engine as e
 class AudioSourceModelRouting(unittest.TestCase):
     def setUp(self):
         self.cfg = copy.deepcopy(e.config())
-        self.cfg['models'].update(transcript='local-speech', audio_descriptions='local-visual',
-                                  youtube_transcript='youtube-visual', summary='shared-summary')
+        self.cfg['models'] = dict(transcript='local-speech', audio_descriptions='local-visual',
+                                  local_video='local-range', youtube_imported_transcript='imported-speech',
+                                  youtube_imported_audio='imported-range', youtube_summary='youtube-summary',
+                                  youtube_transcript='youtube-visual', summary='local-summary')
+        self.cfg['vertexModelPolicy']['preferred']['multimodal'].extend(
+            ['local-visual','youtube-visual','youtube-summary','local-summary','local-range','imported-range'])
+        self.cfg['vertexModelPolicy']['preferred']['transcription'].extend(['local-speech','imported-speech'])
         self.cfg['prompts']['audio_descriptions']['system_instruction'] = 'DESCRIPTION TASK INSTRUCTIONS'
         self.client = Mock()
         self.settings = patch.object(e, 'config', return_value=self.cfg)
@@ -37,9 +42,9 @@ class AudioSourceModelRouting(unittest.TestCase):
             project = self.project(source, audio)
             before = copy.deepcopy(project)
             use_youtube = source == 'youtube' and audio == 'youtube'
-            for kind, expected in [('transcribe', 'youtube-visual' if use_youtube else 'local-speech'),
-                                   ('generate-ad-cues', 'youtube-visual' if use_youtube else 'local-visual'),
-                                   ('generate-summary', 'shared-summary')]:
+            for kind, expected in [('transcribe', 'youtube-visual' if use_youtube else 'imported-speech' if source == 'youtube' else 'local-speech'),
+                                   ('generate-ad-cues', 'youtube-visual' if source == 'youtube' else 'local-visual'),
+                                   ('generate-summary', 'youtube-summary' if source == 'youtube' else 'local-summary')]:
                 with self.subTest(source=source, audio=audio, kind=kind):
                     self.assertEqual(e.client_and_model(kind, project)[1], expected)
             self.assertEqual(project, before)
@@ -65,7 +70,7 @@ class AudioSourceModelRouting(unittest.TestCase):
                             e.reanalyze_segment(Path(folder), project, dict(start=1, end=2, text=''))
                         else:
                             e._ai_video_once(Path(folder), project, 'generate-ad-cues')
-                    self.assertEqual(call.call_args.args[1], 'youtube-visual' if source == 'youtube' and audio == 'youtube' else 'local-visual')
+                    self.assertEqual(call.call_args.args[1], 'youtube-visual' if source == 'youtube' else 'local-visual')
                     self.assertEqual(call.call_args.args[2], project['youtubeURL'] if source == 'youtube' else 'files/video')
                     self.assertIn('DESCRIPTION TASK INSTRUCTIONS', call.call_args.args[5])
                     self.assertIn('She waves.', project['cues'][0]['text'])
@@ -80,7 +85,7 @@ class AudioSourceModelRouting(unittest.TestCase):
                      patch.object(e, 'emit'):
                     e._ai_video_once(Path(folder), project, 'transcribe')
                 if audio == 'imported':
-                    self.assertEqual(audio_call.call_args.args[3], 'local-speech')
+                    self.assertEqual(audio_call.call_args.args[3], 'imported-speech')
                     video_call.assert_not_called()
                 else:
                     self.assertEqual(video_call.call_args.args[1], 'youtube-visual')
@@ -89,7 +94,6 @@ class AudioSourceModelRouting(unittest.TestCase):
     def test_range_transcription_matches_local_file_models_and_fallback(self):
         for speech_model in ('local-speech', 'gemini-special-transcribe'):
             self.cfg['models']['transcript'] = speech_model
-            expected = 'youtube-visual' if 'transcribe' in speech_model else speech_model
             for source in ('upload', 'youtube'):
                 with self.subTest(model=speech_model, source=source), tempfile.TemporaryDirectory() as folder:
                     project = self.project(source, 'imported')
@@ -102,7 +106,7 @@ class AudioSourceModelRouting(unittest.TestCase):
                          patch.object(e, 'emit'):
                         e.reanalyze_transcript_segment(Path(folder), project, dict(start=1, end=2, text=''))
                     call = audio_call if source == 'youtube' else video_call
-                    self.assertEqual(call.call_args.args[1], expected)
+                    self.assertEqual(call.call_args.args[1], 'imported-range' if source == 'youtube' else 'local-range')
                     (video_call if source == 'youtube' else audio_call).assert_not_called()
 
     def test_missing_or_speech_only_youtube_model_fails_before_client_creation(self):

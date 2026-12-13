@@ -101,13 +101,3 @@ internal static class ProjectListVisibilityHarness
         }
     }
 }
-
-// The harness never accesses Windows Credential Manager or real user credentials.
-namespace Vidi_Studio_Windows.Services
-{
-    public static class CredentialStore
-    {
-        public static string? Read() => null;
-        public static bool Write(string value) => true;
-    }
-}

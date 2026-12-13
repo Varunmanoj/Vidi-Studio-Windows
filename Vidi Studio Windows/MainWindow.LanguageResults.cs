@@ -55,28 +55,96 @@ public sealed partial class MainWindow
         RefreshInspectorAIProcessing(project);
     }
 
+    private readonly StackPanel selectedSegmentHistory = new() { Spacing = 4 };
+
+    private static void AddProcessingHeading(StackPanel container, string heading)
+    {
+        var title = new TextBlock { Text = heading, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
+        container.Children.Add(title);
+    }
+
+    private static void AddHistory(StackPanel container, LanguageResult result, ProcessingRefs? refs, string? segmentId, string heading, Segment? segment = null)
+    {
+        AddProcessingHeading(container, heading);
+        if (refs?.History is not { Length: > 0 } ids)
+        {
+            var text = segment == null ? result.VersionFact("text") : result.EarlierFact(segment, "text") ?? result.VersionFact("text");
+            if (text != null) AddInfo(container, "Earlier result · Text", text.Title);
+            else container.Children.Add(new TextBlock { Text = "Not recorded", TextWrapping = TextWrapping.Wrap });
+            if (segment != null && result.EarlierFact(segment, "narration") is { } audio)
+                AddInfo(container, "Earlier result · Narration", audio.Title);
+            return;
+        }
+        foreach (var id in ids)
+        {
+            if (result.ProcessingSteps?.GetValueOrDefault(id) is not { } step) continue;
+            AddInfo(container, step.ActionLabel, step.Detail(segmentId));
+            if (step.Channel == "text")
+                foreach (var kind in new[] { "transcript", "summary" })
+                    if (kind != result.Kind && step.SourceProcessing?.GetValueOrDefault(kind) is { } source &&
+                        step.SourceResultIDs?.GetValueOrDefault(kind) != result.SourceResultIDs?.GetValueOrDefault(kind))
+                        AddInfo(container, ProcessingTask(result.Kind) + " earlier source · " + LanguageResult.KindTitle(kind), source.Title);
+        }
+    }
+
+    private void RefreshSelectedProcessingHistory(bool announce = false)
+    {
+        selectedSegmentHistory.Children.Clear();
+        if (Model.Project is not { } project || Section.SelectedIndex is not (0 or 2 or 3) ||
+            Segments.SelectedItems.Count != 1 || Segments.SelectedItems[0] is not Segment row) return;
+        var kind = row.IsDescription ? "descriptions" : "transcript";
+        if (!CurrentLanguageKinds.Contains(kind) || project.ProcessingResult(kind, project.SelectedLanguage) is not { } result) return;
+        AddHistory(selectedSegmentHistory, result, row.Processing, row.Id, $"{ProcessingTask(kind)} segment {row.SegmentNumber} history", row);
+        if (announce)
+        {
+            Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(Segments)?.RaiseNotificationEvent(
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.Other,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.MostRecent, row.ProviderLabel, "selected-segment-provider");
+        }
+    }
+
+    private static string ProcessingTask(string kind) => kind == "descriptions" ? "Description" : LanguageResult.KindTitle(kind);
+
+    private string[] ProcessingKinds => Section.SelectedIndex == 4 ? new[] { "transcript", "summary", "descriptions" } :
+        CurrentLanguageKinds.Where(kind => kind != "adAudio").ToArray();
+
     private void RefreshInspectorAIProcessing(StudioProject project)
     {
         InspectorAIProcessingRows.Children.Clear();
         var overview = Section.SelectedIndex == 4;
-        var kinds = overview ? new[] { "transcript", "summary", "descriptions" } : CurrentLanguageKinds.Where(kind => kind != "adAudio");
+        var kinds = ProcessingKinds;
         var language = overview ? project.OverviewLanguageCode : project.SelectedLanguage;
         foreach (var kind in kinds)
         {
-            var id = project.ActiveResultID(kind, language);
-            var result = project.SavedResults.FirstOrDefault(candidate => candidate.Id == id && candidate.Kind == kind &&
-                candidate.Language == language && candidate.State == "saved");
-            AddAIProviderRow(kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind), result, "text");
-            if (result?.ShowsNarrationProvider == true) AddAIProviderRow("Narration", result, "narration");
+            var result = project.ProcessingResult(kind, language);
+            var label = kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind);
+            if (kinds.Length > 1) AddProcessingHeading(InspectorAIProcessingRows, label);
+            AddAIProviderRow(label, result, "text");
+            if (result?.ProcessingSteps != null && result.ProviderSummary("timing", project) is string timing)
+                AddInfo(InspectorAIProcessingRows, result.TimingLabel, timing, timing);
+            if (kind == "descriptions" && result?.ShowsNarrationProvider == true)
+                AddAIProviderRow("Narration", result, "narration");
+            if (overview || result == null) continue;
+            foreach (var source in new[] { "transcript", "summary" })
+                if (source != result.Kind && result.SourceProcessing?.GetValueOrDefault(source) is { } input)
+                    AddInfo(InspectorAIProcessingRows, ProcessingTask(kind) + " source · " + LanguageResult.KindTitle(source), input.Title);
+            if (result.Kind == "summary") AddHistory(InspectorAIProcessingRows, result, result.Processing, null, "Summary history");
         }
+        InspectorAIProcessingRows.Children.Add(selectedSegmentHistory);
+        RefreshSelectedProcessingHistory();
         UpdateInspectorAIProcessing();
 
         void AddAIProviderRow(string label, LanguageResult? result, string task)
         {
-            var processing = result?.AIProcessing?.GetValueOrDefault(task);
+            var processing = result?.VersionFact(task);
             var row = new StackPanel { Spacing = 4 };
-            var value = result == null ? "No saved result" : processing?.Title ?? "Not recorded";
-            AddInfo(row, label, value, value);
+            var counts = result?.ProviderSummary(task, project);
+            var legacy = result?.PreviousAIProcessing?.GetValueOrDefault(task) ?? (result?.ProcessingSteps == null ? processing : null);
+            var value = result == null ? "No saved result" : counts ?? processing?.Title ?? "Not recorded";
+            AddInfo(row, "Created with · " + label, value, value);
+            if (counts != null && legacy != null)
+                AddInfo(row, "Version label · " + label, legacy.Title);
             InspectorAIProcessingRows.Children.Add(row);
             if (result == null || processing?.Source == "recorded") return;
 
@@ -124,8 +192,10 @@ public sealed partial class MainWindow
 
     private void UpdateInspectorAIProcessing()
     {
+        var stage = Model.ProcessingSection ?? (Model.IsSynthesizingNarration ? "descriptions" : null);
         var message = Model.Busy && Model.ActiveAIProcessing is { } provider && provider.ProjectId == Model.Project?.Id
-            ? "Processing with " + SavedAIProcessing.ProviderTitle(provider.Provider) : "";
+            && (stage == null || ProcessingKinds.Contains(stage))
+            ? "Processing with " + AIModelDisplay.Active(SavedAIProcessing.ProviderTitle(provider.Provider), provider.Model) : "";
         InspectorCurrentAIProcessing.Text = message;
         InspectorCurrentAIProcessing.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

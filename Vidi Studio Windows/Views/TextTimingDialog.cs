@@ -35,6 +35,7 @@ public sealed class TextTimingDialog : ContentDialog
     private readonly StackPanel rowPanel = new() { Spacing = 6 };
     private readonly TextBlock summary = new() { TextWrapping = TextWrapping.Wrap, FontSize = 12, Opacity = .7 };
     private bool aiGenerated;
+    private JsonElement? timingProposal;
     private bool refreshing, aligning;
 
     public string? TimingPath { get; private set; }
@@ -89,14 +90,14 @@ public sealed class TextTimingDialog : ContentDialog
         ToolTipService.SetToolTip(distribute, "Give every line an equal share of the video");
         distribute.Click += (_, _) => { if (!aligning) { Distribute(); RefreshRows(); UpdateState(); } };
         actions.Children.Add(distribute);
-        var ai = new Button { Content = "Auto-time with Gemini", IsEnabled = model.CanUseTextAI };
-        ToolTipService.SetToolTip(ai, model.HasApiKey
-            ? "Ask Gemini for proposed timing; review every row before saving"
-            : "Enter your Gemini API key in Settings to auto-time text");
+        var ai = new Button { Content = "Auto-time with " + (ProviderRouting.OpenAI(model.Settings.Data, model.Project, "text_rewrite") ? "OpenAI" : "Gemini"), IsEnabled = model.CanUseTextAI };
+        ToolTipService.SetToolTip(ai, model.CanUseTextAI
+            ? "Propose timing for review before saving"
+            : "Check the selected provider in Settings > AI");
         ai.Click += async (_, _) => await AlignAsync();
         void UpdateOnline(object? sender, EventArgs e) {
             ai.IsEnabled = model.CanUseTextAI && !aligning;
-            ToolTipService.SetToolTip(ai, model.OnlineReason("align-imported-text") ?? "Ask Gemini for proposed timing; review every row before saving");
+            ToolTipService.SetToolTip(ai, model.OnlineReason("align-imported-text") ?? "Propose timing for review before saving");
         }
         Loaded += (_, _) => { ConnectivityService.Shared.Changed += UpdateOnline; UpdateOnline(this, EventArgs.Empty); };
         Unloaded += (_, _) => ConnectivityService.Shared.Changed -= UpdateOnline;
@@ -222,7 +223,7 @@ public sealed class TextTimingDialog : ContentDialog
             {
                 "--input", input, "--output", output, "--ad-transcript-mode", mode
             });
-            if (!File.Exists(output)) { summary.Text = "Gemini did not return a timing proposal. Nothing changed."; return; }
+            if (!File.Exists(output)) { summary.Text = "No timing proposal returned. Nothing changed."; return; }
             using var document = JsonDocument.Parse(await File.ReadAllTextAsync(output));
             if (!document.RootElement.TryGetProperty("rows", out var proposed) || proposed.ValueKind != JsonValueKind.Array) return;
             var index = 0;
@@ -233,14 +234,15 @@ public sealed class TextTimingDialog : ContentDialog
                 if (item.TryGetProperty("end", out var end) && end.ValueKind == JsonValueKind.Number) rows[index].End = end.GetDouble();
                 index++;
             }
+            timingProposal = document.RootElement.TryGetProperty("timingProposal", out var evidence) ? evidence.Clone() : null;
             aiGenerated = true;
             RefreshRows();
             UpdateState();
-            summary.Text = $"Gemini proposed timing for {index} lines. Review every row before saving.";
+            summary.Text = $"Proposed timing for {index} lines. Review every row before saving.";
         }
         catch (Exception ex)
         {
-            summary.Text = "Gemini timing could not be prepared: " + ex.Message;
+            summary.Text = "Timing could not be prepared. " + ex.Message;
         }
         finally
         {
@@ -256,6 +258,7 @@ public sealed class TextTimingDialog : ContentDialog
         var payload = new
         {
             aiGenerated,
+            timingProposal = aiGenerated ? timingProposal : null,
             reviewed = true,
             rows = rows.Select(row => new
             {

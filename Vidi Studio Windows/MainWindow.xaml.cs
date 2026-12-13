@@ -285,7 +285,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateStatusFooter(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
+        if (e.PropertyName is nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.ProcessingSection) or nameof(Model.Project) or nameof(Model.Busy))
             UpdateInspectorAIProcessing();
         if (e.PropertyName == nameof(Model.ProjectFilterAIProviders)) UpdateDesktopMenuStates();
         if (e.PropertyName == nameof(Model.ProjectFilterLanguages)) { RefreshLanguageFilters(); UpdateDesktopMenuStates(); }
@@ -1034,11 +1034,11 @@ public sealed partial class MainWindow : Window
         {
             narrationPlayer.Pause(); narrationPlayer.Source = null; onDeviceNarrator.Stop();
             activeCue = cue.Id;
-            if (Model.Settings.Get("narrationPlayback") == "ondevice") await onDeviceNarrator.SpeakAsync(cue.Text);
+            if (Model.Settings.SpeechValue("narrationPlayback") == "ondevice") await onDeviceNarrator.SpeakAsync(cue.Text);
             else if (cue.AudioReady && cue.Audio is { } audio)
             { narrationPlayer.Source = MediaSource.CreateFromUri(new Uri(Model.Project.Resolve(audio))); narrationPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0, Position - cue.Start)); narrationPlayer.Play(); }
         }
-        if (playing && Model.Settings.Get("narrationPlayback") == "ondevice" && Model.Settings.Get("ttsMode") == "piper")
+        if (playing && Model.Settings.SpeechValue("narrationPlayback") == "ondevice" && Model.Settings.SpeechValue("ttsMode") == "piper")
         {
             // Render the next cue while the current one plays so Piper starts on time.
             var nextCue = Model.Project.Cues.FirstOrDefault(c => c.Start > Position && c.Start < Position + 20);
@@ -1276,7 +1276,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (Model.OnlineReason(command) is { } reason) { await ShowError(new ConnectivityException(reason)); return; }
-        if (!Model.CanUseAI && command != "prepare-video")
+        if (!Model.CanUse(command) && command != "prepare-video")
         {
             await ShowSettingsSectionAsync(3);
             return;
@@ -1868,14 +1868,14 @@ public sealed partial class MainWindow : Window
         var ocrButton = new Button
         {
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE7BA", FontSize = 13 }, new TextBlock { Text = "Read Frame Text at Start" } } },
-            IsEnabled = Model.CanUseAI
+            IsEnabled = Model.CanUse("capture-frame")
         };
-        ToolTipService.SetToolTip(ocrButton, Model.CanUseAI ? "Read text from the video frame at the segment start time and use it as the description" : "Connect an AI provider or use Vidi credits to read frame text");
+        ToolTipService.SetToolTip(ocrButton, Model.CanUse("capture-frame") ? "Read text from the video frame at the segment start time and use it as the description" : "Check the selected provider in Settings > AI to read frame text");
         ocrPanel.Children.Add(ocrStatus);
         ocrPanel.Children.Add(ocrButton);
         ocrButton.Click += async (_, _) =>
         {
-            if (!Model.CanUseAI)
+            if (!Model.CanUse("capture-frame"))
             {
                 await ShowSettingsSectionAsync(3);
                 return;
@@ -1911,7 +1911,7 @@ public sealed partial class MainWindow : Window
 
         var hintBox = new TextBox
         {
-            Header = "Optional hint for Gemini",
+            Header = "Re-analysis hint",
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 65,
@@ -1930,7 +1930,7 @@ public sealed partial class MainWindow : Window
         contentStack.Children.Add(originPicker);
         if (isDescription) contentStack.Children.Add(ocrPanel);
 
-        contentStack.Children.Add(new TextBlock { Text = "Hint for Gemini (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
+        contentStack.Children.Add(new TextBlock { Text = "Re-analysis hint (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
         contentStack.Children.Add(hintBox);
 
         var scrollViewer = new ScrollViewer
@@ -2283,7 +2283,7 @@ public sealed partial class MainWindow : Window
     { if (((sender as FrameworkElement)?.Tag as Segment ?? Segments.SelectedItem as Segment) is { IsDescription: true } c && await Confirm("Delete narration", "Remove this segment's saved audio?", "Delete")) { StopSegmentPreview(); await Model.RunAsync("delete-segment-audio", new[] { "--segment", c.Id }); } }
     private async void Ocr_Click(object sender, RoutedEventArgs e)
     {
-        if (!Model.CanUseAI) { await ShowSettingsSectionAsync(3); return; }
+        if (!Model.CanUse("capture-frame")) { await ShowSettingsSectionAsync(3); return; }
         video.Pause();
         var result = await Model.RunAsync("capture-frame", new[] { "--timestamp", Position.ToString(CultureInfo.InvariantCulture) });
         var evt = result.FirstOrDefault(x => x.Data.TryGetProperty("screenText", out _));
@@ -2473,6 +2473,8 @@ public sealed partial class MainWindow : Window
         if (openSettings != null)
         {
             openSettings.SetProjectTarget(project ?? SettingsProject);
+            if (section == 2 && (project ?? SettingsProject) is { } target)
+                openSettings.SelectNarrationSource(target.IsYouTube);
             openSettings.SelectSection(section);
             openSettings.PresentFrom(this);
             return;
@@ -2486,7 +2488,7 @@ public sealed partial class MainWindow : Window
     {
         var section = ((sender as FrameworkElement)?.Tag as string) switch
         {
-            "Projects" => 1, "Narration" => 2, "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,
+            "Projects" => 1, "Narration" => 2, "AI" or "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,
             "Storage" => 5, "Help" => 6, "About" => 7, _ => 0
         };
         await ShowSettingsSectionAsync(section);
@@ -2698,8 +2700,14 @@ public sealed partial class MainWindow : Window
     {
         UpdateEditorProjectButtons();
         var hasKey = Model.HasApiKey;
-        var isInvalid = Model.IsApiKeyInvalid;
-        var canUseAi = Model.CanUseAI && Model.Idle;
+        var needsGemini = Model.Project == null
+            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) != "openai"
+            : ProviderRouting.Tasks.Any(task => !ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id));
+        var needsOpenAI = (Model.Project == null
+            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) == "openai"
+            : ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id))) &&
+                !OpenAIKeyVerification.Ready(Model.Settings.Data);
+        var isInvalid = needsGemini && Model.IsApiKeyInvalid;
         var privateYouTube = desktopEditorVisible && Model.Project?.RequiresLocalYouTubePlayback == true;
         try { Services.ShellIntegration.UpdateContextMenuState(); } catch { }
 
@@ -2711,18 +2719,18 @@ public sealed partial class MainWindow : Window
 
         if (ApiKeyWarningBar != null)
         {
-            var needsKey = !Model.Settings.HasPersonalGeminiKey;
+            var needsKey = needsOpenAI || needsGemini && !Model.Settings.HasPersonalGeminiKey;
             ApiKeyWarningBar.IsOpen = !privateYouTube && (isInvalid || needsKey);
             ApiKeyWarningBar.Severity = isInvalid ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
             ApiKeyWarningBar.Title = isInvalid ? "Gemini API key invalid" : "AI access required";
             ApiKeyWarningBar.Message = isInvalid ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
-                "Enter a Gemini API key in AI Settings.";
+                needsOpenAI ? "Verify your OpenAI key in Settings > AI." : "Verify your Gemini key in Settings > AI.";
             SetAiAccessAction(AiAccessSettingsAction, "AI Settings…", "settings", () => _ = ShowSettingsSectionAsync(3));
         }
 
         if (AiWarningBar != null)
         {
-            AiWarningBar.IsOpen = Model.AiIssueMessage != null && Model.AiProcessingBlocked && !privateYouTube;
+            AiWarningBar.IsOpen = needsGemini && Model.AiIssueMessage != null && Model.AiProcessingBlocked && !privateYouTube;
             AiWarningBar.Title = Model.AiIssueTitle ?? "Gemini AI Processing Paused";
             AiWarningBar.Message = (Model.AiIssueMessage ?? "Gemini AI processing is paused.") +
                 " Existing transcripts, descriptions, narration, and exports are unchanged.";
@@ -2739,9 +2747,7 @@ public sealed partial class MainWindow : Window
             GalleryEmptySubtitle.Text = "Import a video or add a public YouTube link to begin.";
         }
 
-        var missingKeyTooltip = Model.OnlineReason("transcribe") ?? (isInvalid
-            ? "Your Gemini API key is invalid. Enter a valid API key in Settings (Gemini API tab) to enable this feature."
-            : "Configure your Gemini API key in Settings (Gemini API tab) to enable this feature.");
+        var missingKeyTooltip = "Check your selected provider and model in Settings > AI.";
 
         var project = Model.Project;
         if (OverviewReviewNarrationButton != null)
@@ -2755,14 +2761,11 @@ public sealed partial class MainWindow : Window
             ToolTipService.SetToolTip(OverviewReviewNarrationVoicesButton, "Review how many segments use each voice, which segments use a different voice, and segment timing details");
         }
 
-        void SetAiButton(Button? button, string normalTooltip = "", bool available = true, string? unavailableTooltip = null)
+        void SetAiButton(Button? button, string normalTooltip, bool available)
         {
             if (button == null) return;
-            button.IsEnabled = canUseAi && available;
-            var tooltip = !hasKey ? missingKeyTooltip
-                : !available ? (unavailableTooltip ?? normalTooltip)
-                : normalTooltip;
-            ToolTipService.SetToolTip(button, string.IsNullOrEmpty(tooltip) ? null : tooltip);
+            button.IsEnabled = Model.Idle && available;
+            ToolTipService.SetToolTip(button, available ? normalTooltip : missingKeyTooltip);
         }
 
         GenerateCurrent.IsEnabled = InspectorGenerate.IsEnabled = CurrentGenerationCommand is { } generation && CanRunDesktopCommand(generation);
@@ -2782,10 +2785,10 @@ public sealed partial class MainWindow : Window
             button.IsEnabled = CanRunDesktopCommand("synthesize-changed");
             ToolTipService.SetToolTip(button, "After audio has been generated, repair missing or changed audio while keeping current audio");
         }
-        SetAiButton(InspectorRewriteButton, "Rewrite description text to fit available gap duration");
-        SetAiButton(PrepareAnalysisButton, "Upload and prepare video on Gemini File API for full multimodal analysis");
-        SetAiButton(RefreshAnalysisButton, "Refresh Gemini video analysis availability status");
-        SetAiButton(OcrFrameButton, "Read on-screen text from current video frame using Gemini vision");
+        SetAiButton(InspectorRewriteButton, "Rewrite description text to fit available gap duration", Model.CanUseTextAI);
+        SetAiButton(PrepareAnalysisButton, "Upload and prepare video on Gemini File API for full multimodal analysis", Model.CanUseGeminiFiles);
+        SetAiButton(RefreshAnalysisButton, "Refresh Gemini video analysis availability status", Model.CanUseGeminiFiles);
+        SetAiButton(OcrFrameButton, "Read on-screen text from the current video frame", Model.CanUse("capture-frame"));
         InspectorExportButton.IsEnabled = Model.Idle && Model.Project != null;
         SetShortcutTooltip(InspectorExportButton, "export", "Open export dialog to produce video, audio, or caption outputs");
 

@@ -777,6 +777,10 @@ public sealed partial class MainWindow
         AddInfo(OverviewProjectDetails, "Project type", p.IsYouTube ? "YouTube Video" : "Local Video");
         AddInfo(OverviewProjectDetails, "Video duration", p.DurationLabel, NarrationTimeFormat.SpokenProjectDuration(p.Duration));
         AddInfo(OverviewProjectDetails, "Viewing language", OutputLanguage.Label(p.OverviewLanguageCode));
+        OverviewProcessingRows.Children.Clear();
+        if (index == 4)
+            foreach (var (label, value) in p.OverviewProcessing())
+                AddInfo(OverviewProcessingRows, label, value, value);
         OverviewTranscript.Children.Clear();
         AddInfo(OverviewTranscript, "Spoken transcript segments", overview.Transcript.Count.ToString("N0"));
         AddInfo(OverviewTranscript, "Transcript characters", overview.Transcript.Sum(row => new StringInfo(row.Text).LengthInTextElements).ToString("N0"));
@@ -1192,8 +1196,9 @@ public sealed partial class MainWindow
     {
         if (Model.Project is not { } p) return;
         bool vertex = Model.Settings.Get("aiProvider") == "vertex";
-        PrepareAnalysisButton.Visibility = RefreshAnalysisButton.Visibility = vertex ? Visibility.Collapsed : Visibility.Visible;
-        if (vertex && !p.IsYouTube) {
+        var usesFiles = !vertex && !p.IsYouTube && ProviderRouting.UsesGeminiVideo(Model.Settings.Data, p);
+        PrepareAnalysisButton.Visibility = RefreshAnalysisButton.Visibility = usesFiles ? Visibility.Visible : Visibility.Collapsed;
+        if (!usesFiles && !p.IsYouTube) {
             AnalysisAvailability.Text = "Local video";
             return;
         }

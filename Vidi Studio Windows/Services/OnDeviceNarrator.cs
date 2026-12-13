@@ -35,17 +35,17 @@ public sealed class OnDeviceNarrator : IDisposable
     public void Prepare(string text)
     {
         if (string.IsNullOrWhiteSpace(text) || !text.Any(char.IsLetterOrDigit)) return;
-        var mode = settings.Get("ttsMode", "windows-core");
+        var mode = settings.SpeechValue("ttsMode", "windows-core");
         if (mode != "piper") return;
-        var voice = settings.Get("piperVoice", settings.Get("systemVoice"));
+        var voice = settings.SpeechValue("piperVoice", settings.SpeechValue("systemVoice"));
         var key = CacheKey(text, mode, voice);
         lock (prepared)
         {
             if (prepared.ContainsKey(key) || preparing.Contains(key)) return;
             preparing.Add(key);
         }
-        var host = settings.Get("sapiHostPath"); if (string.IsNullOrWhiteSpace(host)) host = engine.SpeechHost;
-        var rate = settings.Number("systemSpeechRate");
+        var host = settings.SpeechValue("sapiHostPath"); if (string.IsNullOrWhiteSpace(host)) host = engine.SpeechHost;
+        var rate = settings.SpeechNumber("systemSpeechRate");
         _ = Task.Run(async () =>
         {
             string? path = null;
@@ -78,7 +78,7 @@ public sealed class OnDeviceNarrator : IDisposable
 
     private string CacheKey(string text, string mode, string voice)
     {
-        var material = $"{mode}|{voice}|{settings.Number("systemSpeechRate"):0.###}|{settings.Number("systemSpeechPitch"):0.###}|{text}";
+        var material = $"{mode}|{voice}|{settings.SpeechNumber("systemSpeechRate"):0.###}|{settings.SpeechNumber("systemSpeechPitch"):0.###}|{text}";
         return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(material)));
     }
 
@@ -89,10 +89,10 @@ public sealed class OnDeviceNarrator : IDisposable
         string? path = null;
         try
         {
-            var mode = settings.Get("ttsMode", "windows-core");
+            var mode = settings.SpeechValue("ttsMode", "windows-core");
             if (mode is "sapi5" or "piper")
             {
-                var voice = mode == "piper" ? settings.Get("piperVoice", settings.Get("systemVoice")) : settings.Get("systemVoice");
+                var voice = mode == "piper" ? settings.SpeechValue("piperVoice", settings.SpeechValue("systemVoice")) : settings.SpeechValue("systemVoice");
                 string? ready = null;
                 if (mode == "piper") lock (prepared) prepared.TryGetValue(CacheKey(text, mode, voice), out ready);
                 if (ready != null && File.Exists(ready))
@@ -100,34 +100,34 @@ public sealed class OnDeviceNarrator : IDisposable
                     // Already rendered while the previous cue played; start immediately.
                     temporary = null;
                     player.Source = MediaSource.CreateFromUri(new Uri(ready));
-                    player.Volume = settings.Number("systemSpeechVolume");
+                    player.Volume = settings.SpeechNumber("systemSpeechVolume");
                 }
                 else
                 {
                     Directory.CreateDirectory(SettingsStore.DirectoryPath);
                     path = Path.Combine(SettingsStore.DirectoryPath, "live-" + Guid.NewGuid() + ".wav");
-                    var host = settings.Get("sapiHostPath"); if (string.IsNullOrWhiteSpace(host)) host = engine.SpeechHost;
-                    await SpeechService.SynthesizeAsync(host, mode, voice, text, path, settings.Number("systemSpeechRate"), cancellation.Token);
+                    var host = settings.SpeechValue("sapiHostPath"); if (string.IsNullOrWhiteSpace(host)) host = engine.SpeechHost;
+                    await SpeechService.SynthesizeAsync(host, mode, voice, text, path, settings.SpeechNumber("systemSpeechRate"), cancellation.Token);
                     cancellation.Token.ThrowIfCancellationRequested();
                     temporary = path;
                     player.Source = MediaSource.CreateFromUri(new Uri(path));
-                    player.Volume = settings.Number("systemSpeechVolume");
+                    player.Volume = settings.SpeechNumber("systemSpeechVolume");
                 }
             }
             else
             {
                 using var synth = new SpeechSynthesizer();
                 // Gemini generation still uses a local voice for on-device playback.
-                var voiceId = mode is "windows-core" or "system" ? settings.Get("systemVoice") : "";
+                var voiceId = mode is "windows-core" or "system" ? settings.SpeechValue("systemVoice") : "";
                 if (!string.IsNullOrEmpty(voiceId))
                 {
                     bool found = false;
                     foreach (var voice in SpeechSynthesizer.AllVoices) if (voice.Id == voiceId) { synth.Voice = voice; found = true; break; }
                     if (!found) throw new InvalidOperationException("The selected Windows Core voice is no longer installed.");
                 }
-                synth.Options.SpeakingRate = Math.Clamp(settings.Number("systemSpeechRate"), .5, 2);
-                synth.Options.AudioPitch = Math.Clamp(settings.Number("systemSpeechPitch"), .5, 2);
-                synth.Options.AudioVolume = Math.Clamp(settings.Number("systemSpeechVolume"), 0, 1);
+                synth.Options.SpeakingRate = Math.Clamp(settings.SpeechNumber("systemSpeechRate"), .5, 2);
+                synth.Options.AudioPitch = Math.Clamp(settings.SpeechNumber("systemSpeechPitch"), .5, 2);
+                synth.Options.AudioVolume = Math.Clamp(settings.SpeechNumber("systemSpeechVolume"), 0, 1);
                 var stream = await synth.SynthesizeTextToStreamAsync(text).AsTask(cancellation.Token);
                 cancellation.Token.ThrowIfCancellationRequested();
                 player.Volume = 1; player.Source = MediaSource.CreateFromStream(stream, stream.ContentType);

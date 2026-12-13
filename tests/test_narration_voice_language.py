@@ -36,6 +36,9 @@ struct SarvamCatalog { static let shared=Self(); let languages=["mr-IN":"Marathi
 struct SarvamSpeech { var selected=Selection();struct Selection { var language="mr-IN" } }
 struct Settings {
     var sarvamSpeech=SarvamSpeech()
+    struct Eleven { var language = "auto" }
+    var elevenlabsSpeech: Eleven? = Eleven()
+    var isGeminiNarration: Bool { ttsMode == "gemini" }
     var ttsMode = "system"
     var systemVoice = ""
     var piperVoiceSignature = "en_US-test-medium"
@@ -66,6 +69,10 @@ struct Settings {
         precondition(settings.currentNarrationLanguage == "Unknown")
         settings.ttsMode = "gemini"
         precondition(settings.currentNarrationLanguage == "Multilingual")
+        settings.ttsMode = "openai"
+        precondition(settings.currentNarrationLanguage == "Multilingual")
+        settings.ttsMode = "elevenlabs"
+        precondition(settings.currentNarrationLanguage == "Automatic")
         settings.ttsMode = "sarvam"
         precondition(settings.currentNarrationLanguage == "Marathi")
         print("PASS: real Apple voice locales, default, unavailable, Piper, Gemini and Sarvam")

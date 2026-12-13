@@ -12,7 +12,7 @@ class NarrationVoiceSettings(unittest.TestCase):
         self.assertNotIn('Header = "Filter voices"', dialog)
         self.assertNotIn('FilterWithGroupHeadings', dialog)
         self.assertNotIn('FilterWithGroupHeadings', voices)
-        self.assertIn('panel.Children.Add(voice); panel.Children.Add(sapiHost);', dialog)
+        self.assertIn('CompactRow(voiceGroup,"Installed voice",voice,true); CompactRow(voiceGroup,"Optional SAPI host executable",sapiHost,true);', dialog)
         # The picker still filters by engine and keeps group headings for Piper.
         self.assertIn('voice.ItemsSource = filtered;', dialog)
 

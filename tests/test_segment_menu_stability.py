@@ -2,11 +2,13 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import MAC, WIN
 
 
 class SegmentMenuStability(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_native_presentation_is_stable_but_actions_remain_current(self):
         source=MAC/'VidiStudio/SegmentActionsMenu.swift'
         harness='''import AppKit
@@ -36,6 +38,7 @@ class SegmentMenuStability(unittest.TestCase):
             result=subprocess.run([str(path/'check')],capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_app_icons_are_visible_without_replacing_images_or_system_items(self):
         source=MAC/'VidiStudio/NativeMenuIcons.swift'
         from tests.test_contextual_menus import declaration
@@ -101,6 +104,7 @@ import SwiftUI
         content=(MAC/'VidiStudio/ContentView.swift').read_text()
         self.assertIn('shortcutActions.resultProject?.updatedAt != project.updatedAt',content)
 
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_app_owned_presentation_survives_native_rebuilds_without_mutating_sources(self):
         harness='''import AppKit
 @MainActor final class Target:NSObject {

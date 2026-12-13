@@ -64,12 +64,12 @@ class KeyValidation(unittest.TestCase):
 
     def test_success_verifies_the_entered_key_and_returns_real_catalog(self):
         client = Mock()
-        client.models.list.return_value = [SimpleNamespace(name='models/gemini-test',
+        client.models.list.return_value = [SimpleNamespace(name='models/gemini-4-neon',
             display_name='Test Model', supported_actions=['generateContent'])]
         events = self.check(client)
         self.assertEqual(events[-1]['keyStatus'], 'valid')
         self.assertIs(events[-1]['keyValid'], True)
-        self.assertEqual([m['name'] for m in events[-1]['models']], ['gemini-test'])
+        self.assertEqual([m['name'] for m in events[-1]['models']], ['gemini-4-neon'])
         client.close.assert_called_once()
 
     def test_connection_quota_permission_and_service_failures_preserve_verification(self):

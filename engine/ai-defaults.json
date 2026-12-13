@@ -32,13 +32,7 @@
       "Zubenelgenubi": "Casual"
   },
   "vertexModelPolicy": {
-    "expressModels": [
-      "gemini-3.1-pro-preview",
-      "gemini-3-flash-preview",
-      "gemini-2.5-pro",
-      "gemini-2.5-flash",
-      "gemini-2.5-flash-lite"
-    ],
+    "expressModels": [],
     "stages": {
       "transcript": "transcription",
       "tts_audio": "narration",
@@ -53,32 +47,22 @@
       {
         "title": "Flash",
         "capability": "multimodal",
-        "pattern": "^gemini-[0-9]+(?:\\.[0-9]+)*-flash(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
-      },
-      {
-        "title": "Flash-Lite",
-        "capability": "multimodal",
-        "pattern": "^gemini-[0-9]+(?:\\.[0-9]+)*-flash-lite(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
-      },
-      {
-        "title": "Pro",
-        "capability": "multimodal",
-        "pattern": "^gemini-[0-9]+(?:\\.[0-9]+)*-pro(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
+        "pattern": "^(?:gemini\\-3\\.8\\-flash)$"
       },
       {
         "title": "Gemini 4",
         "capability": "multimodal",
-        "pattern": "^gemini-4-(?:neon|hydrogen|carbon|argon)(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
+        "pattern": "^(?:gemini\\-4\\-neon|gemini\\-4\\-carbon|gemini\\-4\\-hydrogen)$"
       },
       {
         "title": "Speech and transcription",
         "capability": "transcription",
-        "pattern": "^gemini-[0-9]+(?:\\.[0-9]+)*-transcribe(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
+        "pattern": "^(?:gemini\\-transcribe\\-1)$"
       },
       {
         "title": "Text to speech",
         "capability": "narration",
-        "pattern": "^gemini-[0-9]+(?:\\.[0-9]+)*-(?:flash(?:-lite)?|pro)(?:-preview)?-tts(?:-(?:latest|preview|exp|experimental|[0-9]+))*$"
+        "pattern": "^(?:gemini\\-3\\.8\\-flash\\-lite\\-tts|gemini\\-3\\.8\\-flash\\-tts)$"
       }
     ],
     "projectModelGroups": [
@@ -89,8 +73,7 @@
           {
             "id": "transcript",
             "stage": "transcript",
-            "label": "Speech transcription",
-            "signInOnly": true
+            "label": "Speech transcription"
           },
           {
             "id": "local_video",
@@ -120,8 +103,7 @@
           {
             "id": "tts_audio",
             "stage": "tts_audio",
-            "label": "Gemini narration",
-            "signInOnly": true
+            "label": "Gemini narration"
           }
         ]
       },
@@ -137,8 +119,7 @@
           {
             "id": "youtube_imported_transcript",
             "stage": "transcript",
-            "label": "Imported audio transcription",
-            "signInOnly": true
+            "label": "Imported audio transcription"
           },
           {
             "id": "youtube_imported_audio",
@@ -169,8 +150,7 @@
           {
             "id": "youtube_tts_audio",
             "stage": "tts_audio",
-            "label": "Gemini narration",
-            "signInOnly": true
+            "label": "Gemini narration"
           }
         ]
       },
@@ -214,24 +194,102 @@
     ],
     "preferred": {
       "transcription": [
-        "gemini-3.5-transcribe"
+        "gemini-transcribe-1"
       ],
       "narration": [
         "gemini-3.8-flash-lite-tts",
-        "gemini-3.8-flash-tts",
-        "gemini-3.1-flash-tts-preview",
-        "gemini-2.5-flash-preview-tts"
+        "gemini-3.8-flash-tts"
       ],
       "multimodal": [
         "gemini-3.8-flash",
-        "gemini-3.5-flash",
-        "gemini-3-flash-preview",
-        "gemini-2.5-flash"
+        "gemini-4-neon",
+        "gemini-4-carbon",
+        "gemini-4-hydrogen"
       ]
     }
   },
+  "providerCatalog": {
+    "version": 1,
+    "models": {
+      "transcript": [
+        "gpt-transcribe"
+      ],
+      "local_video": [
+        "gpt-6.3-astra"
+      ],
+      "summary": [
+        "gpt-6.3-astra"
+      ],
+      "audio_descriptions": [
+        "gpt-6.3-astra"
+      ],
+      "screen_text": [
+        "gpt-6.1-terra",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra"
+      ],
+      "text_rewrite": [
+        "gpt-6.1-terra",
+        "gpt-6.2-sol",
+        "gpt-6.3-astra"
+      ],
+      "tts_audio": [
+        "gpt-realtime-2.1-mini",
+        "gpt-realtime-2.1"
+      ]
+    },
+    "voices": [
+      "marin",
+      "cedar",
+      "alloy",
+      "ash",
+      "ballad",
+      "coral",
+      "echo",
+      "sage",
+      "shimmer",
+      "verse"
+    ],
+    "levels": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "presets": {
+      "lower": {
+        "textModel": "gpt-6.1-terra",
+        "reasoning": "low",
+        "detail": "low"
+      },
+      "balanced": {
+        "textModel": "gpt-6.2-sol",
+        "reasoning": "medium",
+        "detail": "low"
+      },
+      "higher": {
+        "textModel": "gpt-6.3-astra",
+        "reasoning": "high",
+        "detail": "medium"
+      }
+    }
+  },
+  "localAIProvider": "gemini-developer",
+  "localProviderOverrides": {},
+  "openAIProfile": "balanced",
+  "openAIReasoning": "medium",
+  "openAIDetail": "low",
+  "openAIModels": {
+    "transcript": "gpt-transcribe",
+    "local_video": "gpt-6.3-astra",
+    "summary": "gpt-6.3-astra",
+    "audio_descriptions": "gpt-6.3-astra",
+    "screen_text": "gpt-6.2-sol",
+    "text_rewrite": "gpt-6.2-sol"
+  },
+  "openAISpeechModel": "gpt-realtime-2.1-mini",
+  "openAIVoice": "marin",
   "models": {
-    "transcript": "gemini-3.5-transcribe",
+    "transcript": "gemini-transcribe-1",
     "summary": "gemini-3.8-flash",
     "audio_descriptions": "gemini-3.8-flash",
     "text_rewrite": "gemini-3.8-flash",

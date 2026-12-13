@@ -18,7 +18,7 @@ public sealed partial class SettingsDialog
     }
     internal static StackPanel CompactGroup(StackPanel parent, string title)
     {
-        parent.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0,12,0,4) }));
+        parent.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0,12,0,4) }));
         var rows = new StackPanel { Spacing = 0 }; parent.Children.Add(CompactCard(new AccessibilityGroup(title + " settings") { Child = rows })); return rows;
     }
     internal static Grid CompactRow(StackPanel rows, string label, FrameworkElement control, bool stretch = false)

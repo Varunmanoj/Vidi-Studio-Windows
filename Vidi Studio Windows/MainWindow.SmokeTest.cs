@@ -92,6 +92,20 @@ public sealed partial class MainWindow
             throw new InvalidOperationException("Unexpected preview context menu: " + string.Join(", ", entries));
     }
 
+    private static async Task WaitForMenuCloseAsync(MenuFlyout menu)
+    {
+        if (!menu.IsOpen) return;
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void ObserveClose(object? _, object __) => closed.TrySetResult();
+        menu.Closed += ObserveClose;
+        try
+        {
+            menu.Hide();
+            await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+        finally { menu.Closed -= ObserveClose; }
+    }
+
     private async Task VerifyYouTubePreviewContextMenuAsync()
     {
         var original = Model.Project ?? throw new InvalidOperationException("Playback fixture not loaded.");
@@ -135,12 +149,21 @@ public sealed partial class MainWindow
                 if (surface.Visibility != Visibility.Visible || embedded && YouTubePlayer.Source == null ||
                     Model.Project?.UsesYouTubePlayer != embedded)
                     throw new InvalidOperationException($"The preview did not switch to embedded={embedded}: {Model.Status}");
+                // Switching players changes the hit-test surface asynchronously.
+                // Wait for layout and close the previous flyout before the next right-click.
+                surface.UpdateLayout();
+                if (surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
+                    throw new InvalidOperationException("The active player is not laid out.");
+                FocusTooltipTestWindow(window);
                 var center = surface.TransformToVisual(Root).TransformPoint(
                     new Windows.Foundation.Point(surface.ActualWidth / 2, surface.ActualHeight / 2));
                 var scale = Root.XamlRoot.RasterizationScale;
                 var point = new TooltipTestPoint { X = (int)(center.X * scale), Y = (int)(center.Y * scale) };
                 if (!MapTooltipClientPoint(window, ref point) || !MoveTooltipTestCursor(point.X, point.Y))
                     throw new InvalidOperationException("Cannot reach the video preview with the test pointer.");
+                await Task.Delay(120);
+                if (!GetTooltipTestCursor(out var positioned) || Math.Abs(positioned.X - point.X) > 2 || Math.Abs(positioned.Y - point.Y) > 2)
+                    throw new InvalidOperationException("Windows did not place the pointer over the active preview.");
                 var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 void ObserveOpen(object? _, object __) => opened.TrySetResult();
                 menu.Opened += ObserveOpen;
@@ -157,7 +180,7 @@ public sealed partial class MainWindow
                 finally
                 {
                     menu.Opened -= ObserveOpen;
-                    menu.Hide();
+                    await WaitForMenuCloseAsync(menu);
                 }
             }
         }
@@ -419,6 +442,8 @@ public sealed partial class MainWindow
 
     private DialogPresentationVerifier? dialogPresentationVerifier;
     private Window? settingsLifetimeTestHost;
+    private static bool NativeProvidersOnly => Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS") == "1";
+
     private async Task RunSmokeTestAsync(string report)
     {
         using var presentation = new DialogPresentationVerifier();
@@ -427,6 +452,11 @@ public sealed partial class MainWindow
         {
             var folder = Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT");
             if (folder == null) throw new InvalidOperationException("Smoke project is required.");
+            if (NativeProvidersOnly && Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY") is { Length: > 0 } recorded)
+            {
+                await VerifyRecordedProjectHistoryAsync(recorded, report);
+                return;
+            }
             Model.Open(folder);
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY") == "1")
             {
@@ -493,6 +523,11 @@ public sealed partial class MainWindow
                 await VerifyInspectorAIProcessingForSmokeTestAsync();
                 await VerifyGalleryAndSettingsLayoutForSmokeTestAsync(report);
                 await VerifySettingsWindowLifetimeForSmokeTestAsync();
+                if (NativeProvidersOnly)
+                {
+                    await File.WriteAllTextAsync(report, "PASS: native gallery, Settings, provider controls, source isolation, accessible menus, keyboard focus and light/dark layouts. Provider-response fixtures excluded.");
+                    return;
+                }
                 await File.WriteAllTextAsync(report, "PASS: Cloud browse handoff, configured bucket, import byte and step progress, and dialog completion; Help/About shared groups, Jump to Time reference and retained expansion, short FFmpeg/license rows and license actions, editor/gallery About menu while idle/processing and minimized, Help keeps Settings open, light/dark opaque Help caption hover/pressed colors; native inspector disclosure names and expanded/collapsed states; shared project language first, no per-section targets or review filter; spoken gallery/timeline durations; named inspector heading/actions/toggles and Start/End boundaries in all three segment tabs; aligned gallery controls and centered search at wide, compact and narrow widths in light/dark; editor preview tooltips, video and timeline collapse, and timeline preference restoration; tooltip coverage across all five editor sections and native pointer hover on Generate, Add, and Edit; Settings stable navigation, headings and bounded scrolling; Settings stays open with another main window, closes after the final main window and saves pending preferences.");
                 return;
             }
@@ -1143,7 +1178,7 @@ public sealed partial class MainWindow
                     throw new InvalidOperationException("Settings opened the wrong section.");
             }
             foreach (var section in new[] { 0, 1, 2, 3, 4, 5, 6, 7, 2, 0 }) { settings.NavigateForSmokeTest(section); await Task.Delay(200); }
-            await settings.VerifyProviderSwitchingAsync();
+            if (!NativeProvidersOnly) await settings.VerifyProviderSwitchingAsync();
             await settings.VerifyLocalVoiceSamplesAsync();
             var originalAutoApplySize = Model.Settings.Number("captionFontSize", 24);
             settings.StageFinalSettingsEditForSmokeTest();
@@ -1892,7 +1927,7 @@ public sealed partial class MainWindow
                   {"id":"draft","kind":"summary","language":"en","state":"draft","aiProcessing":{"text":{"provider":"vertex-express","source":"recorded"}},"payload":{"summary":"Draft"}}
                 ]
                 """),
-            (" unknown", """[{"id":"legacy","kind":"summary","origin":"ai","aiProcessing":{"text":{"provider":"vertex-ai","source":"recorded"}},"payload":{"summary":"Legacy"}}]"""),
+            (" unknown", """[{"id":"legacy","kind":"summary","origin":"ai","aiProcessing":{"text":{"provider":"unidentified-service","source":"recorded"}},"payload":{"summary":"Legacy"}}]"""),
             (" none", """
                 [{"id":"manual","kind":"summary","origin":"manual","payload":{"summary":"Manual"}},
                  {"id":"narration","kind":"descriptions","origin":"manual","aiProcessing":{"narration":{"provider":"vertex-express","source":"recorded"}},"payload":{}}]
@@ -2336,19 +2371,163 @@ public sealed partial class MainWindow
         }
     }
 
+    // Use a dedicated directory containing real completed projects. No request,
+    // credential, response stub or inferred model is needed to display history.
+    private async Task VerifyRecordedProjectHistoryAsync(string directory, string report)
+    {
+        int earlier = 0;
+        foreach (var group in new[] { "windows", "mac" })
+        foreach (var path in Directory.EnumerateFiles(Path.Combine(directory, group), "project.json", SearchOption.AllDirectories))
+        {
+            var before = File.ReadAllBytes(path);
+            var saved = Models.StudioProject.Load(Path.GetDirectoryName(path)!);
+            if (saved.Transcript.Count == 0 || saved.Cues.Count == 0 || saved.SavedResults.Count < 3 ||
+                saved.ProjectFilterAIProviders.Contains("gemini-developer") ||
+                saved.Transcript.Concat(saved.Cues).Any(row => row.TextProvider != "manual") ||
+                !before.SequenceEqual(File.ReadAllBytes(path)))
+                throw new InvalidOperationException("Earlier handwritten project, text attribution or read-only loading changed.");
+            earlier++;
+        }
+        if (earlier == 0) throw new InvalidOperationException("No archived projects.");
+        var pathToClip = Path.Combine(directory, "short");
+        var clipFile = Path.Combine(pathToClip, "project.json");
+        var original = File.ReadAllBytes(clipFile);
+        Model.Open(pathToClip);
+        ShowEditor();
+        await Task.Delay(550);
+        var project = Model.Project ?? throw new InvalidOperationException("Recorded project did not open.");
+        await VerifyProcessingMenuForSmokeTestAsync(editor: true);
+        if (!project.ProjectFilterAIProviders.Contains("openai") || project.Transcript.Count == 0 ||
+            project.Cues.Count == 0 || !project.Cues.Any(row => row.NarrationProvider == "openai") ||
+            !project.SavedResults.Any(result => result.Kind == "summary" && result.Processing?.Text != null))
+            throw new InvalidOperationException("Saved OpenAI transcript, summary, descriptions or narration missing.");
+        static string[] Values(StackPanel panel) => panel.Children.OfType<Grid>()
+            .SelectMany(row => row.Children.OfType<TextBlock>()).Select(label => label.Text).ToArray();
+        static bool IsModelID(string label) => label.Contains("gpt-") || label.Contains("gemini-");
+        var originalTheme = App.ActiveTheme ?? Model.Settings.Get("theme", "system");
+        var originalSize = AppWindow.Size;
+        var presenter = AppWindow.Presenter as Microsoft.UI.Windowing.OverlappedPresenter;
+        var maximized = presenter?.State == Microsoft.UI.Windowing.OverlappedPresenterState.Maximized;
+        try
+        {
+            presenter?.Restore();
+            var scale = Root.XamlRoot.RasterizationScale;
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                PreviewTheme(theme);
+                await Task.Delay(660);
+                foreach (var width in new[] { 1120, 880 })
+                {
+                    AppWindow.Resize(new Windows.Graphics.SizeInt32((int)(width * scale), (int)(580 * scale)));
+                    await Task.Delay(230);
+                    await CheckTabs(theme, width);
+                }
+            }
+        }
+        finally
+        {
+            PreviewTheme(originalTheme);
+            AppWindow.Resize(originalSize);
+            if (maximized) presenter?.Maximize();
+        }
+
+        async Task CheckTabs(string theme, int width)
+        {
+            foreach (var section in new[] { 0, 1, 2, 3, 4 })
+            {
+                Section.SelectedIndex = section;
+                var withSegments = section is 0 or 2 or 3;
+                if (withSegments && !editMode) EditMode_Click(this, new RoutedEventArgs());
+                RenderSection();
+                await Task.Delay(180);
+                if (withSegments)
+                {
+                    var chosen = Segments.Items.OfType<Models.Segment>().First(row =>
+                        section == 0 ? row.TextProvider == "openai" : row.NarrationProvider == "openai");
+                    Segments.SelectedItems.Clear();
+                    Segments.SelectedItems.Add(chosen);
+                    await Task.Delay(100);
+                    var labels = Values(selectedSegmentHistory);
+                    var expected = section == 0 ? "Transcript segment " : "Description segment ";
+                    if (labels.Any(IsModelID) || !labels.Any(t => t.Contains("OpenAI") && t.Contains("GPT")) ||
+                        !selectedSegmentHistory.Children.OfType<TextBlock>().Any(t => t.Text.StartsWith(expected)) ||
+                        (section != 0 && !labels.Any(t => t.Contains("GPT Realtime"))))
+                        throw new InvalidOperationException($"Missing readable segment history in section {section}.");
+                }
+                Root.UpdateLayout();
+                var fields = Values(InspectorAIProcessingRows).Concat(InspectorAIProcessingRows.Children.OfType<StackPanel>()
+                    .SelectMany(Values)).ToArray();
+                if (fields.Any(IsModelID) || fields.Any(t => t.StartsWith("Next run")) ||
+                    fields.Contains("Transcript timing") != (section is 0 or 3 or 4) ||
+                    fields.Contains("Description timing") != (section is 2 or 3 or 4) ||
+                    fields.Contains("Created with · Narration") != (section is 2 or 3 or 4) ||
+                    fields.Contains("Created with · Summary") != (section is 1 or 4) ||
+                    fields.Contains("Created with · Transcript") != (section is 0 or 3 or 4) ||
+                    fields.Contains("Created with · Audio Descriptions") != (section is 2 or 3 or 4) ||
+                    (!withSegments && selectedSegmentHistory.Children.Count != 0) ||
+                    (section != 1 && !fields.Any(t => t.Contains("OpenAI · ") && t.Contains(" segment"))))
+                    throw new InvalidOperationException($"Processing inspector is not scoped to tab {section} or displays an internal ID.");
+                if (section == 4)
+                {
+                    var displayed = Values(OverviewProcessingRows);
+                    var cards = OverviewProcessingRows.Children.OfType<Grid>().ToArray();
+                    if (displayed.Any(IsModelID) || !displayed.Any(s => s.Contains("GPT Realtime")) ||
+                        !displayed.Where((_, index) => index % 2 == 0).SequenceEqual(new[] {
+                            "Transcript text", "Transcript timing", "Summary", "Description text", "Description timing", "Narration audio" }) ||
+                        OverviewProcessingGroup.ActualWidth <= 0 || OverviewProcessingRows.ActualHeight <= 0 ||
+                        cards.Any(row => row.ActualWidth <= 0 || row.ActualHeight <= 0 ||
+                            row.Children.OfType<TextBlock>().Any(label => label.ActualHeight > row.ActualHeight + 1)) ||
+                        Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(OverviewProcessingGroup)?.GetName() != "Saved processing by task")
+                        throw new InvalidOperationException("The accessible Overview breakdown is missing or clipped.");
+                }
+                if (!InspectorSplitView.IsPaneOpen) ToggleInspector_Click(this, new RoutedEventArgs());
+                ShowProcessingHistory();
+                await Task.Delay(200);
+                Root.UpdateLayout();
+                if (processingHistorySection?.IsExpanded != true || InspectorAIProcessingRows.ActualWidth <= 0 ||
+                    InspectorAIProcessingRows.ActualHeight <= 0 || Root.ActualTheme != (theme == "dark" ? ElementTheme.Dark : ElementTheme.Light) ||
+                    Math.Abs(Root.ActualWidth - width) > 48)
+                    throw new InvalidOperationException($"Unexpected inspector size or theme on {section}: {Root.ActualWidth}, {Root.ActualTheme}, {InspectorAIProcessingRows.ActualWidth}.");
+                foreach (var row in InspectorAIProcessingRows.Children.OfType<Grid>().Concat(
+                    InspectorAIProcessingRows.Children.OfType<StackPanel>().SelectMany(panel => panel.Children.OfType<Grid>())))
+                    foreach (var text in row.Children.OfType<TextBlock>())
+                    {
+                        var left = text.TransformToVisual(InspectorAIProcessingRows).TransformPoint(new Windows.Foundation.Point()).X;
+                        if (text.IsTextTrimmed || text.ActualWidth <= 0 || text.ActualHeight <= 0 ||
+                            left < -1 || left + text.ActualWidth > InspectorAIProcessingRows.ActualWidth + 1)
+                            throw new InvalidOperationException($"Model label is clipped on {section}, {theme}, {width}.");
+                    }
+                if (section == 4)
+                {
+                    OverviewProcessingRows.StartBringIntoView();
+                    await Task.Delay(230);
+                    if (OverviewProcessingRows.TransformToVisual(OverviewPanel).TransformPoint(new Windows.Foundation.Point()).Y >= OverviewPanel.ActualHeight)
+                        throw new InvalidOperationException("Overview processing group is not scrollable into view.");
+                }
+                if (theme == "dark" && width == 1120 || section == 4)
+                    await CaptureSmokeImage(Root, Path.Combine(Path.GetDirectoryName(report)!, $"recorded-{theme}-{width}-{section}.png"));
+            }
+        }
+        if (!original.SequenceEqual(File.ReadAllBytes(clipFile)))
+            throw new InvalidOperationException("Viewing recorded history modified the project.");
+        await File.WriteAllTextAsync(report, $"PASS: {earlier} previous-release projects plus all five tabs in light/dark and ordinary/compact layouts, task labels, readable model names and narration history from real OpenAI output. Manifests unchanged.");
+    }
+
     private async Task VerifyInspectorAIProcessingForSmokeTestAsync()
     {
         System.Collections.Generic.IEnumerable<StackPanel> Rows() => InspectorAIProcessingRows.Children.OfType<StackPanel>();
         bool HasValue(string value) => Rows().SelectMany(row => row.Children.OfType<Grid>())
-            .SelectMany(row => row.Children.OfType<TextBlock>()).Any(text => text.Text == value);
+            .SelectMany(row => row.Children.OfType<TextBlock>()).Any(text => text.Text == value ||
+                value == "Not recorded" && text.Text.StartsWith("Not recorded ", StringComparison.Ordinal) &&
+                int.TryParse(text.Text["Not recorded ".Length..], out var count) && count > 0);
         ShowEditor();
         var originalSection = Section.SelectedIndex;
         for (var section = 0; section < 5; section++)
         {
             Section.SelectedIndex = section;
             RefreshLanguagePanel();
-            if (!HasValue("Not recorded"))
-                throw new InvalidOperationException("The inspector must show legacy provider status on each editor tab.");
+            if (!HasValue("Gemini (earlier version)"))
+                throw new InvalidOperationException("The inspector must default earlier AI results to Gemini.");
         }
         Section.SelectedIndex = 0;
         RefreshLanguagePanel();
@@ -2368,9 +2547,64 @@ public sealed partial class MainWindow
         RefreshLanguagePanel();
     }
 
+    private async Task VerifyProcessingMenuForSmokeTestAsync(bool editor)
+    {
+        UpdateDesktopMenuStates();
+        // The window owns a gallery tree and an editor tree. Inspect the active one.
+        var group = MainMenu.Items.Single(menu => menu.Title == "Project").Items
+            .OfType<MenuFlyoutSubItem>().Single(item => item.Text == "AI Processing");
+        var expected = new[] { "ai-provider-settings", "narration-settings", "show-processing-history" };
+        var items = group.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible).ToArray();
+        if (group.Visibility != Visibility.Visible || !group.IsEnabled || group.Icon == null ||
+            !items.Select(item => item.Tag as string).SequenceEqual(expected.Take(editor ? 3 : 2)) ||
+            items.Any(item => item.Icon == null || !item.IsEnabled || !DesktopShortcuts.ContainsKey((string)item.Tag)) ||
+            CanRunDesktopCommand("show-processing-history") != editor)
+            throw new InvalidOperationException("Project > AI Processing availability or order is incorrect.");
+        void Invoke(MenuFlyoutItem item)
+        {
+            var peer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(item);
+            var action = (Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke);
+            action.Invoke();
+        }
+        try
+        {
+            foreach (var (item, section) in new[] { (items[0], 3), (items[1], 2) })
+            {
+                Invoke(item);
+                for (var attempt = 0; attempt < 120 && (openSettings?.SelectedSectionForSmokeTest != section ||
+                    !openSettings.AppWindow.IsVisible); attempt++) await Task.Delay(40);
+                var settings = openSettings ?? throw new InvalidOperationException("Provider command did not open Settings.");
+                if (settings.SelectedSectionForSmokeTest != section || !settings.AppWindow.IsVisible ||
+                    section == 2 && ProjectManagementTarget() is { } target && settings.EditingYouTubeVoiceForSmokeTest != target.IsYouTube)
+                    throw new InvalidOperationException("Wrong Settings section or narration source.");
+            }
+        }
+        finally
+        {
+            openSettings?.Hide();
+            for (var attempt = 0; attempt < 100 && openSettings != null; attempt++) await Task.Delay(40);
+        }
+        if (!editor) return;
+        var panel = processingHistorySection ?? throw new InvalidOperationException("Missing AI history section.");
+        panel.IsExpanded = false;
+        if (InspectorSplitView.IsPaneOpen) ToggleInspector_Click(this, new RoutedEventArgs());
+        Invoke(items[2]);
+        bool HasFocus()
+        {
+            for (var element = FocusManager.GetFocusedElement(Root.XamlRoot) as DependencyObject; element != null;
+                 element = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetParent(element))
+                if (ReferenceEquals(element, panel)) return true;
+            return false;
+        }
+        for (var attempt = 0; attempt < 100 && !HasFocus(); attempt++) await Task.Delay(40);
+        if (!InspectorSplitView.IsPaneOpen || !panel.IsExpanded || !HasFocus())
+            throw new InvalidOperationException("Show Processing History must open, expand and focus the active inspector.");
+    }
+
     private async Task VerifyGalleryAndSettingsLayoutForSmokeTestAsync(string report)
     {
         ShowGallery_Click(this, new RoutedEventArgs());
+        await VerifyProcessingMenuForSmokeTestAsync(editor: false);
         // Run the File actions through their normal command dispatcher and inspect the opened dialog.
         var file = MainMenu.Items.Single(menu => menu.Title == "File");
         var expected = new[] { "new-project", "new-youtube-project" };
@@ -2437,7 +2671,21 @@ public sealed partial class MainWindow
             settings.VerifySidebarNavigationForSmokeTest();
             await settings.VerifyInformationForSmokeTestAsync();
             await settings.VerifyLayoutForSmokeTestAsync();
-            await settings.VerifySarvamSettingsForSmokeTestAsync(async () => {
+            var originalSize = settings.AppWindow.Size;
+            try
+            {
+                foreach (var theme in new[] { "light", "dark" })
+                    foreach (var width in new[] { originalSize.Width, Math.Min(originalSize.Width, 760) })
+                    {
+                        PreviewTheme(theme);
+                        settings.AppWindow.Resize(new Windows.Graphics.SizeInt32(width, originalSize.Height));
+                        await Task.Delay(180);
+                        await settings.VerifyProviderControlsAsync(tag => CaptureSmokeImage((FrameworkElement)settings.Content,
+                            Path.Combine(Path.GetDirectoryName(report)!, $"settings-{tag}-{theme}-{width}.png")));
+                    }
+            }
+            finally { settings.AppWindow.Resize(originalSize); PreviewTheme(originalTheme); }
+            if (!NativeProvidersOnly) await settings.VerifySarvamSettingsForSmokeTestAsync(async () => {
                 foreach (var theme in new[] { "dark", "light" }) {
                     PreviewTheme(theme); await Task.Delay(150); settings.VerifyNarrationThemeForSmokeTest();
                     settings.BringNarrationIntoViewForSmokeTest(false); await Task.Delay(150);
@@ -2447,8 +2695,8 @@ public sealed partial class MainWindow
                 }
                 PreviewTheme(originalTheme);
             }, tag => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "sarvam-controls-"+tag+".png")));
-            await settings.VerifyElevenLabsForSmokeTestAsync(theme => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "elevenlabs-" + theme + ".png")));
-            await settings.VerifyGeminiKeyLayoutForSmokeTestAsync(async () => {
+            if (!NativeProvidersOnly) await settings.VerifyElevenLabsForSmokeTestAsync(theme => CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, "elevenlabs-" + theme + ".png")));
+            if (!NativeProvidersOnly) await settings.VerifyGeminiKeyLayoutForSmokeTestAsync(async () => {
                 foreach (var theme in new[] { "dark", "light" }) {
                     PreviewTheme(theme); await Task.Delay(150);
                     settings.BringGeminiIntoViewForSmokeTest(false); await Task.Delay(150); settings.VerifyGeminiGroupsForSmokeTest();
@@ -2464,7 +2712,7 @@ public sealed partial class MainWindow
                         if (action.IsEnabled != allowed) throw new InvalidOperationException("Wrong editor AI availability: " + action.Name);
                     if (!InspectorExportButton.IsEnabled) throw new InvalidOperationException("Local export must remain enabled.");
             }
-            await settings.VerifyGeminiModelFilteringAsync(CheckEditorAiActions);
+            if (!NativeProvidersOnly) await settings.VerifyGeminiModelFilteringAsync(CheckEditorAiActions);
             try {
                 await settings.VerifyCompactPagesForSmokeTestAsync((section, theme) =>
                     CaptureSmokeImage((FrameworkElement)settings.Content, Path.Combine(Path.GetDirectoryName(report)!, $"settings-compact-{section}-{theme}.png")));
@@ -2479,7 +2727,7 @@ public sealed partial class MainWindow
             await settings.VerifyWindowThemeAsync();
             await settings.VerifyExportSoundForSmokeTestAsync();
             await settings.VerifySummaryHighlightAppearanceForSmokeTestAsync();
-            await settings.VerifyProviderSwitchingAsync();
+            if (!NativeProvidersOnly) await settings.VerifyProviderSwitchingAsync();
         }
         finally { settings.Close(); await display; PreviewTheme(originalTheme); }
     }
@@ -3105,7 +3353,7 @@ public sealed partial class MainWindow
 
         var hintBox = new Microsoft.UI.Xaml.Controls.TextBox
         {
-            Header = "Optional hint for Gemini",
+            Header = "Re-analysis hint",
             Text = hint,
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
@@ -3117,7 +3365,7 @@ public sealed partial class MainWindow
         contentStack.Children.Add(timingEditor);
         contentStack.Children.Add(new Microsoft.UI.Xaml.Controls.TextBlock { Text = isDescription ? "Audio Description" : "Transcript", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
         contentStack.Children.Add(textBox);
-        contentStack.Children.Add(new Microsoft.UI.Xaml.Controls.TextBlock { Text = "Hint for Gemini (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
+        contentStack.Children.Add(new Microsoft.UI.Xaml.Controls.TextBlock { Text = "Re-analysis hint (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
         contentStack.Children.Add(hintBox);
 
         var container = new Microsoft.UI.Xaml.Controls.Border
@@ -3147,7 +3395,7 @@ public sealed partial class MainWindow
                 var expected = new System.Collections.Generic.List<string> { "Open in New Window", "-", "Rename" };
                 if (youtube) expected.Add("Open in YouTube");
                 expected.AddRange(new[] { "Open Project Settings…", "Open in Project Folder" });
-                if (dev) expected.Add("Open Project Configuration");
+                if (dev && (Model.Settings.HasPersonalGeminiKey || OpenAIKeyVerification.Ready(Model.Settings.Data))) expected.Add("Open Project Configuration");
                 expected.Add("Analysis[" + string.Join(",", new[] { DesktopCommandTitle("prepare-video", project), "-", "Analyze Video…", "-", DesktopCommandTitle("transcribe", project), DesktopCommandTitle("generate-summary", project), DesktopCommandTitle("generate-ad-cues", project) }) + "]");
                 expected.AddRange(new[] { "Export…", "Remove from List", "-", "Choose Content to Delete…", "Delete Project…" });
                 if (!Entries(menu.Items).SequenceEqual(expected)) throw new InvalidOperationException("Gallery context hierarchy differs: " + string.Join(" | ", Entries(menu.Items)));
@@ -3198,9 +3446,23 @@ public sealed partial class MainWindow
             }
             Section.SelectedIndex = 4;
             var background = (MenuFlyout)EditorWorkspace.ContextFlyout;
-            background.ShowAt(EditorWorkspace); await Task.Delay(150);
-            if (background.Items.OfType<MenuFlyoutItem>().Any(item => item.Tag as string == "copy-to" && item.Visibility == Visibility.Visible)) throw new InvalidOperationException("Overview context must omit Copy and Translate.");
-            background.Hide();
+            var shown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void ObserveBackground(object? _, object __) => shown.TrySetResult();
+            background.Opened += ObserveBackground;
+            try
+            {
+                background.ShowAt(EditorWorkspace);
+                await shown.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                if (Section.SelectedIndex != 4 || !desktopEditorVisible)
+                    throw new InvalidOperationException("Overview lost its active editor before the menu opened.");
+                if (background.Items.OfType<MenuFlyoutItem>().Any(item => item.Tag as string == "copy-to" && item.Visibility == Visibility.Visible))
+                    throw new InvalidOperationException("Overview context must omit Copy and Translate.");
+            }
+            finally
+            {
+                background.Opened -= ObserveBackground;
+                await WaitForMenuCloseAsync(background);
+            }
             Section.SelectedIndex = 0;
             var popup = ProjectMenu(project); popup.ShowAt(EditorWorkspace); await Task.Delay(200);
             await CaptureSmokeImage(Root, Path.Combine(Path.GetDirectoryName(report)!, "matching-context-menu-editor.png")); popup.Hide();
@@ -3520,11 +3782,18 @@ public sealed partial class MainWindow
             if (EditorProjectLayoutButton.Visibility != Visibility.Visible || EditorProjectLayoutButton.ActualWidth <= 0)
                 throw new InvalidOperationException("Opening the project pane did not show its layout button.");
             if (!Search.Focus(FocusState.Programmatic)) throw new InvalidOperationException("The open project pane is not keyboard reachable.");
+            for (var attempt = 0; attempt < 40 && !ReferenceEquals(FocusManager.GetFocusedElement(Root.XamlRoot), Search); attempt++)
+                await Task.Delay(25);
+            if (!ReferenceEquals(FocusManager.GetFocusedElement(Root.XamlRoot), Search))
+                throw new InvalidOperationException("The open project search did not receive keyboard focus.");
             await RunDesktopCommandAsync("show-projects");
             await Task.Delay(160);
+            for (var attempt = 0; attempt < 40 && !ReferenceEquals(FocusManager.GetFocusedElement(Root.XamlRoot), EditorProjectListButton); attempt++)
+                await Task.Delay(25);
             if (ProjectSplitView.IsPaneOpen || EditorProjectLayoutButton.Visibility != Visibility.Collapsed ||
                 !ReferenceEquals(FocusManager.GetFocusedElement(Root.XamlRoot), EditorProjectListButton))
-                throw new InvalidOperationException("Closing the project pane did not preserve a reachable keyboard focus.");
+                throw new InvalidOperationException("Closing the project pane did not restore focus to its toggle. Focused control: " +
+                    (FocusManager.GetFocusedElement(Root.XamlRoot) as FrameworkElement)?.Name);
             // Reversing an unfinished transition must leave the final requested state usable.
             await RunDesktopCommandAsync("show-projects");
             await RunDesktopCommandAsync("show-projects");
@@ -4274,7 +4543,7 @@ public sealed partial class MainWindow
             var controls = (StackPanel)((ScrollViewer)layout.Children[0]).Content;
             var timing = controls.Children.OfType<Views.SegmentTimingEditor>().Single();
             var show = layout.Children.OfType<Button>().Single();
-            var texts = new[] { DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Transcript text"), DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Optional hint for Gemini") };
+            var texts = new[] { DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Transcript text"), DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Re-analysis hint") };
             timing.StartPicker.Value = Math.Max(0, cue.Start);
             timing.EndPicker.Value = Math.Min(project.Duration, cue.End);
             texts[0].Text = "Unsaved validation smoke draft";

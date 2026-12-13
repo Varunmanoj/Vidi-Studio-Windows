@@ -38,8 +38,11 @@ class LanguageResultsTests(unittest.TestCase):
         lr.run(self.args('assign-result-ai-provider', result_id=legacy_id, ai_task='text', ai_provider='gemini-developer'),
                self.root, self.p, self.core, lambda *_: self.fail('Assignment must not run AI.'))
         recorded = json.loads((self.root / 'project.json').read_text())
-        info = lr.find(recorded, legacy_id).pop('aiProcessing')
+        info = lr.find(recorded, legacy_id)['aiProcessing']
+        original = lr.find(before, legacy_id)['aiProcessing']
+        self.assertEqual(original['text'], {'provider': 'gemini-developer', 'source': 'legacy'})
         self.assertEqual(info, {'text': {'provider': 'gemini-developer', 'source': 'assigned'}})
+        lr.find(recorded, legacy_id)['aiProcessing'] = original
         self.assertEqual(recorded, before)
         lr.assign_ai_provider(self.p, legacy_id, 'text', 'unknown')
         self.assertEqual(self.p, before)
@@ -76,7 +79,8 @@ class LanguageResultsTests(unittest.TestCase):
             'text': {'provider': 'gemini-developer', 'source': 'assigned'},
             'narration': {'provider': 'vidi', 'source': 'recorded'},
         })
-        self.assertNotIn('narration', previous['aiProcessing'])
+        self.assertEqual(previous['aiProcessing']['narration'],
+                         {'provider': 'gemini-developer', 'source': 'legacy'})
 
     def test_copy_all_creates_independent_versions_and_preserves_source(self):
         before = copy.deepcopy(self.p)

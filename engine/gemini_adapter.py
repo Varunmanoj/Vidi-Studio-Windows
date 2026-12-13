@@ -9,7 +9,13 @@ FILE_SIZE_ERROR = ('VidiStudio supports files up to 2 GB for Gemini processing. 
 def value(obj,key,default=None):
     return obj.get(key,default) if isinstance(obj,dict) else getattr(obj,key,default)
 
+def note_model(result):
+    import language_results
+    language_results.note_returned_model(value(result, 'model_version') or value(result, 'model'))
+
+
 def output_text(result):
+    note_model(result)
     direct=value(result,'output_text')
     # The SDK helper already isolates the final output, including an empty result.
     if isinstance(direct,str): return direct
@@ -56,6 +62,7 @@ def seconds(raw):
     return number
 
 def speech_segments(result, offset=0):
+    note_model(result)
     words=[]
     for step in value(result,'steps',[]) or []:
         for content in value(step,'content',[]) or []:

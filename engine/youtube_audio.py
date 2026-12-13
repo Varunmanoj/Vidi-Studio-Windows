@@ -126,7 +126,7 @@ def soundtrack(url, emit):
         process = None
         try:
             process = subprocess.Popen(command, stderr=subprocess.DEVNULL, start_new_session=os.name != 'nt',
-                                       env=os.environ | {'YTDLP_NO_PLUGINS': '1'})
+                                       env=process_control.child_environment() | {'YTDLP_NO_PLUGINS': '1'})
             deadline = time.monotonic() + DOWNLOAD_TIMEOUT
             while process.poll() is None:
                 process_control.check_cancelled()

@@ -28,8 +28,8 @@ class ElevenLabsUIContract(unittest.TestCase):
             self.assertIn('VIDISTUDIO_SARVAM_API_KEY',source)
         self.assertIn('Data.Remove("elevenlabsApiKey")',(WIN/'Vidi Studio Windows/Services/SettingsStore.cs').read_text())
     def test_synthesis_capability_and_summary_guards_are_mirrored(self):
-        self.assertIn('["gemini", "sarvam", "elevenlabs"]',(MAC/'VidiStudio/SpeechProviderSettings.swift').read_text())
-        self.assertIn('"gemini" or "sarvam" or "elevenlabs"',(WIN/'Vidi Studio Windows/Services/SarvamSpeech.cs').read_text())
+        self.assertIn('["gemini", "openai", "sarvam", "elevenlabs"]',(MAC/'VidiStudio/SpeechProviderSettings.swift').read_text())
+        self.assertIn('"gemini" or "sarvam" or "elevenlabs" or "openai"',(WIN/'Vidi Studio Windows/Services/SarvamSpeech.cs').read_text())
     def test_voice_rows_use_selection_and_demo_icons(self):
         self.assertIn('"checkmark.circle.fill" : "circle"',self.mac)
         self.assertIn('"stop.circle" : "play.circle"',self.mac)
@@ -74,7 +74,7 @@ class ElevenLabsUIContract(unittest.TestCase):
         win=(WIN/'Vidi Studio Windows/Views/SettingsDialog.Sarvam.cs').read_text()
         for control in ("Pitch", "Loudness", "Expressiveness", "Speaking speed"):
             mac_call=next(line for line in mac.splitlines() if 'SpeechAdjustment(title: "'+control+'"' in line)
-            win_call=next(line for line in win.splitlines() if 'SpeechAdjustmentControl(sarvamControls,"'+control+'"' in line)
+            win_call=next(line for line in win.splitlines() if 'SpeechAdjustmentControl(personalChoices,"'+control+'"' in line)
             self.assertNotIn('percentage:',mac_call)
             self.assertNotIn('percentage:',win_call)
         self.assertIn('Sarvam numeric display must preserve saved values:',win)

@@ -20,12 +20,14 @@ public sealed class SettingsStore
         {
             var saved = JsonNode.Parse(File.ReadAllText(ConfigPath))!.AsObject();
             PromptDefaults.Upgrade(saved, Data);
+            foreach (var key in new[] { "providerCatalog", "vertexModelPolicy", "openAIKey", "openAIApiKey" }) saved.Remove(key);
             Merge(Data, saved);
         }
         if (Get("videoProcessing") == "standard") Set("videoProcessing", "static");
         if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
         if (Get("ttsMode") is "" or "vidi" or "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
+        InitializeNarration();
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = false;
         if (Get("aiProvider") == "vertex") Data["aiProvider"] = "developer";
@@ -70,11 +72,13 @@ public sealed class SettingsStore
         {
             var saved = JsonNode.Parse(File.ReadAllText(ConfigPath))!.AsObject();
             PromptDefaults.Upgrade(saved, Data);
+            foreach (var key in new[] { "providerCatalog", "vertexModelPolicy", "openAIKey", "openAIApiKey" }) saved.Remove(key);
             Merge(Data, saved);
         }
         if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
         if (Get("ttsMode") is "" or "vidi" or "system") Set("ttsMode", "windows-core");
         if (Data["libraryPath"] == null) Set("libraryPath", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "VidiStudio Projects"));
+        InitializeNarration();
         if (ClearOrphanedBucket() | NormalizeNarrationPlayback() | NormalizeSpeechEngine() | NormalizeSummaryVoice()) Save();
         Data["vertexConnected"] = false;
         if (Get("aiProvider") == "vertex") Data["aiProvider"] = "developer";
@@ -135,11 +139,11 @@ public sealed class SettingsStore
         _ => GetString(Data[key], fallback)
     };
     public bool GetBool(string key, bool fallback = false) =>
-        GetBool(Data[key], fallback) && (key != "developerMode" || HasPersonalGeminiKey);
+        GetBool(Data[key], fallback) && (key != "developerMode" || HasPersonalGeminiKey || OpenAIKeyVerification.Ready(Data));
 
     private bool NormalizeDeveloperMode()
     {
-        if (!GetBool(Data["developerMode"]) || HasPersonalGeminiKey) return false;
+        if (!GetBool(Data["developerMode"]) || HasPersonalGeminiKey || OpenAIKeyVerification.Ready(Data)) return false;
         Data["developerMode"] = false;
         return true;
     }
@@ -195,10 +199,38 @@ public sealed class SettingsStore
         return true;
     }
     private bool NormalizeNarrationPlayback() => NormalizeNarrationPlayback(Data);
+    internal static readonly string[] SpeechFields = [
+        "ttsMode", "narrationPlayback", "systemVoice", "sapi5Voice", "windowsCoreVoice", "piperVoice",
+        "sapiHostPath", "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume",
+        "geminiVoice", "geminiVoiceName", "openAISpeechModel", "openAIVoice", "summarySpeech",
+        "sarvamSpeech", "elevenlabsSpeech"
+    ];
+    internal bool YouTubeProject { get; set; }
+    internal JsonObject Speech => YouTubeProject && Data["youtubeNarration"] is JsonObject profile ? profile : Data;
+    internal string SpeechValue(string key, string fallback = "") => GetString(Speech[key], fallback);
+    internal double SpeechNumber(string key, double fallback = 1) => GetDouble(Speech[key], fallback);
+    internal static JsonObject CopySpeech(JsonObject data)
+    {
+        var result = new JsonObject();
+        foreach (var field in SpeechFields)
+            if (data.ContainsKey(field)) result[field] = data[field]?.DeepClone();
+        return result;
+    }
+    private void InitializeNarration()
+    {
+        if (Data["youtubeNarration"] is not JsonObject)
+        {
+            var copy = CopySpeech(Data);
+            if (GetString(copy["ttsMode"]) == "openai") copy["ttsMode"] = "windows-core";
+            Data["youtubeNarration"] = copy;
+        }
+        NormalizeNarrationPlayback(Data["youtubeNarration"]!.AsObject());
+    }
+
     public static bool NormalizeNarrationPlayback(JsonObject data)
     {
         var playback = GetString(data["narrationPlayback"], "generated");
-        if (GetString(data["ttsMode"]) is "gemini" or "sarvam" or "elevenlabs")
+        if (GetString(data["ttsMode"]) is "gemini" or "sarvam" or "elevenlabs" or "openai")
         {
             if (playback == "generated") return false;
             data["narrationPlayback"] = "generated";
@@ -218,10 +250,13 @@ public sealed class SettingsStore
         Data.Remove("sarvamApiKey");
         Data.Remove("apiKey");
         Data.Remove("azureSpeechKey");
-        // These jobs now share the base selection for local and YouTube projects.
-        if (Data["models"] is JsonObject models)
-            foreach (var stage in new[] { "summary", "audio_descriptions", "screen_text", "text_rewrite", "tts_audio" })
-                models.Remove("youtube_" + stage);
+        Data.Remove("openAIKey");
+        Data.Remove("openAIApiKey");
+        if (Data["youtubeNarration"] is JsonObject speech)
+        {
+            Data["youtubeNarration"] = CopySpeech(speech);
+            NormalizeNarrationPlayback(Data["youtubeNarration"]!.AsObject());
+        }
         Directory.CreateDirectory(Path.GetDirectoryName(ConfigPath)!);
         var temporary = ConfigPath + "." + Guid.NewGuid() + ".tmp";
         try { File.WriteAllText(temporary, Data.ToJsonString(Models.Json.Options)); File.Move(temporary, ConfigPath, true); }

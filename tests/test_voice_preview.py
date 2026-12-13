@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import tempfile
 import unittest
 import wave
@@ -10,30 +11,42 @@ from unittest.mock import patch, Mock
 from test_engine import engine
 
 class VoicePreview(unittest.TestCase):
+    def setUp(self):
+        # A catalog refresh may persist a plan. Never write the developer's settings.
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        env = patch.dict(os.environ, {'VIDISTUDIO_CONFIG': str(Path(directory.name) / 'config.json')})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_project_source_selects_its_model_and_narration_signature(self):
-        stages = ('summary', 'screen_text', 'text_rewrite', 'tts_audio')
-        models = {stage: 'local-' + stage for stage in stages}
-        models.update({'youtube_' + stage: 'youtube-' + stage for stage in stages})
-        models.update(transcript='gemini-local-transcribe', youtube_transcript='gemini-flash', audio_descriptions='shared-ad')
-        with patch.object(engine, 'config', return_value={'models': models}), patch.object(engine, 'gemini_client', return_value=Mock()):
-            for stage in stages:
-                self.assertEqual(engine.client_and_model(stage, {'sourceType': 'local'})[1], models[stage])
-                self.assertEqual(engine.client_and_model(stage, {'sourceType': 'youtube'})[1], models['youtube_' + stage])
-            self.assertEqual(engine.client_and_model('transcribe', {'sourceType': 'local'})[1], models['transcript'])
-            self.assertEqual(engine.client_and_model('transcribe', {'sourceType': 'youtube'})[1], models['youtube_transcript'])
-            self.assertEqual(engine.client_and_model('tts', {'sourceType': 'youtube'})[1], models['youtube_tts_audio'])
-        settings = {'ttsMode': 'gemini', 'geminiVoice': 'Kore', 'models': models}
-        self.assertEqual(engine.narration_signature(settings, {'sourceType': 'local'}), 'gemini|Kore|local-tts_audio')
-        self.assertEqual(engine.narration_signature(settings, {'sourceType': 'youtube'}), 'gemini|Kore|youtube-tts_audio')
+        defaults = engine.provider_policy.DEFAULTS
+        policy = defaults['vertexModelPolicy']['preferred']
+        stages = ('summary', 'screen_text', 'text_rewrite')
+        models = {stage: policy['multimodal'][0] for stage in stages}
+        models.update({'youtube_' + stage: policy['multimodal'][1] for stage in stages})
+        models.update(transcript=policy['transcription'][0], youtube_transcript=policy['multimodal'][1],
+                      tts_audio=policy['narration'][0], youtube_tts_audio=policy['narration'][1])
+        cfg = defaults | {'models': models, 'ttsMode': 'gemini', 'geminiVoice': 'Kore'}
+        for source, prefix in (('local', ''), ('youtube', 'youtube_')):
+            project = {'sourceType': source}
+            for stage in (*stages, 'transcript', 'tts_audio'):
+                with self.subTest(stage=stage, source=source):
+                    key = engine.project_model_stage(cfg, stage, project)
+                    self.assertEqual(engine.provider_policy.gemini_model(cfg, key), models[prefix + stage])
+            self.assertEqual(engine.narration_signature(cfg, project), 'gemini|Kore|' + models[prefix + 'tts_audio'])
 
     def test_youtube_transcription_rejects_speech_only_models(self):
-        for model in ('gemini-3.5-transcribe', 'gemini-flash-tts'):
-            with patch.object(engine, 'config', return_value={'models': {'youtube_transcript': model}}), patch.object(engine, 'gemini_client') as client:
+        defaults = engine.provider_policy.DEFAULTS
+        current = defaults['vertexModelPolicy']['preferred']
+        for model in (current['transcription'][0], current['narration'][0], 'gemini-3.5-transcribe'):
+            cfg = defaults | {'models': {'youtube_transcript': model}}
+            with self.subTest(model=model), patch.object(engine, 'config', return_value=cfg), patch.object(engine, 'gemini_client') as client:
                 with self.assertRaisesRegex(ValueError, 'Choose a video model'):
                     engine.client_and_model('youtube_transcript')
                 client.assert_not_called()
 
-    def test_model_catalog_comes_from_available_generate_content_models(self):
+    def test_model_catalog_excludes_retired_models_even_if_still_listed(self):
         client = Mock()
         client.models.list.return_value = [
             SimpleNamespace(name='models/gemini-3.8-flash', display_name='Gemini 3.8 Flash', supported_actions=['generateContent', 'countTokens']),
@@ -46,8 +59,8 @@ class VoicePreview(unittest.TestCase):
         with patch.object(engine, 'gemini_client', return_value=client), patch.object(engine, 'config', return_value={'apiKey':'test-key'}), redirect_stdout(output):
             engine.list_models()
         event = json.loads(output.getvalue())
+        self.assertNotIn('gemini-2.5-flash-preview-tts', [model['name'] for model in event['models']])
         self.assertEqual([model['name'] for model in event['models']], [
-            'gemini-2.5-flash-preview-tts',
             'gemini-3.8-flash',
             'gemini-3.8-flash-lite-tts',
         ])

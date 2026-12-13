@@ -26,7 +26,7 @@ class SpeechProfiles(unittest.TestCase):
         stubs='''import Foundation
 enum SummaryHighlightColor { static let defaultSentenceHex="#00F"; static let defaultWordHex="#FF0" }
 enum ProjectSearchHighlight { static let defaultColor="#FF0" }
-enum OnlineService { case gemini, sarvam, elevenlabs }
+enum OnlineService { case gemini, openai, sarvam, elevenlabs }
 enum NarrationVoiceFormatting { static func combinedLabel(voice:String,engine:String)->String { voice } }
 enum SystemSpeechVoiceResolver {
     static let defaultVoiceIdentifier:String?=nil
@@ -42,15 +42,21 @@ enum PiperVoiceManager {
 }
 final class Credential {
     var value=""
+    func containsValue()->Bool { !value.isEmpty }
     func read()->String? { value }
     func write(_ text:String)->Bool { value=text; return true }
 }
 enum KeychainStore {
+    static let openAI=Credential(); static let vertex=Credential()
     static let elevenlabs=Credential();static let sarvam=Credential();static let gemini=Credential()
     static func read()->String? { gemini.read() }
     static func write(_ value:String) { _=gemini.write(value) }
 }
 '''
+        voices = (mac/'VidiStudio/GeminiVoicePreview.swift').read_text()
+        providers += '\n' + declaration(voices,'struct GeminiNarrationVoice:')
+        providers += '\n' + declaration(voices,'extension StudioSettings {')
+        providers += '\n' + declaration((mac/'VidiStudio/ProviderRouting.swift').read_text(), 'struct NarrationPreferences:')
         main='''
 @main struct Main {
     @MainActor static func main() throws {
@@ -91,12 +97,22 @@ enum KeychainStore {
         settings.ttsMode="gemini"
         precondition(settings.summarySpeech?.rate==1.8)
         settings.sarvamApiKey="sarvam-secret";settings.apiKey="gemini-secret"
+        KeychainStore.openAI.value="openai-serialization-sentinel"
+        settings.youtubeNarration=NarrationPreferences(settings)
+        settings.ttsMode="openai"
+        settings.openAIVoice="marin"
+        precondition(settings.usesCloudNarration && settings.narrationService == .openai)
+        precondition(settings.resolvedSummarySettings.ttsMode=="piper")
+        precondition(settings.youtubeNarration?.ttsMode=="gemini")
         let bytes=try JSONEncoder().encode(settings)
         let encoded=String(decoding:bytes,as:UTF8.self)
         precondition(!encoded.contains("sarvam-secret") && !encoded.contains("gemini-secret"))
         precondition(!encoded.contains("sarvamApiKey") && !encoded.contains("apiKey"))
         let decoded=try JSONDecoder().decode(StudioSettings.self,from:bytes)
+        precondition(!encoded.contains("openai-serialization-sentinel") && !encoded.contains(#""openAIKey""#))
         precondition(decoded.summarySpeech==settings.summarySpeech)
+        precondition(decoded.youtubeNarration?.ttsMode=="gemini" && decoded.ttsMode=="openai")
+        precondition(decoded.openAIVoice=="marin")
         precondition(settings.sarvamSpeech.signature=="sarvam|shubh_enhi_ads|bulbul:v4-flash|en-IN|1.000|22050|wav|0.600")
         print("PASS: production local Summary routing, independent tuning, cloud lock, signatures and secret exclusion")
     }

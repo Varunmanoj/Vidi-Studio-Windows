@@ -4,10 +4,10 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -44,8 +44,62 @@ def validate(source):
     def require(path, token, reason):
         if token not in source[path]: raise ValueError(path + ': ' + reason)
 
-    require('Mac/SettingsView.swift', '.disabled(!studio.settings.hasPersonalGeminiKey)', 'disable Developer mode without a personal Gemini key')
-    require('Windows/Views/SettingsDialog.Appearance.cs', 'IsEnabled = HasPersonalGeminiKey', 'disable Developer mode without a personal Gemini key')
+    for path, tokens in (
+        ('Mac/OpenAISettings.swift', ('SecureField("API key", text: $input)', 'APIKeyStatusIcon(symbol: statusSymbol',
+            '.accessibilityLabel("OpenAI API key")', 'HStack(spacing: 8) { connectionButtons }',
+            'VStack(alignment: .leading, spacing: 8) { connectionButtons }', 'studio.openAIReady, let catalog',
+            'OpenAI voices are AI-generated.', 'Text("Local video providers")')),
+        ('Mac/GeminiAPISettingsView.swift', ('APIKeyStatusIcon(symbol: keyStatusSymbol',)),
+        ('Windows/Views/SettingsDialog.OpenAI.cs', ('PasswordRevealMode.Hidden', 'ApiKeyStatusIcon(verdict, "openai-key-status")',
+            'Grid.SetColumn(icon, 1)', 'Grid.SetColumn(remove, 2)', 'AutomationProperties.SetName(field, "OpenAI API key")',
+            'SpeechActionsRow(group, "openai-key-actions", check, site)', 'OpenAI voices are AI-generated.', '"Local video providers"')),
+        ('Windows/Views/SettingsDialog.Gemini.cs', ('ApiKeyStatusIcon(apiKeyStatusText,"gemini-key-status")',)),
+        ('Mac/LanguageResults.swift', ('InspectorProcessingHistory(result: result', 'if !overview, let result',
+            'result.timingLabel', 'editorActions.selectedSegmentKind == kind', 'AIModelDisplay.active(provider.title')),
+        ('Mac/ADOverviewView.swift', ('ForEach(sourceProject.overviewProcessing',)),
+        ('Mac/AIModelDisplay.swift', ('struct SegmentProcessingTotals', 'total == 1 ? "segment" : "segments"')),
+        ('Mac/ProcessingHistory.swift', ('"Transcript timing" : "Description timing"', 'totals.add(provider:',
+            'processingResult(kind, language: overviewLanguageCode)')),
+        ('Mac/OpenAISettings.swift', ('($0, AIModelDisplay.name($0))',)),
+        ('Windows/Views/SettingsDialog.OpenAI.cs', ('new AIChoice(id, Models.AIModelDisplay.Name(id))',)),
+        ('Windows/Models/AIModelDisplay.cs', ('class SegmentProcessingTotals', 'total == 1 ? "segment" : "segments"')),
+        ('Windows/Models/ProcessingHistory.cs', ('"Transcript timing" : "Description timing"', 'totals.Add(SegmentProvider.Title(actor)',
+            'project.ProcessingResult(kind, project.OverviewLanguageCode)')),
+        ('Windows/MainWindow.Presentation.cs', ('in p.OverviewProcessing()',)),
+        ('Windows/MainWindow.LanguageResults.cs', ('if (overview || result == null) continue;', 'result.TimingLabel',
+            'CurrentLanguageKinds.Contains(kind)', 'AIModelDisplay.Active(SavedAIProcessing.ProviderTitle')),
+        ('Mac/ContentView.swift', ('ProviderChoice(title: "Text provider", id: "filter-text-provider"',
+            'ProviderChoice(title: "Narration provider", id: "filter-narration-provider"',
+            'row.textProvider != textProvider', 'row.narrationProvider != narrationProvider')),
+        ('Windows/MainWindow.SegmentFilter.cs', ('ProviderChoice(panel, "Text provider", "filter-text-provider"',
+            'ProviderChoice(panel, "Narration provider", "filter-narration-provider"',
+            'segmentFilter.TextProvider = textProvider', 'segmentFilter.NarrationProvider = narrationProvider')),
+        ('Windows/MainWindow.Commands.cs', ('if (ProjectSplitView.IsPaneOpen) ReturnFocusFromProjectPane(ProjectSplitView)',
+            'EditorProjectListButton.Focus(FocusState.Programmatic)')),
+        ('Windows/Views/SettingsDialog.cs', ('restoringSpeechEngine = true', 'finally { restoringSpeechEngine = false; }',
+            'ReferenceEquals(profile, SpeechDraft)')),
+        ('Windows/Views/SettingsDialog.OpenAI.cs', ('field.Loaded += FocusSource', 'field.Loaded -= FocusSource',
+            'voiceCancellation?.Cancel()', 'if (closed || SelectedSection != 2')),
+        ('Mac/VidiStudioApp.swift', ('.windowResizability(.contentMinSize)',)),
+        ('Mac/SettingsWindowChrome.swift', ('[.fullSizeContentView, .resizable]',)),
+        ('Mac/ContentView.swift', ('scroll.scrollTo("ai-processing-history", anchor: .top)', 'focusProcessingHistory = true')),
+        ('Windows/MainWindow.Inspector.cs', ('section.IsExpanded = true', 'header.Focus(FocusState.Keyboard)', 'header.StartBringIntoView')),
+        ('Mac/StudioModel.swift', ('OpenAICatalog.bundled?.voices.contains(settings.openAIVoice)',)),
+        ('Mac/ProjectIntegrityView.swift', ('Check the selected voice and connection in Settings.',)),
+        ('Windows/ViewModels/StudioViewModel.cs', ('Contains(Settings.SpeechValue("openAIVoice"))',)),
+        ('Windows/MainWindow.Accessibility.cs', ('context.Opened += ObserveOpen', 'await WaitForMenuCloseAsync(context)')),
+        ('Mac/ProcessingHistory.swift', ('history(result.recordedRows[index].processing',)),
+        ('Windows/MainWindow.LanguageResults.cs', ('AddHistory(selectedSegmentHistory, result, row.Processing',
+            'InspectorAIProcessingRows.Children.Add(selectedSegmentHistory)')),
+    ):
+        for token in tokens:
+            require(path, token, 'AI provider settings or segment history lost a required element: ' + token)
+    for path in ("Mac/LanguageResults.swift", "Windows/MainWindow.LanguageResults.cs"):
+        require(path, '"Created with · "', 'Inspector must identify saved processing')
+        if 'Next run' in source[path] or 'nextrun(' in source[path].lower():
+            raise ValueError(path + ': keep future provider choices in Settings')
+    require('Mac/SettingsView.swift', '.disabled(!(studio.settings.hasPersonalGeminiKey || studio.openAIReady))', 'disable Developer mode without a personal Gemini or verified OpenAI key')
+    require('Windows/Views/SettingsDialog.Appearance.cs', 'IsEnabled = HasAIKey', 'disable Developer mode without a personal Gemini or verified OpenAI key')
     settings = source['Windows/Views/SettingsDialog.cs']
     labels = re.search(r'var labels = new\[\] \{([^}]+)\}', settings)
     glyphs = re.search(r'var glyphs = new\[\] \{([^}]+)\}', settings)
@@ -72,10 +126,10 @@ def validate(source):
     ):
         require(path, token, 'keep personal Gemini and on-device narration controls')
 
-    headings = ('Project details', 'Transcript', 'Summary', 'Audio description details', 'Description origins', 'Create narration audio')
+    headings = ('Project details', 'Transcript', 'Summary', 'Saved processing by task', 'Audio description details', 'Description origins', 'Create narration audio')
     for path, markers in (
-        ('Mac/ADOverviewView.swift', [f'overviewGroup("{title}")' for title in headings[:4]] +
-            [f'.accessibilityGroup("{title}")' for title in headings[4:]]),
+        ('Mac/ADOverviewView.swift', [f'overviewGroup("{title}")' for title in headings[:5]] +
+            [f'.accessibilityGroup("{title}")' for title in headings[5:]]),
         ('Windows/MainWindow.xaml', [f'AutomationProperties.Name="{title}"' for title in headings]),
     ):
         section = source[path].split('x:Name="OverviewPanel"', 1)[-1]
@@ -467,7 +521,7 @@ def validate(source):
     for path, titles in (
         ('GeminiAPISettingsView.swift', ('Check API Key', 'Open API Keys in Google AI Studio')),
         ('SarvamVoiceSettingsView.swift', ('Check API Key', 'Open Sarvam API Keys')),
-        ('ImportAssetsView.swift', ('Distribute Evenly', 'Auto-time with Gemini'))):
+        ('ImportAssetsView.swift', ('Distribute Evenly', 'Auto-time with '))):
         if not any(all(title in block for title in titles) for block in swift_blocks(source['Mac/' + path], 'HStack')):
             raise ValueError('Mac/' + path + ': related actions must share a horizontal row')
     for path in ('SystemVoiceCatalog.swift','PiperVoiceCatalog.swift','GeminiVoicePreview.swift','SarvamVoiceSettingsView.swift'):
@@ -487,7 +541,7 @@ def validate(source):
     require('Windows/Views/SettingsDialog.GeminiVoices.cs', 'parent.Children.Add(geminiVoiceControls)', 'embed the browser in the Narration settings card')
     require('Mac/GeminiVoicePreview.swift', 'GeminiNarrationCatalog(studio: studio, sampleText: sample)', 'embed the browser in the Narration settings card')
     for path, provider, summary in (
-        ('Mac/SettingsView.swift', 'GeminiVoiceBrowser(studio: studio)', 'SummaryVoiceSettingsView(settings: $studio.settings)'),
+        ('Mac/SettingsView.swift', 'GeminiVoiceBrowser(studio: studio)', 'SummaryVoiceSettingsView(settings: $studio.voiceSettings)'),
         ('Windows/Views/SettingsDialog.cs', 'panel.Children.Add(sampleSection);', 'BuildAdditionalSpeechControls(panel);'),
     ):
         for token in (provider, summary):

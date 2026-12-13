@@ -17,6 +17,48 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_provider_verification_and_current_segment_history(self):
+        for path, token in (
+            ('Mac/OpenAISettings.swift', 'APIKeyStatusIcon(symbol: statusSymbol'),
+            ('Mac/GeminiAPISettingsView.swift', 'APIKeyStatusIcon(symbol: keyStatusSymbol'),
+            ('Mac/OpenAISettings.swift', 'VStack(alignment: .leading, spacing: 8) { connectionButtons }'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'Grid.SetColumn(icon, 1)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'PasswordRevealMode.Hidden'),
+            ('Mac/ProcessingHistory.swift', 'history(result.recordedRows[index].processing'),
+            ('Mac/ProcessingHistory.swift', 'processingResult(kind, language: overviewLanguageCode)'),
+            ('Mac/AIModelDisplay.swift', 'total == 1 ? "segment" : "segments"'),
+            ('Mac/ADOverviewView.swift', 'ForEach(sourceProject.overviewProcessing'),
+            ('Mac/LanguageResults.swift', 'if !overview, let result'),
+            ('Mac/LanguageResults.swift', 'AIModelDisplay.active(provider.title'),
+            ('Mac/OpenAISettings.swift', '($0, AIModelDisplay.name($0))'),
+            ('Windows/Models/AIModelDisplay.cs', 'total == 1 ? "segment" : "segments"'),
+            ('Windows/Models/ProcessingHistory.cs', 'project.ProcessingResult(kind, project.OverviewLanguageCode)'),
+            ('Windows/MainWindow.LanguageResults.cs', 'CurrentLanguageKinds.Contains(kind)'),
+            ('Windows/MainWindow.Presentation.cs', 'in p.OverviewProcessing()'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'new AIChoice(id, Models.AIModelDisplay.Name(id))'),
+            ('Mac/ContentView.swift', 'filter-narration-provider'),
+            ('Windows/MainWindow.SegmentFilter.cs', 'filter-text-provider'),
+            ('Windows/MainWindow.Commands.cs', 'ReturnFocusFromProjectPane(ProjectSplitView)'),
+            ('Mac/VidiStudioApp.swift', '.windowResizability(.contentMinSize)'),
+            ('Mac/SettingsWindowChrome.swift', '[.fullSizeContentView, .resizable]'),
+            ('Mac/ContentView.swift', 'scroll.scrollTo("ai-processing-history", anchor: .top)'),
+            ('Windows/MainWindow.Inspector.cs', 'header.Focus(FocusState.Keyboard)'),
+            ('Mac/StudioModel.swift', 'OpenAICatalog.bundled?.voices.contains(settings.openAIVoice)'),
+            ('Mac/ProjectIntegrityView.swift', 'Check the selected voice and connection in Settings.'),
+            ('Windows/ViewModels/StudioViewModel.cs', 'Contains(Settings.SpeechValue("openAIVoice"))'),
+            ('Windows/MainWindow.Accessibility.cs', 'await WaitForMenuCloseAsync(context)'),
+            ('Windows/Views/SettingsDialog.cs', 'ReferenceEquals(profile, SpeechDraft)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.Loaded += FocusSource'),
+            ('Windows/MainWindow.LanguageResults.cs', 'AddHistory(selectedSegmentHistory, result, row.Processing'),
+        ):
+            with self.subTest(path=path, token=token):
+                self.mutated(path, token, '', 'AI provider settings or segment history')
+
+    def test_inspector_separates_saved_work_from_preferences(self):
+        for path in ("Mac/LanguageResults.swift", "Windows/MainWindow.LanguageResults.cs"):
+            with self.subTest(path=path):
+                self.mutated(path, '"Created with · "', '"Created with · " + "Next run"', 'keep future provider choices in Settings')
+
     def test_editor_preview_shares_height_with_section(self):
         self.mutated('Windows/MainWindow.xaml', 'Height="2*" MaxHeight="320"', 'Height="150"', 'share available height')
 

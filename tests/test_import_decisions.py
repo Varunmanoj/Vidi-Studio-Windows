@@ -54,9 +54,9 @@ class ImportDecisions(unittest.TestCase):
         good = '1\n00:00:00,000 --> 00:00:01,500\nKeep this\n'
         invalid = '\n2\n00:00:05,000 --> 00:00:06,000\nBeyond video\n'
         captions.write_text(good + invalid, encoding='utf-8')
-        provenance = self.root / 'captions.json'
-        provenance.write_text(json.dumps(dict(videoID='dQw4w9WgXcQ', language='en')), encoding='utf-8')
-        args = ('--input', captions, '--caption-provenance', provenance)
+        # Import a local subtitle file on a YouTube project. The retired
+        # remote caption command must never override its actual source.
+        args = ('--input', captions)
         warning = self.warning('import-transcript', *args)
         old_token = warning['token']
         self.assertIn('1 usable row(s)', warning['message'])
@@ -66,7 +66,12 @@ class ImportDecisions(unittest.TestCase):
         self.run_cli('import-transcript', *args, '--accept-import-warning', changed['token'])
         project = json.loads(self.manifest.read_text(encoding='utf-8'))
         self.assertEqual([row['text'] for row in project['transcript']], ['Changed since review'])
-        self.assertEqual(project['youtubeCaptionSource']['language'], 'en')
+        self.assertNotIn('youtubeCaptionSource', project)
+        self.assertEqual(project['transcriptAudioSource']['origin'], 'text')
+        self.assertEqual(project['transcriptAudioSource']['sourceName'], captions.name)
+        saved = next(r for r in project['languageResults'] if r['kind'] == 'transcript')
+        self.assertEqual(saved['aiProcessing']['text']['provider'], 'imported')
+        self.assertEqual(saved['payload']['transcript'][0]['origin'], 'imported')
         self.assertEqual(project['lastImportReport']['rowsOmittedAfterVideo'], 1)
 
     def test_ad_track_and_segment_narration_can_continue_with_known_outcomes(self):

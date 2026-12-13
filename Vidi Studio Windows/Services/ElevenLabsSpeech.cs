@@ -35,7 +35,7 @@ internal static class ElevenLabsSpeech
         var start=new ProcessStartInfo(File.Exists(frozen)?frozen:"python.exe") { UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
         if(!File.Exists(frozen))start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory,"engine","vidistudio_engine.py"));
         foreach(var arg in new[]{"elevenlabs-settings","--elevenlabs-action",action,"--elevenlabs-request",(payload??new()).ToJsonString()})start.ArgumentList.Add(arg);
-        foreach(var name in new[]{"VIDISTUDIO_API_KEY","VIDISTUDIO_SARVAM_API_KEY","VIDISTUDIO_ELEVENLABS_API_KEY"})start.Environment.Remove(name);
+        foreach(var name in new[]{"VIDISTUDIO_API_KEY","VIDISTUDIO_OPENAI_API_KEY","OPENAI_API_KEY","VIDISTUDIO_SARVAM_API_KEY","VIDISTUDIO_ELEVENLABS_API_KEY"})start.Environment.Remove(name);
         start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"]=key;start.Environment["PYTHONUTF8"]="1";
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);timeout.CancelAfter(TimeSpan.FromSeconds(150));
         using var process=Process.Start(start)??throw new IOException("Could not start the voice service.");

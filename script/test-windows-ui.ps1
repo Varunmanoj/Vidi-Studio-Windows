@@ -1,4 +1,4 @@
-param([ValidateSet('ARM64','x64')][string]$Platform = 'ARM64', [switch]$SkipBuild, [switch]$FrozenEngine, [string]$AppDirectory, [switch]$RequirePackage, [int]$TimeoutSeconds = 180, [string]$SummaryFixture, [switch]$GallerySettingsOnly, [switch]$GeminiVoicesOnly, [switch]$ContextMenusOnly, [switch]$JumpOnly, [switch]$ExportSoundOnly, [switch]$GenerationAnnouncementsOnly, [switch]$ProjectSearchOnly, [switch]$ProjectIntegrityOnly, [switch]$GoogleReturnOnly, [switch]$YouTubeLayoutOnly, [switch]$DialogsOnly, [switch]$ShellOpenOnly)
+param([ValidateSet('ARM64','x64')][string]$Platform = 'ARM64', [switch]$SkipBuild, [switch]$FrozenEngine, [string]$AppDirectory, [switch]$RequirePackage, [int]$TimeoutSeconds = 180, [string]$SummaryFixture, [switch]$GallerySettingsOnly, [switch]$NativeProviders, [string]$ProviderHistory, [switch]$GeminiVoicesOnly, [switch]$ContextMenusOnly, [switch]$JumpOnly, [switch]$ExportSoundOnly, [switch]$GenerationAnnouncementsOnly, [switch]$ProjectSearchOnly, [switch]$ProjectIntegrityOnly, [switch]$GoogleReturnOnly, [switch]$YouTubeLayoutOnly, [switch]$DialogsOnly, [switch]$ShellOpenOnly)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $testRoot = Join-Path $projectRoot "build\ui-test-$Platform"
@@ -63,6 +63,11 @@ try {
     if ($YouTubeLayoutOnly) { $env:VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY = '1' }
     if ($ProjectSearchOnly) { $env:VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY = '1' }
     if ($ProjectIntegrityOnly) { $env:VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY = '1' }
+    if ($ProviderHistory) {
+        if (!$NativeProviders) { throw 'Use -NativeProviders for recorded project checks.' }
+        $env:VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY = (Resolve-Path -LiteralPath $ProviderHistory).Path
+    }
+    if ($NativeProviders) { $env:VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS = '1' }
     if ($GallerySettingsOnly) { $env:VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY = '1' }
     if ($GeminiVoicesOnly) { $env:VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY = '1' }
     if ($ExportSoundOnly) { $env:VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY = '1' }
@@ -94,6 +99,8 @@ public static class VidiActivation {
         if ($YouTubeLayoutOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY = '1' }
         if ($ProjectSearchOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY = '1' }
         if ($ProjectIntegrityOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY = '1' }
+        if ($ProviderHistory) { $payloadValues.VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY = $env:VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY }
+        if ($NativeProviders) { $payloadValues.VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS = '1' }
         if ($GallerySettingsOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY = '1' }
         if ($GeminiVoicesOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY = '1' }
         if ($ExportSoundOnly) { $payloadValues.VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY = '1' }
@@ -134,6 +141,7 @@ public static class VidiPackageIdentity {
     $env:VIDISTUDIO_CONFIG = $oldConfig
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_PROJECT -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_REPORT -ErrorAction SilentlyContinue
+    Remove-Item Env:VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY -ErrorAction SilentlyContinue
@@ -142,6 +150,7 @@ public static class VidiPackageIdentity {
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_YOUTUBE_LAYOUT_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_PROJECT_SEARCH_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY -ErrorAction SilentlyContinue
+    Remove-Item Env:VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_SHELL_OPEN_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY -ErrorAction SilentlyContinue
     Remove-Item Env:VIDISTUDIO_UI_SMOKE_CONTEXT_MENUS_ONLY -ErrorAction SilentlyContinue

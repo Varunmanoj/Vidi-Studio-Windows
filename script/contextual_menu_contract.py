@@ -340,3 +340,66 @@ def check_elevenlabs_settings(mac, windows):
         if token.replace(' ','') not in source.replace(' ',''): raise ValueError('ElevenLabs controls need context menus')
     for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Sample unavailable']:
         if title not in mac or title not in windows: raise ValueError('Missing ElevenLabs shared workflow: ' + title)
+
+def check_provider_settings(mac, mac_settings, windows, windows_settings):
+    """Both desktops must offer the same choices through guarded keyboard menus."""
+    ids = ('local-ai-provider', 'local-provider-', 'openai-quality', 'openai-model-',
+           'openai-reasoning', 'openai-detail', 'openai-speech-model', 'openai-voice')
+    for name in ids + ('narration-source',):
+        owner = mac_settings if name == 'narration-source' else mac
+        if not re.search(
+                r'ProviderChoice\(title: [^,]+, id: "' + name + '"', owner):
+            raise ValueError("Mac provider choice missing its menu: " + name)
+        if not re.search(r'ProviderChoice\([^,]+, [^,]+, "' + name + '"', windows):
+            raise ValueError("Windows provider choice missing its menu: " + name)
+    for source, required in (
+        (mac, ('Picker(title, selection: $value)', '.contextMenu {', 'Toggle(item.1, systemImage: icon',
+               'value == item.0', 'if checked && enabled { value = item.0 }',
+               'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',
+               'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
+               'action: manage)', '.contextMenu { connectionMenu }')),
+        (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled',
+                   'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled) field.SelectedItem = choice',
+                   'verify.IsEnabled = check.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
+                   'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',
+                   'delete.Click += async (_, _) => await Delete()', 'check.ContextFlyout = ConnectionMenu()',
+                   'site.ContextFlyout = ConnectionMenu()', 'remove.ContextFlyout = ConnectionMenu()')),
+        (windows_settings, ('SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
+                            '() => _ = Preview(sample.Text)', '() => StopSample()')),
+    ):
+        for token in required:
+            if token not in source:
+                raise ValueError("Provider menu lost shared state or an action: " + token)
+    actions = ('Check API Key & Reload Models', 'Open OpenAI API Keys', 'Delete OpenAI API Key…')
+    for action in actions:
+        if action not in mac or action not in windows:
+            raise ValueError("Connection action differs across desktops: " + action)
+
+
+def check_processing_menu(mac, windows):
+    """Settings destinations stay on both menus. Only an editor can focus history."""
+    actions = [('ai-provider-settings', 'AI Provider Settings…', 'P'),
+               ('narration-settings', 'Narration Settings…', 'V'),
+               ('show-processing-history', 'Show Processing History', 'H')]
+    m = mac.partition('Menu("AI Processing", systemImage: "cpu")')[2].partition('Menu("Analysis"')[0]
+    w = windows.partition('Submenu("AI Processing",')[2].partition('Submenu("Analysis"')[0]
+    for source, call in ((m, 'processingActions.run'), (w, 'Command')):
+        positions = [source.find(f'{call}("{key}")') for key, _, _ in actions]
+        if min(positions) < 0 or positions != sorted(positions):
+            raise ValueError("AI Processing menu order or dispatch")
+    for key, title, letter in actions:
+        if f'Button("{title}", systemImage:' not in m or f'"{key}" => "{title}"' not in windows:
+            raise ValueError("AI Processing menu title " + key)
+        shortcut = f'.keyboardShortcut("{letter.lower()}", modifiers: [.command, .option, .shift])'
+        if not m.partition(f'processingActions.run("{key}") }}')[2].strip().startswith(shortcut):
+            raise ValueError("AI Processing Mac shortcut " + key)
+        expected = f'["{key}"] = (VirtualKey.{letter}, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+{letter}")'
+        if expected not in windows or f'case "{key}":' not in windows or f'case "{key}":' not in mac:
+            raise ValueError("AI Processing shortcut or action " + key)
+    for source, token in ((m, 'if allProjects == nil'), (m, '.disabled(browser?.requestProcessingHistory == nil)'),
+                          (mac, 'editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject'),
+                          (windows, 'if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null'),
+                          (windows, 'ShowSettingsSectionAsync(2, ProjectManagementTarget())'),
+                          (windows, 'case "ai-provider-settings": await ShowSettingsSectionAsync(3)')):
+        if token not in source:
+            raise ValueError("AI Processing source or editor scope " + token)

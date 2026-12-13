@@ -112,10 +112,16 @@ public sealed partial class MainWindow
     }
     private void ToggleLibrary_Click(object sender, RoutedEventArgs e)
     {
+        // WinUI may move focus as soon as IsPaneOpen changes. Return it before
+        // that happens as well as handling native pane-closing requests.
+        if (ProjectSplitView.IsPaneOpen) ReturnFocusFromProjectPane(ProjectSplitView);
         ProjectSplitView.IsPaneOpen = !ProjectSplitView.IsPaneOpen;
         UpdateEditorProjectButtons();
     }
     private void ProjectPane_Closing(SplitView sender, SplitViewPaneClosingEventArgs args)
+        => ReturnFocusFromProjectPane(sender);
+
+    private void ReturnFocusFromProjectPane(SplitView sender)
     {
         // Keep keyboard focus reachable when the control containing it slides away.
         if (sender.XamlRoot is not { } xamlRoot) return;
@@ -342,8 +348,8 @@ public sealed partial class MainWindow
         if (OnlineRequirements.Services(id, project, Model.Settings).Any(service => ConnectivityService.Shared.Reason(service) != null)) return false;
         return id switch {
             "youtube-open-browser" => YouTubeService.ProjectWatchURL(project.YoutubeURL) != null,
-            "analyze" or "transcribe" or "generate-summary" => !project.RequiresLocalYouTubePlayback && Model.CanUseTextAI,
-            "generate-ad-cues" => !project.RequiresLocalYouTubePlayback && Model.CanUseTextAI && project.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && project.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
+            "analyze" or "transcribe" or "generate-summary" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id),
+            "generate-ad-cues" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id) && project.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && project.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
             "delete-content" => project.SavedResults.Count > 0 || project.Exports.Count > 0 || project.Thumbnails.Count > 0 || project.Cues.Count > 0 || project.HasTranscript || project.HasSummary || (project.IsYouTube && (project.OriginalAudio != null || project.YouTubePlaybackVideo != null)),
             "prepare-video" => !project.IsYouTube || ConnectivityService.Shared.Available(OnlineService.YouTube),
             _ => true

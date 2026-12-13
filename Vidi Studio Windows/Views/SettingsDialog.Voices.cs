@@ -91,10 +91,17 @@ public sealed partial class SettingsDialog
     private MenuFlyout? piperSampleMenu;
     private MenuFlyoutItem? piperPlaySampleMenuItem;
     private MenuFlyoutItem? piperStopSampleMenuItem;
-    private bool CanPlayPiperSample => !closed && sectionList?.SelectedIndex == 2 &&
-        SettingsStore.GetString(draft["ttsMode"]) == "piper" && sampleState == SampleState.Stopped && !VoiceSampleSession.Busy &&
-        PiperService.IsRuntimeAvailable && PiperService.IsVoiceDownloaded(SettingsStore.GetString(draft["piperVoice"]));
-    private bool CanStopPiperSample => SettingsStore.GetString(draft["ttsMode"]) == "piper" && sampleState != SampleState.Stopped;
+    private bool CanPlayPiperSample
+    {
+        get
+        {
+            var draft = SpeechDraft;
+            return !closed && sectionList?.SelectedIndex == 2 &&
+                SettingsStore.GetString(draft["ttsMode"]) == "piper" && sampleState == SampleState.Stopped && !VoiceSampleSession.Busy &&
+                PiperService.IsRuntimeAvailable && PiperService.IsVoiceDownloaded(SettingsStore.GetString(draft["piperVoice"]));
+        }
+    }
+    private bool CanStopPiperSample => SettingsStore.GetString(SpeechDraft["ttsMode"]) == "piper" && sampleState != SampleState.Stopped;
 
     private async Task PlayPiperSampleAsync(string text)
     {
@@ -121,7 +128,7 @@ public sealed partial class SettingsDialog
     }
     private void UpdatePiperSampleControls()
     {
-        var piper = SettingsStore.GetString(draft["ttsMode"]) == "piper";
+        var piper = SettingsStore.GetString(SpeechDraft["ttsMode"]) == "piper";
         if (samplePlayButton != null)
         {
             if (piper) samplePlayButton.ContextFlyout = piperSampleMenu;
@@ -155,6 +162,14 @@ public sealed partial class SettingsDialog
     private System.Text.Json.Nodes.JsonObject PreviewConfig()
     {
         var config = draft.DeepClone().AsObject();
+        if (editingYouTubeVoice) {
+            foreach (var field in SettingsStore.SpeechFields) config[field] = SpeechDraft[field]?.DeepClone();
+            if (config["models"] is System.Text.Json.Nodes.JsonObject models && models["youtube_tts_audio"] != null)
+                models["tts_audio"] = models["youtube_tts_audio"]!.DeepClone();
+        }
+        config.Remove("youtubeNarration");
+        config.Remove("openAIKey");
+        config.Remove("openAIApiKey");
         config.Remove("elevenlabsApiKey");
         config.Remove("sarvamApiKey"); config.Remove("apiKey");
         return config;

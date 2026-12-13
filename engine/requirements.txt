@@ -5,6 +5,7 @@ deno==2.9.7
 sarvamai==0.1.46
 
 httpx==0.28.1
+websockets==16.1.1
 
 google-cloud-storage==3.17.1
 grpcio==1.85.3

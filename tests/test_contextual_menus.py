@@ -202,6 +202,8 @@ class Project { public bool IsYouTube; public object? AnalysisCopy, OriginalAudi
 class Studio { public Project? Project = new(); }
 class Check {
     class Row { public bool IsDescription; }
+    class Warning { public bool IsOpen; }
+    Warning ProjectIntegrityBar = new();
     Row? SingleSelectedSegment() => null;
     string? ProjectVideoPath(Project? project, bool isCopy) => null;
     bool ShowAnalysisCopyAction(Project? project) => false;

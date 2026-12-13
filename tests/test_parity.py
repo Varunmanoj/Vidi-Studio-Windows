@@ -75,30 +75,24 @@ class Parity(unittest.TestCase):
             self.assertFalse((root/deleted).exists())
             self.assertFalse((root/'metadata/trash').exists())
 
-    def test_invalid_api_key_check(self):
+    def test_plaintext_keys_are_ignored_and_missing_credentials_are_reported(self):
+        import os, subprocess
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / 'config.json'
-            cfg.write_text(json.dumps({'apiKey': 'invalid_test_key_12345'}), encoding='utf-8')
-            old_cfg = engine.os.environ.get('VIDISTUDIO_CONFIG')
-            engine.os.environ['VIDISTUDIO_CONFIG'] = str(cfg)
-            events = []
-            old_emit = engine.emit
-            engine.emit = lambda msg, **kwargs: events.append((msg, kwargs))
-            try:
-                engine.check_api_key()
-                self.assertTrue(len(events) > 0)
-                msg, data = events[-1]
-                self.assertFalse(data.get('keyValid'))
-                self.assertEqual(data.get('plan'), 'invalid')
-                saved = json.loads(cfg.read_text(encoding='utf-8'))
-                self.assertFalse(saved.get('apiKeyValid'))
-                self.assertEqual(saved.get('apiPlan'), 'invalid')
-            finally:
-                engine.emit = old_emit
-                if old_cfg is not None:
-                    engine.os.environ['VIDISTUDIO_CONFIG'] = old_cfg
-                else:
-                    engine.os.environ.pop('VIDISTUDIO_CONFIG', None)
+            cfg.write_text(json.dumps({'apiKey': 'ignored', 'openAIKey': 'ignored'}), encoding='utf-8')
+            original = cfg.read_bytes()
+            env = {k: v for k, v in os.environ.items() if not k.endswith('_API_KEY')}
+            env['VIDISTUDIO_CONFIG'] = str(cfg)
+            for command in ('check-api-key', 'check-openai-key'):
+                with self.subTest(command=command):
+                    process = subprocess.run([sys.executable, engine.__file__, command], env=env,
+                        capture_output=True, text=True, check=True)
+                    events = [json.loads(line) for line in process.stdout.splitlines()]
+                    event = next(event for event in events if event.get('keyStatus'))
+                    self.assertEqual(event['keyStatus'], 'missing')
+                    self.assertFalse(event.get('keyValid'))
+                    self.assertNotIn('ignored', process.stdout + process.stderr)
+                    self.assertEqual(cfg.read_bytes(), original)
 
     def test_settings_store_safe_types(self):
         root = Path(__file__).resolve().parents[1]

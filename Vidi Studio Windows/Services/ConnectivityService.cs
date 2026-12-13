@@ -10,7 +10,7 @@ using Vidi_Studio_Windows.Models;
 
 namespace Vidi_Studio_Windows.Services;
 
-public enum OnlineService { ElevenLabs, Sarvam, Gemini, YouTube, Voices }
+public enum OnlineService { ElevenLabs, Sarvam, Gemini, OpenAI, YouTube, Voices }
 public enum ConnectionState { Checking, Available, Offline, Unreachable }
 
 /// <summary>Application-wide, credential-free reachability. All notifications
@@ -37,6 +37,7 @@ public sealed class ConnectivityService
     {
         OnlineService.Sarvam => "https://api.sarvam.ai/",
         OnlineService.ElevenLabs => "https://api.elevenlabs.io/",
+        OnlineService.OpenAI => "https://api.openai.com/",
         OnlineService.Gemini => "https://generativelanguage.googleapis.com/",
         OnlineService.YouTube => "https://www.youtube.com/",
         _ => "https://huggingface.co/"

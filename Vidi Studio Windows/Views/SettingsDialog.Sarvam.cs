@@ -67,13 +67,13 @@ public sealed partial class SettingsDialog
         if (elevenCard != null) elevenCard.Visibility = provider == "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
         if (provider == "elevenlabs") { if (elevenFields.Children.Count == 0) BuildElevenFields(); if (elevenModels.Count == 0 && !elevenChecking) _ = RefreshElevenLabs(); } else StopElevenDemo();
         sarvamControls.Visibility = provider == "sarvam" ? Visibility.Visible : Visibility.Collapsed;
-        summaryVoiceControls.Visibility = provider is "sarvam" or "gemini" or "elevenlabs" ? Visibility.Visible : Visibility.Collapsed;
+        summaryVoiceControls.Visibility = provider is "sarvam" or "gemini" or "elevenlabs" or "openai" ? Visibility.Visible : Visibility.Collapsed;
         if (sarvamSettingsCard != null) sarvamSettingsCard.Visibility = sarvamControls.Visibility;
         if (summarySettingsCard != null) summarySettingsCard.Visibility = summaryVoiceControls.Visibility;
         foreach (var control in new[] { nativeVoiceGroup, nativeSample, nativeSampleButtons })
             if (control != null) control.Visibility = provider is "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
         if (provider == "sarvam") { BuildSarvamSettings(); if (!sarvamModelsRequested) { sarvamModelsRequested = true; _ = RefreshSarvamModelsAsync(); if (!string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["sarvamApiKey"])) && SettingsStore.GetString(draft["sarvamKeyStatus"]) != "verified") sarvamKeyTimer?.Start(); } } else StopSarvamDemo();
-        if (provider is "sarvam" or "gemini" or "elevenlabs") BuildSummarySpeechSettings();
+        if (provider is "sarvam" or "gemini" or "elevenlabs" or "openai") BuildSummarySpeechSettings();
     }
 
     private ComboBox SpeechChoiceControl(StackPanel panel, string title, string id, string value,
@@ -145,7 +145,7 @@ public sealed partial class SettingsDialog
         StopSarvamDemo(); sarvamControls.Children.Clear();
         sarvamPreparingRing = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed };
         sarvamControls.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = "Sarvam Voices", FontSize = 18 }));
-        var profile = SarvamSpeech.Profile(draft); var modelId = SarvamSpeech.Model(draft);
+        var profile = SarvamSpeech.Profile(SpeechDraft); var modelId = SarvamSpeech.Model(SpeechDraft);
         Button? deleteKeyButton = null;
         var password = new PasswordBox { Header = "Sarvam API key", Password = SettingsStore.GetString(draft["sarvamApiKey"]) };
         AutomationProperties.SetAutomationId(password,"sarvam-api-key");
@@ -193,7 +193,7 @@ public sealed partial class SettingsDialog
         UpdateFunding();
         var modelChoices = sarvamModelOptions.ToList();
         if (!modelChoices.Any(m => m.Id == modelId)) modelChoices.Add((modelId,SarvamSpeech.ModelLabel(modelId)));
-        SpeechChoiceControl(personalChoices,"Model","sarvam-model",modelId,modelChoices, value => { draft["sarvamSpeech"]!["model"] = value; sarvamVoiceSearch = ""; sarvamVoiceStyle = "all"; sarvamVoiceSort = "name"; BuildSarvamSettings(); });
+        SpeechChoiceControl(personalChoices,"Model","sarvam-model",modelId,modelChoices, value => { SpeechDraft["sarvamSpeech"]!["model"] = value; sarvamVoiceSearch = ""; sarvamVoiceStyle = "all"; sarvamVoiceSort = "name"; BuildSarvamSettings(); });
         SpeechAction(personalChoices,sarvamModelsRefreshing ? "Refreshing Models…" : "Refresh Models","sarvam-models-refresh",async () => await RefreshSarvamModelsAsync(),!sarvamModelsRefreshing);
         if (sarvamModelStatus.Length > 0) personalChoices.Children.Add(new TextBlock { Text = sarvamModelStatus });
         var knownModel = SarvamSpeech.Models.Contains(modelId);
@@ -277,7 +277,7 @@ public sealed partial class SettingsDialog
             }
         } catch (OperationCanceledException) { }
         catch (Exception) { sarvamModelStatus = "Using saved models"; }
-        finally { sarvamModelsRefreshing = false; if (!closed && SettingsStore.GetString(draft["ttsMode"]) == "sarvam") BuildSarvamSettings(); }
+        finally { sarvamModelsRefreshing = false; if (!closed && SettingsStore.GetString(SpeechDraft["ttsMode"]) == "sarvam") BuildSarvamSettings(); }
     }
     private bool CanPlaySarvamSample => !closed && !sarvamDemoActive && !sarvamSamplePreparing && !VoiceSampleSession.Busy && !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["sarvamApiKey"]));
     private void UpdateSarvamSampleControls() {
@@ -290,7 +290,7 @@ public sealed partial class SettingsDialog
             }
         }
         if (sarvamPlayControl != null) {
-            sarvamPlayControl.IsEnabled = sarvamDemoActive || (CanPlaySarvamSample && SarvamSpeech.Catalog.Voices.Any(v => v.Model == SarvamSpeech.Model(draft) && v.Id == SarvamSpeech.Voice(draft)));
+            sarvamPlayControl.IsEnabled = sarvamDemoActive || (CanPlaySarvamSample && SarvamSpeech.Catalog.Voices.Any(v => v.Model == SarvamSpeech.Model(SpeechDraft) && v.Id == SarvamSpeech.Voice(SpeechDraft)));
             IconButtonContent.Set(sarvamPlayControl,sarvamDemoActive ? "Stop Sample" : "Play Sample",sarvamDemoActive ? Symbol.Stop : Symbol.Play);
         }
         if (sarvamStopControl != null) { sarvamStopControl.IsEnabled = sarvamDemoActive; IconButtonContent.Set(sarvamStopControl,"Stop Sample",Symbol.Stop); }
@@ -343,7 +343,7 @@ public sealed partial class SettingsDialog
     private void BuildSummarySpeechSettings()
     {
         StopSummaryVoiceSample();
-        summaryVoiceControls.Children.Clear(); var profile = SummarySpeechProfile.Independent(draft);
+        summaryVoiceControls.Children.Clear(); var profile = SummarySpeechProfile.Independent(SpeechDraft);
         var summaryHeading = ScreenReaderHeading.Mark(new TextBlock { Text = "Summary voice", FontSize = 18 });
         AutomationProperties.SetAutomationId(summaryHeading,"summary-heading");
         AutomationProperties.SetHeadingLevel(summaryHeading,Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level2);
@@ -421,7 +421,7 @@ public sealed partial class SettingsDialog
     }
     private void UpdateSummarySampleControls() {
         var active = summarySampleCancellation != null;
-        var summary = SummarySpeechProfile.Independent(draft);
+        var summary = SummarySpeechProfile.Independent(SpeechDraft);
         var engine = SettingsStore.GetString(summary["engine"],"windows-core");
         if (summarySamplePlayButton != null) {
             summarySamplePlayButton.IsEnabled = active || (!VoiceSampleSession.Busy && (engine != "piper" || PiperService.IsVoiceDownloaded(SettingsStore.GetString(summary["piperVoice"]))));
@@ -482,7 +482,7 @@ public sealed partial class SettingsDialog
         NavigateForSmokeTest(2);
         await Task.Delay(150);
         var original = draft.DeepClone().AsObject();
-        var originalProvider = SettingsStore.GetString(draft["ttsMode"],"windows-core");
+        var originalProvider = SettingsStore.GetString(SpeechDraft["ttsMode"],"windows-core");
         try
         {
             mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(o => o.Id == "sarvam");
@@ -505,7 +505,7 @@ public sealed partial class SettingsDialog
                 var picker = SpeechItems<ComboBox>(sarvamControls).Single(c => AutomationProperties.GetAutomationId(c) == "sarvam-model");
                 picker.SelectedItem = picker.Items.Cast<ComboBoxItem>().First(i => (string)i.Tag == modelId);
                 await Task.Delay(50);
-                if (SarvamSpeech.Model(draft) != modelId) throw new InvalidOperationException("Model menu and state differ.");
+                if (SarvamSpeech.Model(SpeechDraft) != modelId) throw new InvalidOperationException("Model menu and state differ.");
                 VerifyKeyActionsForSmokeTest(sarvamControls.Children.OfType<Panel>().Single(p => AutomationProperties.GetAutomationId(p) == "sarvam-key-actions"));
                 var expected = modelId == "bulbul:v2" ? "sarvam-pitch" : "sarvam-temperature";
                 var slider = SpeechItems<Slider>(sarvamControls).Single(c => AutomationProperties.GetAutomationId(c) == expected);
@@ -517,7 +517,7 @@ public sealed partial class SettingsDialog
                         var control=SpeechItems<Slider>(sarvamControls).Single(c=>AutomationProperties.GetAutomationId(c)=="sarvam-"+key);
                         var saved=control.Value;control.Value=value;
                         var readout=SpeechItems<TextBlock>(sarvamControls).Single(c=>AutomationProperties.GetAutomationId(c)=="sarvam-"+key+"-value");
-                        var stored=SettingsStore.GetDouble(SarvamSpeech.Profile(draft)[key],double.NaN);
+                        var stored=SettingsStore.GetDouble(SarvamSpeech.Profile(SpeechDraft)[key],double.NaN);
                         if(readout.Text!=value.ToString("0.00",System.Globalization.CultureInfo.CurrentCulture)||!double.IsFinite(stored)||Math.Abs(stored-value)>.001)throw new InvalidOperationException("Sarvam numeric display must preserve saved values: "+key+"="+readout.Text);
                         control.Value=saved;
                     }
@@ -566,14 +566,14 @@ public sealed partial class SettingsDialog
                 VerifyFullWidthVoiceSearchForSmokeTest(searchBox);
                 var searchVoices = searchBox.Children.OfType<TextBox>().Single();
                 var rows = (StackPanel)browser.Children.OfType<ScrollViewer>().Single().Content;
-                var savedVoice = SettingsStore.GetString(SarvamSpeech.Profile(draft)["voice"]);
-                var narrationLanguage = SettingsStore.GetString(SarvamSpeech.Profile(draft)["language"],"en-IN");
+                var savedVoice = SettingsStore.GetString(SarvamSpeech.Profile(SpeechDraft)["voice"]);
+                var narrationLanguage = SettingsStore.GetString(SarvamSpeech.Profile(SpeechDraft)["language"],"en-IN");
                 if (rows.Children.OfType<StackPanel>().Count() != SarvamSpeech.Catalog.Voices.Count(v => v.Model == modelId && v.Languages.Contains(narrationLanguage)))
                     throw new InvalidOperationException("The inline voice browser must expose all model variants.");
                 searchVoices.Text = "No voice should match this test phrase";
                 for (var attempt = 0; attempt < 20 && rows.Children.OfType<StackPanel>().Any(); attempt++) await Task.Delay(25);
-                if (rows.Children.OfType<StackPanel>().Any() || SettingsStore.GetString(SarvamSpeech.Profile(draft)["voice"]) != savedVoice)
-                    throw new InvalidOperationException($"Sarvam search must hide nonmatches without changing the selected voice: rows={rows.Children.OfType<StackPanel>().Count()}, selectionChanged={SettingsStore.GetString(SarvamSpeech.Profile(draft)["voice"]) != savedVoice}, currentBrowser={ReferenceEquals(browser,sarvamControls.Children.OfType<StackPanel>().Single(p => AutomationProperties.GetAutomationId(p) == "sarvam-voice-browser"))}, loaded={searchVoices.IsLoaded}, textApplied={searchVoices.Text == "No voice should match this test phrase"}, queryApplied={sarvamVoiceSearch == "No voice should match this test phrase"}.");
+                if (rows.Children.OfType<StackPanel>().Any() || SettingsStore.GetString(SarvamSpeech.Profile(SpeechDraft)["voice"]) != savedVoice)
+                    throw new InvalidOperationException($"Sarvam search must hide nonmatches without changing the selected voice: rows={rows.Children.OfType<StackPanel>().Count()}, selectionChanged={SettingsStore.GetString(SarvamSpeech.Profile(SpeechDraft)["voice"]) != savedVoice}, currentBrowser={ReferenceEquals(browser,sarvamControls.Children.OfType<StackPanel>().Single(p => AutomationProperties.GetAutomationId(p) == "sarvam-voice-browser"))}, loaded={searchVoices.IsLoaded}, textApplied={searchVoices.Text == "No voice should match this test phrase"}, queryApplied={sarvamVoiceSearch == "No voice should match this test phrase"}.");
                 var clearSearch = searchBox.Children.OfType<StackPanel>().Single().Children.OfType<Button>().Single();
                 if (!clearSearch.IsEnabled || clearSearch.ContextFlyout is not MenuFlyout) throw new InvalidOperationException("Search needs an enabled clear icon and matching menu.");
                 var clearPeer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(clearSearch);
@@ -588,7 +588,7 @@ public sealed partial class SettingsDialog
                         throw new InvalidOperationException("Voice browser choices must have matching menus.");
                 }
             }
-            var summaryProfile = SummarySpeechProfile.Independent(draft);
+            var summaryProfile = SummarySpeechProfile.Independent(SpeechDraft);
             summaryProfile["engine"] = "windows-core";
             BuildSummarySpeechSettings();
             var holder = summaryVoiceControls.Children.OfType<StackPanel>().Single();
@@ -619,8 +619,8 @@ public sealed partial class SettingsDialog
             if (SettingsStore.GetString(summaryProfile["windowsCoreVoice"]) != selectedVoice)
                 throw new InvalidOperationException("Summary language filtering changed the selected voice.");
             summaryVoiceSearch = ""; summaryVoiceLanguage = ""; summaryVoiceSort = "language";
-            var summary = SummarySpeechProfile.Independent(draft); summary["engine"] = "piper"; summary["rate"] = 1.75;
-            if (SettingsStore.GetDouble(draft["systemSpeechRate"],1) == 1.75) throw new InvalidOperationException("Summary tuning changed narration.");
+            var summary = SummarySpeechProfile.Independent(SpeechDraft); summary["engine"] = "piper"; summary["rate"] = 1.75;
+            if (SettingsStore.GetDouble(SpeechDraft["systemSpeechRate"],1) == 1.75) throw new InvalidOperationException("Summary tuning changed narration.");
             var clean = PreviewConfig();
             if (clean.ContainsKey("sarvamApiKey") || clean.ContainsKey("apiKey")) throw new InvalidOperationException("Credentials entered a temporary configuration.");
         }

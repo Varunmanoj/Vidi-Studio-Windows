@@ -61,14 +61,31 @@ public sealed partial class MainWindow
                 : new[] { ProjectMenu(project) };
             foreach (var context in contexts)
             {
-                context.ShowAt(Root); await Task.Delay(150);
-                VerifyKeys(context.Items);
-                if (!Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled)
-                    throw new InvalidOperationException("Context menu did not display native access-key tips.");
-                foreach (var item in context.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible))
-                    if (string.IsNullOrWhiteSpace(FrameworkElementAutomationPeer.CreatePeerForElement(item)?.GetAccessKey()))
-                        throw new InvalidOperationException("Context action does not expose its access key to UIA: " + item.Text);
-                context.Hide(); Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+                // Wait for this popup and its dispatcher work. The previous popup can
+                // otherwise close after the next one has requested native key tips.
+                var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void ObserveOpen(object? _, object __) => opened.TrySetResult();
+                context.Opened += ObserveOpen;
+                try
+                {
+                    context.ShowAt(Root);
+                    await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    VerifyKeys(context.Items);
+                    for (var attempt = 0; attempt < 100 && context.IsOpen &&
+                         !Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled; attempt++)
+                        await Task.Delay(30);
+                    if (!context.IsOpen || !Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled)
+                        throw new InvalidOperationException("Context menu did not display native access-key tips.");
+                    foreach (var item in context.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible))
+                        if (string.IsNullOrWhiteSpace(FrameworkElementAutomationPeer.CreatePeerForElement(item)?.GetAccessKey()))
+                            throw new InvalidOperationException("Context action does not expose its access key to UIA: " + item.Text);
+                }
+                finally
+                {
+                    context.Opened -= ObserveOpen;
+                    await WaitForMenuCloseAsync(context);
+                    Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+                }
             }
         }
     }
@@ -393,9 +410,9 @@ public sealed partial class MainWindow
                         }
                         if (index == 4)
                         {
-                            var panels = new[] { OverviewProjectDetails, OverviewTranscript, OverviewSummary, OverviewStatistics, OriginStatistics };
-                            var groups = new[] { OverviewProjectGroup, OverviewTranscriptGroup, OverviewSummaryGroup, OverviewDescriptionGroup, OverviewOriginGroup };
-                            var names = new[] { "Project details", "Transcript", "Summary", "Audio description details", "Description origins" };
+                            var panels = new[] { OverviewProjectDetails, OverviewTranscript, OverviewSummary, OverviewProcessingRows, OverviewStatistics, OriginStatistics };
+                            var groups = new[] { OverviewProjectGroup, OverviewTranscriptGroup, OverviewSummaryGroup, OverviewProcessingGroup, OverviewDescriptionGroup, OverviewOriginGroup };
+                            var names = new[] { "Project details", "Transcript", "Summary", "Saved processing by task", "Audio description details", "Description origins" };
                             for (int i = 0; i < panels.Length; i++)
                             {
                                 if (FrameworkElementAutomationPeer.CreatePeerForElement(groups[i])?.GetName() != names[i] || panels[i].ActualWidth <= 0 ||

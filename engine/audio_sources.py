@@ -172,7 +172,7 @@ def transcribe(root, project, client, model, cfg, core):
         raise ValueError('Open the video preview to determine the YouTube duration before transcription.')
     if 'transcribe' in model:
         result = []
-        chunk_seconds = 1200
+        chunk_seconds = 900  # Gemini speaker labels support at most 15 minutes.
         for start in range(0, math.ceil(duration), chunk_seconds):
             core.emit(f'Creating the transcript from imported audio, minute {start // 60}')
             with normalized_audio(root, project, start, min(duration, start + chunk_seconds), core) as path:

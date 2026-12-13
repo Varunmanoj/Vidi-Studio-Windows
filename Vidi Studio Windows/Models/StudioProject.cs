@@ -13,6 +13,11 @@ namespace Vidi_Studio_Windows.Models;
 
 public sealed class Segment : INotifyPropertyChanged
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ProcessingRefs? Processing { get; set; }
+    [JsonIgnore] public string TextProvider { get; set; } = "unknown";
+    [JsonIgnore] public string NarrationProvider { get; set; } = "missing";
+    [JsonIgnore] public string ProviderLabel => "Text · " + SegmentProvider.Title(TextProvider) +
+        (IsDescription ? "   Voice · " + SegmentProvider.Title(NarrationProvider) : "");
     private bool isActive;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonIgnore] public bool IsActive
@@ -75,7 +80,7 @@ public sealed class Segment : INotifyPropertyChanged
     [JsonIgnore] public string StartAnnouncement => "Start time: " + NarrationTimeFormat.SpokenTime(Start);
     [JsonIgnore] public string EndAnnouncement => "End time: " + NarrationTimeFormat.SpokenTime(End);
     [JsonIgnore] public string TimingAnnouncement => StartAnnouncement + ", " + EndAnnouncement + ", " + DurationAnnouncement;
-    [JsonIgnore] public string SegmentAnnouncement => $"{SegmentNumberLabel}, {TimingAnnouncement}, {Text}";
+    [JsonIgnore] public string SegmentAnnouncement => $"{SegmentNumberLabel}, {TimingAnnouncement}, {Text}. {ProviderLabel}";
     [JsonIgnore] public string Timing => $"{NarrationTimeFormat.Timestamp(Start)} – {NarrationTimeFormat.Timestamp(End)}";
     [JsonIgnore] public bool IsDescription { get; set; }
     [JsonIgnore] public bool ShowKind { get; set; }
@@ -264,12 +269,14 @@ public sealed class StudioProject : INotifyPropertyChanged
             var rows = new List<LanguageResult>();
             foreach (var kind in new[] { "transcript", "summary", "descriptions", "adAudio" }) {
                 var populated = kind switch { "transcript" => Transcript.Count > 0, "summary" => !string.IsNullOrWhiteSpace(Summary), "descriptions" => Cues.Count > 0 || ImportedADTranscript?.Segments.Count > 0, _ => ImportedAudioDescription != null };
+                if (kind != "adAudio" && Extra?.TryGetValue(kind + "Generated", out var generated) == true &&
+                    generated.ValueKind == JsonValueKind.True) populated = true;
                 if (!populated) continue;
                 var assetKind = kind == "descriptions" ? (ImportedADTranscript?.Mode == "combined" ? "combined" : "narration") : kind;
                 rows.Add(new LanguageResult { Id = Id + "-legacy-" + kind, Kind = kind,
                     Origin = kind == "summary" ? SummaryOrigin ?? "unknown" : "unknown",
                     SourceAsset = ImportedAssets?.GetValueOrDefault(assetKind) ?? default,
-                    Payload = JsonSerializer.SerializeToElement(new { transcript = Transcript, summary = Summary, summaryOriginSource = SummaryOriginSource, cues = Cues, narrationEngine = NarrationEngine, importedAudioDescription = ImportedAudioDescription, importedADTranscript = ImportedADTranscript }, Json.Options) });
+                    Payload = JsonSerializer.SerializeToElement(new { transcript = Transcript, summary = Summary, summaryOrigin = SummaryOrigin, summaryOriginSource = SummaryOriginSource, cues = Cues, narrationEngine = NarrationEngine, narrationVoice = NarrationVoice, importedAudioDescription = ImportedAudioDescription, importedADTranscript = ImportedADTranscript }, Json.Options) });
             }
             return rows;
         }
@@ -283,8 +290,8 @@ public sealed class StudioProject : INotifyPropertyChanged
     {
         get
         {
-            var providers = SavedResults.Select(result => result.AnalysisProvider)
-                .OfType<string>().Where(provider => provider != "none").ToHashSet();
+            var providers = SavedResults.SelectMany(result => result.AnalysisProviders())
+                .Where(provider => provider != "none").ToHashSet();
             if (IntegrityPlaceholder) providers.Add("unknown");
             if (providers.Count == 0) providers.Add("none");
             return providers;
@@ -308,6 +315,8 @@ public sealed class StudioProject : INotifyPropertyChanged
                 if (data.TryGetProperty("narrationVoice", out var voice)) result.NarrationVoice = voice.GetString();
                 if (data.TryGetProperty("importedADTranscript", out var imported)) result.ImportedADTranscript = JsonSerializer.Deserialize<ImportedADTranscript>(imported.GetRawText(), Json.Options);
             }
+            if (kind is "transcript" or "descriptions")
+                record.ApplyProviders(result, kind == "transcript" ? result.Transcript : result.Cues);
             if (kind == "adAudio" && data.TryGetProperty("importedAudioDescription", out var audio)) result.ImportedAudioDescription = JsonSerializer.Deserialize<ImportedAudioDescription>(audio.GetRawText(), Json.Options);
         }
         var flagged = result.DescriptionTimingAudit?.Segments.Select(s => s.Id).ToHashSet() ?? new HashSet<string?>();
@@ -362,6 +371,7 @@ public sealed class StudioProject : INotifyPropertyChanged
             : null);
     [JsonPropertyName("youtubeCaptionSource")] public JsonElement? YouTubeCaptionSource { get; set; }
     public string? YoutubeURL { get; set; }
+    [JsonPropertyName("youtubeVideoID")] public string? YoutubeVideoID { get; set; }
     public YouTubePlaybackVideoAsset? YouTubePlaybackVideo { get; set; }
     public OriginalAudioAsset? OriginalAudio { get; set; }
     public AudioSourceSettings? AudioSources { get; set; }
@@ -585,6 +595,12 @@ public sealed class StudioProject : INotifyPropertyChanged
             cue.IsTimingFlagged = flagged.Contains(cue.Id);
         }
         for (var i = 0; i < project.Transcript.Count; i++) { var item = project.Transcript[i]; item.IsDescription = false; item.ProjectFolder = project.Folder; item.SegmentNumber = i + 1; }
+        foreach (var kind in new[] { "transcript", "descriptions" })
+        {
+            var id = project.ActiveResultID(kind);
+            project.SavedResults.FirstOrDefault(r => r.Id == id && r.State == "saved")
+                ?.ApplyProviders(project, kind == "transcript" ? project.Transcript : project.Cues);
+        }
         return project;
     }
 
@@ -894,6 +910,7 @@ public static class NarrationVoiceFormatting
         "elevenlabs" => "ElevenLabs Voices",
         "sarvam" => "Sarvam Voices",
         "gemini" => "Gemini Voices",
+        "openai" => "OpenAI Voices",
         "system" => "Apple Voices",
         "windows-core" => "Windows OneCore",
         "sapi5" => "Windows SAPI 5",

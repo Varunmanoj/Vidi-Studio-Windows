@@ -1,16 +1,8 @@
 using System;
 using Vidi_Studio_Windows.Services;
 using Vidi_Studio_Windows.Models;
-namespace Vidi_Studio_Windows.Services {
-    public enum ConnectionState { Checking, Available, Offline, Unreachable }
-    public enum OnlineService { Gemini, YouTube, Voices, Sarvam, ElevenLabs }
-    public sealed class SettingsStore { public string Mode = "windows-core"; public string Get(string key, string fallback) => Mode; }
-}
-namespace Vidi_Studio_Windows.Models {
-    public sealed class AudioSourceSettings { public string Export = "youtube"; }
-    public sealed class ImportedAudioDescription { public string Mode = "narration"; }
-    public sealed class StudioProject { public bool IsYouTube; public string? LocalYouTubePlaybackPath { get; set; } public bool UsesStandaloneYouTubeAudio => IsYouTube && LocalYouTubePlaybackPath == null; public double Duration = 10; public AudioSourceSettings? AudioSources; public ImportedAudioDescription? ImportedAudioDescription; }
-}
+using System.Text.Json.Nodes;
+using System.Linq;
 class Program {
  static void Main() {
     var configured = new[] { AiConnection.Developer, AiConnection.GoogleSignIn, AiConnection.Express };
@@ -35,9 +27,9 @@ class Program {
     foreach (var command in new[] {"import-video", "prepare-video", "save-summary", "export-audio", "export-subtitles", "doctor", "synthesize-tts"}) Check(command,null);
     Check("translate-results",OnlineService.Gemini);Check("copy-results",null);
     foreach (var command in OnlineRequirements.GeminiCommands) Check(command,OnlineService.Gemini);
-    settings.Mode="gemini";Check("synthesize-tts",OnlineService.Gemini);
-    settings.Mode="sarvam";Check("synthesize-tts",OnlineService.Sarvam);
-    foreach(var provider in new[]{("gemini",OnlineService.Gemini),("sarvam",OnlineService.Sarvam),("elevenlabs",OnlineService.ElevenLabs)}) {
+    settings.Data["ttsMode"]="gemini";Check("synthesize-tts",OnlineService.Gemini);
+    settings.Data["ttsMode"]="sarvam";Check("synthesize-tts",OnlineService.Sarvam);
+    foreach(var provider in new[]{("gemini",OnlineService.Gemini),("sarvam",OnlineService.Sarvam),("elevenlabs",OnlineService.ElevenLabs),("openai",OnlineService.OpenAI)}) {
         var warning=new VoiceSelectionWarning();
         if(!warning.ShouldWarn(provider.Item2,ConnectionState.Offline)
             || warning.ShouldWarn(provider.Item2,ConnectionState.Offline)
@@ -47,12 +39,29 @@ class Program {
             || !warning.ShouldWarn(provider.Item2,ConnectionState.Offline)
             || warning.ShouldWarn(null,ConnectionState.Available)
             || !warning.ShouldWarn(provider.Item2,ConnectionState.Offline)) throw new Exception("Voice warning dismissal/recheck/recovery");
-        settings.Mode=provider.Item1;
+        settings.Data["ttsMode"]=provider.Item1;
         foreach(var command in new[]{"synthesize-tts","synthesize-speech","synthesize-changed","preview-tts"}) Check(command,provider.Item2);
     }
     Check("preview-sarvam-sample",null);
-    settings.Mode="piper";Check("synthesize-tts",null);
-    project.IsYouTube=true;Check("prepare-video",OnlineService.YouTube);Check("export-original-audio",null);Check("combine-imported-audio",null);Check("export-audio",null);
+    settings.Data["ttsMode"]="piper";Check("synthesize-tts",null);
+    settings.Data["localAIProvider"] = "openai";
+    settings.Data["localProviderOverrides"] = new JsonObject { ["transcript"] = "gemini-developer" };
+    Check("check-openai-key", OnlineService.OpenAI);
+    Check("transcribe", OnlineService.Gemini);
+    Check("reanalyze-segment", OnlineService.OpenAI);
+    if (!OnlineRequirements.Services("analyze", project, settings).SequenceEqual(new[]{OnlineService.Gemini, OnlineService.OpenAI}))
+        throw new Exception("Combined work needs both providers");
+    Check("analyze", OnlineService.OpenAI, "--start-stage", "generate-summary");
+    settings.Data["localProviderOverrides"] = new JsonObject();
+    Check("analyze", OnlineService.OpenAI);
+    settings.Data["youtubeNarration"] = new JsonObject { ["ttsMode"] = "openai" };
+    Check("synthesize-tts",null);
+    project.SourceType="youtube";
+    foreach (var command in new[]{"transcribe","reanalyze-transcript-segment","generate-summary","generate-ad-cues",
+        "reanalyze-segment","analyze","rewrite-cue","capture-frame","translate-results","align-imported-text"})
+        Check(command, OnlineService.Gemini);
+    Check("synthesize-tts",OnlineService.OpenAI);
+    Check("prepare-video",OnlineService.YouTube);Check("export-original-audio",null);Check("combine-imported-audio",null);Check("export-audio",null);
     project.Duration=0;Check("inspect-original-audio",null);
     if (OnlineRequirements.Services("preview-tts",project,settings,null,"gemini").Length!=1) throw new Exception("Draft voice");
     Console.WriteLine("PASS: Windows online requirements and local source/provider overrides");

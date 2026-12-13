@@ -2,11 +2,13 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import declaration, MAC, WIN
 
 
 class TransportSession(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_video_session_survives_pause_and_clears_on_stop(self):
         source=(MAC/'VidiStudio/PlaybackModel.swift').read_text()
         methods='\n'.join(declaration(source,marker) for marker in ('    var playing = false', '    var buffering = false', '    func pausePlayback()', '    func stopPlayback()'))

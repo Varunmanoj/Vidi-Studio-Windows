@@ -1,3 +1,35 @@
+## 2026-12-13 — VidiStudio 1.0.513, local provider choice and saved processing history
+
+All three repositories use `codex/openai-integration` for this work. The Mac version is 1.0.513 (build 513) and the Windows package version is 1.0.513.0. The feature branches started from the 1.0.510 release work. The default branches and VidiStudio-Account remain separate. There is no release, Store submission or website deployment in this change.
+
+### What changed
+
+- Settings → AI supports a personal OpenAI key beside Gemini. Both use the same inline verification indicator. Local projects default to Gemini and can override the provider for each task. The Python engine uses OpenAI Responses for video and text work, with separate transcription and speech paths. YouTube analysis stays on Gemini, including after attaching a local soundtrack. OpenAI can read finished narration text if selected for that source.
+- Project → AI Processing opens the provider settings, source-specific narration settings or the active editor’s processing history. Keyboard equivalents use Command-Option-Shift on Mac or Ctrl-Alt-Shift on Windows, with P, V or H respectively.
+- Each tab shows the relevant saved provider, readable model names and segment counts. The AD Transcript tab separates transcript and description work. Overview groups tasks for the current language. Edit mode can show an individual segment’s text, timing and narration history. The inspector displays a running task while it is active. Future choices appear in Settings only. The preview in the intermediate 1.0.512 build was removed.
+- Opening an older generated result without a provider shows Gemini (earlier version) and preserves recorded models and metadata. Imported material, manual work and explicit earlier providers retain their own labels. Opening for inspection does not rewrite the project. See [AI providers and recovery steps](docs/AI_PROVIDERS.md).
+
+### Processing and compatibility tests
+
+- The earlier 1.0.511 Mac integration ran against the live OpenAI service with a user-provided key. A short spoken clip, a silent clip and an isolated copy of a 26 minute 31.957 second project exercised video understanding, transcription, summary, descriptions, frame text, segment reanalysis, text changes, translation and speech. The long run used the existing smaller video copy. After reanalysis it had 583 transcript segments (493 GPT Transcribe, 90 GPT-6.3 Astra), a summary, 80 descriptions and two generated narration samples. Review the change around 01:50–02:12 before export. The original project remained empty. No simulated provider responses, live Gemini requests or Windows cloud credentials were used for this verification.
+- The 1.0.513 packaged engines each reopened, exported, edited, undid and redid work on 20 project copies from both desktops. The releases covered were 1.0.352, .358, .359, .360, .361, .457, .471, .472, .507 and .510. A short real OpenAI project was exported on Windows and reopened on Mac with its provider steps, source versions, original media and narration intact. Separate read-only checks covered 40 project folders and 147 saved versions during development. These checks cover portable project compatibility. An in-place update through the Microsoft Store was not exercised.
+- Both checkouts passed the menu icon, desktop menu and UI parity checks, 105 menu and layout tests each, the additional parity suites (7 Mac, 9 Windows), and the pre-commit checks. The selected offline suites run on the Mac reported 487 tests for Mac and 565 for Windows with two package-dependent skips each. The packaged test runs covered those cases separately.
+
+### Installed Mac
+
+- `script/build_and_run.sh --verify` built, signed, replaced and launched /Applications/VidiStudio.app. Safari, Share and Finder are all 1.0.513 (513). The Apple Development team LLVWNNUV26, signature continuity and entitlement checks passed. `script/verify_extensions.py /Applications/VidiStudio.app --registered` confirmed one registration for each. Spotlight and LaunchServices listed only the installed app. All 29 packaged tests passed, including real system speech and media export.
+- Native accessibility checks verified the new menu commands and shortcuts, history focus, all five editor tabs at widths 1260 and 940, and provider and narration settings at 980 and 800, in Light and Dark. An earlier tab-switch timeout was followed by a complete successful matrix on 1.0.513. System appearance was restored and verified. The gallery and editor menu checks passed, including Edit commands when switching tabs. One native Saved Results popup disappeared before capture. The full editor sweep passed on rerun. The installed menu harness retries once when no menu window is captured and retains the same icon, title and order assertions.
+
+### Windows 11 ARM64
+
+- Built 1.0.513.0 Release locally for ARM64 and x64. Explicitly setting the target runtime to win-x64 resolved the ARM host’s initial build mismatch. Both MSIX payloads passed `script/verify-windows-package.py --release` for their architectures. The build reported resource-qualifier and missing publish-profile warnings. The x64 package was inspected only.
+- The packaged ARM64 Debug app passed the separate processing history, gallery and Settings, context menu and dialog suites. Checks included the five tabs at normal and compact widths in Light and Dark, keyboard and menu handling, source isolation, accessible controls and dialog cancellation.
+- The locally registered ARM64 Release app passed 31 packaged tests. OneCore, SAPI 5 and Piper each produced real preview and synthesized audio. The selected Windows suite on the VM ran 565 cases with 539 passes, 26 skips and zero failures. A normal launch confirmed one responsive app, one package registration and one Start entry. The separately verified MSIX files and pre-test rollback were retained. The VM’s original idle pause setting was restored.
+
+### Help and publication
+
+The local website branch includes the provider chapter, shortcuts, earlier-project instructions and updated indexes. TypeScript, the production build, both 17-chapter exports, navigation and search passed, including wide light and narrow dark browser checks and the existing exports link. A separate offline copy passed with eight sections and 24 steps. The installed Help reader still opens the published guide. No change to that live guide, installer links or public versions was made.
+
 ## 2026-12-09 — Windows 1.0.510 GitHub prerelease and Store draft
 
 Published x64 and ARM64 Release installers built from `8e2da05`. The self-signed ZIPs, public certificate, dependencies, installation notes and checksums are archived in `dist/release/1.0.510.0/`. Both signed MSIX payloads passed architecture, manifest and runtime inspection. The signing certificate matches 1.0.507. GitHub asset sizes and SHA-256 digests matched, and complete anonymous downloads produced the published checksums. [GitHub v1.0.510](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.510)

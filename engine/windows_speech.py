@@ -2,6 +2,7 @@
 import json
 import os
 import subprocess
+import process_control
 from pathlib import Path
 
 # "windows-natural" was an earlier engine name for SAPI 5 voices, so it is accepted
@@ -28,7 +29,7 @@ def request(config, command, **kwargs):
     if not host or not Path(host).is_file():
         raise ValueError('Windows speech host is missing. Build the speech host or select its executable in Settings.')
     result = subprocess.run([host], input=json.dumps(payload), encoding='utf-8',
-                            capture_output=True, timeout=300,
+                            capture_output=True, timeout=300, env=process_control.child_environment(),
                             creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
     if result.returncode:
         # The helper's first stderr line is the explanation; keep the start, not the end.

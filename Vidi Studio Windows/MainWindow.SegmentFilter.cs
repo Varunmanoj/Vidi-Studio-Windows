@@ -94,6 +94,18 @@ public sealed partial class MainWindow
             }
             panel.Children.Add(BuildSegmentRangeFilterControls(rows, rangeDraft, project.Duration, UpdateRangeState));
             panel.Children.Add(rangeError);
+            var textProvider = segmentFilter.TextProvider;
+            var narrationProvider = segmentFilter.NarrationProvider;
+            panel.Children.Add(new TextBlock { Text = "Providers", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+            static IEnumerable<Views.SettingsDialog.AIChoice> Options(IEnumerable<string> providers, string current) =>
+                new[] { "all" }.Concat(providers.Append(current).Where(id => id != "all").Distinct()
+                    .OrderBy(Models.SegmentProvider.Title)).Select(id => new Views.SettingsDialog.AIChoice(id, Models.SegmentProvider.Title(id)));
+            Views.SettingsDialog.ProviderChoice(panel, "Text provider", "filter-text-provider", textProvider,
+                Options(rows.Select(row => row.TextProvider), textProvider), value => textProvider = value);
+            if (Section.SelectedIndex is 2 or 3)
+                Views.SettingsDialog.ProviderChoice(panel, "Narration provider", "filter-narration-provider", narrationProvider,
+                    Options(rows.Where(row => row.IsDescription).Select(row => row.NarrationProvider), narrationProvider),
+                    value => narrationProvider = value);
             panel.Children.Add(new TextBlock { Text = "Origin", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
             foreach (var origin in origins.OrderBy(OriginOrder))
             {
@@ -129,6 +141,8 @@ public sealed partial class MainWindow
                 segmentFilter.Origins.Clear();
                 foreach (var box in boxes.Where(box => box.IsChecked == true)) segmentFilter.Origins.Add((string)box.Tag);
                 segmentFilter.Audio = audio?.SelectedIndex switch { 1 => "withAudio", 2 => "withoutAudio", _ => "all" };
+                segmentFilter.TextProvider = textProvider;
+                segmentFilter.NarrationProvider = narrationProvider;
                 segmentFilter.Ranges = rangeDraft;
             }
             ClearSegmentSelection(); RenderSection(); UpdateBulkActionState(); return;

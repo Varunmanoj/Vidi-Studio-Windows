@@ -19,6 +19,43 @@ class DesktopMenuParity(unittest.TestCase):
         windows_root = Path(os.environ.get('VIDISTUDIO_WINDOWS_ROOT', root / 'Vidi-Studio-Windows'))
         cls.windows = (windows_root / 'Vidi Studio Windows/MainWindow.Menus.cs').read_text(encoding='utf-8')
 
+    def test_project_processing_menu_has_keyboard_access_and_editor_scoping(self):
+        import runpy
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_processing_menu']
+        check(self.mac, self.windows)
+        for platform, token in (
+            (0, 'processingActions.run("ai-provider-settings")'),
+            (0, 'keyboardShortcut("h", modifiers: [.command, .option, .shift])'),
+            (0, 'editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject'),
+            (1, 'ShowSettingsSectionAsync(2, ProjectManagementTarget())'),
+            (1, 'Ctrl+Alt+Shift+P'),
+            (1, 'if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null'),
+        ):
+            sources = [self.mac, self.windows]
+            with self.subTest(platform=platform, token=token):
+                self.assertIn(token, sources[platform])
+                sources[platform] = sources[platform].replace(token, '')
+                with self.assertRaisesRegex(ValueError, 'AI Processing'):
+                    check(*sources)
+
+    def test_provider_settings_menus_share_controls_and_availability(self):
+        import runpy
+        root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_provider_settings']
+        sources = [(root / path).read_text(encoding='utf-8') for path in (
+            'VidiStudio Mac/VidiStudio/OpenAISettings.swift', 'VidiStudio Mac/VidiStudio/SettingsView.swift',
+            'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.OpenAI.cs',
+            'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.cs')]
+        check(*sources)
+        for index, token in ((0, 'if checked && enabled'), (0, 'openai-model-'), (0, '.contextMenu { connectionMenu }'),
+                             (1, 'narration-source'), (2, 'item.IsChecked = Equals(field.SelectedItem, choice)'),
+                             (2, 'delete.IsEnabled = remove.IsEnabled'), (2, 'openai-voice'), (3, 'SetVoiceSampleMenu(samplePlayButton')):
+            with self.subTest(index=index, token=token):
+                changed = list(sources)
+                changed[index] = changed[index].replace(token, '')
+                with self.assertRaises(ValueError):
+                    check(*changed)
+
     def test_search_highlight_setting_menus_share_controls(self):
         import runpy
         root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))

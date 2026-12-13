@@ -14,6 +14,7 @@ internal static class CredentialStore
     internal static bool HasGoogleSignIn => CredentialSlot.Exists("com.vidistudio.vertex-oauth");
     internal static readonly CredentialSlot Vertex = new("VidiStudio/VertexExpressKey", "Vertex AI express API key");
     internal static readonly CredentialSlot ElevenLabs = new("VidiStudio/ElevenLabsApiKey", "ElevenLabs API key");
+    internal static readonly CredentialSlot OpenAI = new("VidiStudio/OpenAIApiKey", "OpenAI API key");
     internal static readonly CredentialSlot Sarvam = new("VidiStudio/SarvamApiKey", "Sarvam API key");
     private static readonly CredentialSlot Gemini = new("VidiStudio/GeminiApiKey", "Gemini API key");
 
@@ -43,7 +44,15 @@ internal sealed class CredentialSlot
     private bool loaded;
     private string? cached;
 
-    public CredentialSlot(string targetName, string userName) { this.targetName = targetName; this.userName = userName; }
+    public CredentialSlot(string targetName, string userName)
+    {
+#if DEBUG
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_REPORT")))
+            targetName += "/UI-Test-" + Environment.ProcessId;
+#endif
+        this.targetName = targetName;
+        this.userName = userName;
+    }
 
     public string? Read()
     {

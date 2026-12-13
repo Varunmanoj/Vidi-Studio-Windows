@@ -1,0 +1,89 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Nodes;
+using Windows.Storage;
+using Vidi_Studio_Windows.Models;
+
+namespace Vidi_Studio_Windows.Services;
+
+// A verdict belongs to the key that actually completed validation, including across windows.
+internal static class OpenAIKeyVerification
+{
+    private static string Fingerprint(string key) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(key.Trim())));
+    private static readonly string Slot = "VerifiedOpenAIKey-" + Fingerprint(SettingsStore.ConfigPath);
+    internal static string Key => CredentialStore.OpenAI.Read() ?? "";
+    internal static Guid Revision { get; private set; } = Guid.NewGuid();
+    internal static bool Ready(JsonObject data) => SettingsStore.GetBool(data["openAIKeyValid"]) && Key.Length > 0 &&
+        ApplicationData.Current.LocalSettings.Values[Slot] as string == Fingerprint(Key);
+    internal static void Invalidate(JsonObject data)
+    {
+        Revision = Guid.NewGuid();
+        ApplicationData.Current.LocalSettings.Values.Remove(Slot);
+        data["openAIKeyValid"] = false;
+        data["openAIModelIDs"] = new JsonArray();
+        App.RefreshAIAvailability();
+    }
+    internal static void Accept(JsonObject data, Guid revision, string key, JsonArray ids)
+    {
+        if (revision != Revision || key.Length == 0 || key != Key) return;
+        data["openAIModelIDs"] = ids;
+        data["openAIKeyValid"] = true;
+        ApplicationData.Current.LocalSettings.Values[Slot] = Fingerprint(key);
+    }
+}
+
+internal static class ProviderRouting
+{
+    internal static readonly (string Id, string Label)[] Tasks = [
+        ("transcript", "Transcription"), ("summary", "Video summaries"),
+        ("audio_descriptions", "Audio descriptions"), ("screen_text", "On-screen text"),
+        ("text_rewrite", "Rewrites, translation and alignment")
+    ];
+    internal static string[] ForCommand(string command, IEnumerable<string>? arguments = null)
+    {
+        var args = arguments?.ToArray() ?? [];
+        var start = Array.IndexOf(args, "--start-stage");
+        var stage = start >= 0 && start + 1 < args.Length ? args[start + 1] : "";
+        return command switch
+        {
+            "transcribe" or "reanalyze-transcript-segment" => ["transcript"],
+            "generate-summary" => ["summary"],
+            "generate-ad-cues" or "reanalyze-segment" => ["audio_descriptions"],
+            "rewrite-cue" or "translate-results" or "align-imported-text" => ["text_rewrite"],
+            "capture-frame" => ["screen_text"],
+            "analyze" or "analyze-video" when stage == "generate-summary" => ["summary", "audio_descriptions"],
+            "analyze" or "analyze-video" when stage == "generate-ad-cues" => ["audio_descriptions"],
+            "analyze" or "regenerate-all" or "analyze-video" => ["transcript", "summary", "audio_descriptions"],
+            _ => []
+        };
+    }
+    internal static bool Local(StudioProject? p) =>
+        p != null && p.SourceType is (null or "upload" or "local" or "file") &&
+        p.CloudVideo == null && string.IsNullOrEmpty(p.YoutubeURL) && string.IsNullOrEmpty(p.YoutubeVideoID);
+    internal static bool OpenAI(JsonObject data, StudioProject? p, string task)
+    {
+        if (!Local(p)) return false;
+        var choice = SettingsStore.GetString(data["localProviderOverrides"]?[task]);
+        if (choice is "" or "default") choice = SettingsStore.GetString(data["localAIProvider"], "gemini-developer");
+        return choice == "openai";
+    }
+    internal static bool UsesGeminiVideo(JsonObject data, StudioProject project) =>
+        ForCommand("analyze").Any(task => !OpenAI(data, project, task));
+    internal static IEnumerable<string> Strings(JsonNode? values) =>
+        (values as JsonArray ?? new JsonArray()).Select(value => SettingsStore.GetString(value)).Where(id => id.Length > 0);
+    internal static IEnumerable<string> Choices(JsonObject data, string task) =>
+        Strings(data["providerCatalog"]?["models"]?[task]).Intersect(Strings(data["openAIModelIDs"]));
+    internal static bool Available(JsonObject data, string task, JsonObject? speech = null)
+    {
+        if (!OpenAIKeyVerification.Ready(data) || !ConnectivityService.Shared.Available(OnlineService.OpenAI)) return false;
+        return (task == "transcript" ? new[] { "transcript", "local_video" } : new[] { task }).All(step =>
+            Choices(data, step).Contains(SettingsStore.GetString(step == "tts_audio"
+                ? (speech ?? data)["openAISpeechModel"] : data["openAIModels"]?[step])));
+    }
+
+    internal static JsonObject Speech(JsonObject data, StudioProject? p) =>
+        p?.IsYouTube == true && data["youtubeNarration"] is JsonObject selected ? selected : data;
+}

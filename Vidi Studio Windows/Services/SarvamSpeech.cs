@@ -67,16 +67,16 @@ public sealed record SummarySpeechProfile(string Engine, string Voice, double Ra
     }
     public static SummarySpeechProfile Resolve(SettingsStore settings)
     {
-        var mode = settings.Get("ttsMode", "windows-core");
-        if (mode is "gemini" or "sarvam" or "elevenlabs")
+        var mode = settings.SpeechValue("ttsMode", "windows-core");
+        if (mode is "gemini" or "sarvam" or "elevenlabs" or "openai")
         {
-            var profile = Independent(settings.Data);
+            var profile = Independent(settings.Speech);
             mode = SettingsStore.GetString(profile["engine"], "windows-core");
             if (mode is not ("windows-core" or "sapi5" or "piper")) mode = "windows-core";
             var key = mode == "piper" ? "piperVoice" : mode == "sapi5" ? "sapi5Voice" : "windowsCoreVoice";
             return new(mode, SettingsStore.GetString(profile[key]), Math.Clamp(SettingsStore.GetDouble(profile["rate"],1),.5,2), Math.Clamp(SettingsStore.GetDouble(profile["pitch"],1),.5,2), Math.Clamp(SettingsStore.GetDouble(profile["volume"],1),0,1));
         }
         if (mode is not ("windows-core" or "sapi5" or "piper")) mode = "windows-core";
-        return new(mode, settings.Get(mode == "piper" ? "piperVoice" : "systemVoice"), settings.Number("systemSpeechRate"), settings.Number("systemSpeechPitch"), settings.Number("systemSpeechVolume"));
+        return new(mode, settings.SpeechValue(mode == "piper" ? "piperVoice" : "systemVoice"), settings.SpeechNumber("systemSpeechRate"), settings.SpeechNumber("systemSpeechPitch"), settings.SpeechNumber("systemSpeechVolume"));
     }
 }

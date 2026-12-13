@@ -82,7 +82,7 @@ class Validation(unittest.TestCase):
             }],
         }
         with patch.object(engine.gemini_adapter, 'ready_file', return_value=uploaded):
-            segments = engine.gemini_adapter.transcribe_audio(client, 'gemini-3.5-transcribe', Path('/tmp/audio.wav'))
+            segments = engine.gemini_adapter.transcribe_audio(client, engine.provider_policy.DEFAULTS['models']['transcript'], Path('/tmp/audio.wav'))
         transcription = client.interactions.create.call_args.kwargs['generation_config']['transcription_config']
         self.assertEqual(transcription['language_codes'], [])
         self.assertEqual(segments[0]['text'], 'नमस्ते hello')

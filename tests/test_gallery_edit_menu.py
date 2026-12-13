@@ -2,20 +2,27 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import MAC, WIN, declaration
 
 class GalleryEditMenu(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_gallery_commands_validate_current_selection_and_dispatch(self):
         production=declaration((MAC/'VidiStudio/ProjectGridView.swift').read_text(),'struct AllProjectsActions')
         harness='''import SwiftUI
 struct OutputLanguage {}
 enum ProjectListSort {case lastOpened, name, duration, type}
-enum ProjectSourceFilter {case all, local, youtube}
-struct StudioProject {var id="one"; var folder:URL?=URL(fileURLWithPath:"/tmp/project");var integrityPlaceholder:Bool?=false;var hasGeneratedContent=true;var isYouTubeURLProject=false;var canGenerateDescriptions=true}
+enum ProjectSourceFilter {case all, local, youtube, cloud}
+struct StudioProject {var id="one"; var folder:URL?=URL(fileURLWithPath:"/tmp/project");var integrityPlaceholder:Bool?=false;var hasGeneratedContent=true;var isYouTubeURLProject=false;var canGenerateDescriptions=true;var requiresLocalYouTubePlayback=false;var originalCloudVideo:String?;var cloudVideo:String?}
 @MainActor final class ConnectivityService {static let shared=ConnectivityService();enum Service {case youtube,gemini};func available(_ service:Service)->Bool {true}}
 @MainActor final class StudioModel {
  var busy=false;var listedProjects=[StudioProject()];var hasApiKey=true;var apiKeyVerified:Bool?=true;var isAIProcessingBlocked=false;var developer=false;var calls=[String]()
+ func showsCloudVideoActions(for project:StudioProject?) -> Bool { false }
+ func cloudPermissions(for project:StudioProject?) -> (rename:Bool,delete:Bool)? { nil }
+ func cloudAction(_ action:String,project:StudioProject) {calls.append(action+":"+project.id)}
+ func canDeleteProjectVideo(_ project:StudioProject?) -> Bool {project?.cloudVideo == nil}
+ func readyForAI(_ action:String, project:StudioProject)->Bool {hasApiKey && apiKeyVerified != false && !isAIProcessingBlocked}
  func canManageProject(_ action:String,project:StudioProject)->Bool {
   if action=="youtube-open-browser" {return project.isYouTubeURLProject}
   if action=="open-configuration" {return developer}
@@ -70,5 +77,6 @@ struct StudioProject {var id="one"; var folder:URL?=URL(fileURLWithPath:"/tmp/pr
         self.assertIn('case "open-gallery-window": openNewWindow(project)',(MAC/'VidiStudio/ProjectBrowserPage.swift').read_text())
         self.assertIn('libraryOnlyMenuItems.Contains(item) && !LibraryCommandVisible(id)',win)
         self.assertIn('if (id == "youtube-open-browser") return ProjectManagementTarget()?.IsYouTube == true;',win)
-        self.assertIn('case "open-gallery-window":\n            case "open-selected-project": if (SelectedGalleryProject()',win)
+        self.assertIn('case "open-gallery-window":\n            case "open-selected-project":\n                if (SelectedGalleryProject()',win)
+        self.assertIn('await OpenGalleryProjectAsync(openingProject, newWindow: id == "open-gallery-window")',win)
         self.assertIn('!desktopEditorVisible && menu.Title is "Playback" ?',win)

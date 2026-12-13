@@ -6,7 +6,7 @@ using System.Text.Json;
 
 namespace Vidi_Studio_Windows.Models;
 
-public sealed class LanguageResult
+public sealed partial class LanguageResult
 {
     public string Id { get; set; } = "";
     public string Kind { get; set; } = "";
@@ -31,9 +31,7 @@ public sealed class LanguageResult
             if (AIProcessing?.ContainsKey("narration") == true) return true;
             if (Payload.ValueKind != JsonValueKind.Object || !Payload.TryGetProperty("cues", out var cues) ||
                 cues.ValueKind != JsonValueKind.Array) return false;
-            var narrationEngine = ReadString(Payload, "narrationEngine");
-            return cues.EnumerateArray().Any(cue => !string.IsNullOrEmpty(ReadString(cue, "audio")) &&
-                (ReadString(cue, "audioEngine") ?? ReadString(cue, "audioSettings")?.Split('|')[0] ?? narrationEngine) == "gemini");
+            return cues.GetArrayLength() != 0;
         }
     }
     private static string? ReadString(JsonElement element, string name) =>
@@ -76,16 +74,10 @@ public sealed class LanguageResult
         get
         {
             if (State != "saved" || Kind is not ("transcript" or "summary" or "descriptions")) return null;
-            if (AIProcessing?.GetValueOrDefault("text") is { } processing)
-                return SavedAIProcessing.ProviderChoices.Contains(processing.Provider) ? processing.Provider : "unknown";
-            static bool IsNonAI(string? origin) => origin is "manual" or "imported" or "imported_modified";
-            if (IsNonAI(Origin)) return null;
-            if (Origin is "ai" or "ai_modified") return "unknown";
-            if (Kind == "summary") return HasContent ? "unknown" : null;
-            var key = Kind == "transcript" ? "transcript" : "cues";
-            return Payload.ValueKind == JsonValueKind.Object && Payload.TryGetProperty(key, out var rows) &&
-                rows.ValueKind == JsonValueKind.Array && rows.EnumerateArray().Any(row => !IsNonAI(ReadString(row, "origin")))
-                ? "unknown" : null;
+            if (VersionFact("text") is not { } fact) return null;
+            var provider = SegmentProvider.FilterId(fact.Provider);
+            if (provider is "manual" or "imported" or "none") return null;
+            return SavedAIProcessing.ProviderChoices.Contains(provider) ? provider : "unknown";
         }
     }
     [System.Text.Json.Serialization.JsonIgnore] public bool HasContent {
@@ -129,13 +121,20 @@ public sealed class LanguageResult
     public static string KindTitle(string kind) => kind switch { "transcript" => "Transcript", "summary" => "Summary", "descriptions" => "Descriptions and Narration", _ => "Imported AD Audio" };
 }
 
-public sealed class SavedAIProcessing
+public class SavedAIProcessing
 {
     public string Provider { get; set; } = "";
     public string Source { get; set; } = "";
-    internal string Title => ProviderTitle(Provider) + (Source == "assigned" ? " (assigned)" : "");
+    public string? Model { get; set; }
+    public string? ReturnedModel { get; set; }
+    public string? Voice { get; set; }
+    public string? Channel { get; set; }
+    internal string ModelLabel => AIModelDisplay.Label(Provider, Model, ReturnedModel, Voice);
+    internal string Title => (Source == "legacy" ? SegmentProvider.Title(Provider) : ProviderTitle(Provider)) +
+        (ModelLabel.Length > 0 ? " · " + ModelLabel : "") + (Source == "assigned" ? " (assigned)" :
+        Source == "legacy" && Provider == "gemini-developer" ? " (earlier version)" : "");
     internal static IReadOnlyList<string> ProviderChoices { get; } =
-        new[] { "gemini-developer", "vidi", "none", "unknown" };
+        new[] { "gemini-developer", "openai", "vidi", "none", "unknown" };
     internal static IReadOnlyList<string> ProjectFilterOptions(IEnumerable<StudioProject> projects)
     {
         var providers = projects.SelectMany(project => project.ProjectFilterAIProviders).ToHashSet();
@@ -145,6 +144,13 @@ public sealed class SavedAIProcessing
     {
         "all" => "All AI Providers",
         "gemini-developer" => "Gemini Developer API",
+        "openai" => "OpenAI",
+        "vertex-ai" => "Gemini · Vertex AI",
+        "vertex-express" => "Gemini · Vertex AI Express",
+        "azure" => "Azure",
+        "mixed" => "Mixed",
+        "manual" or "imported" or "piper" or "system" or "local" or "sapi5" or "windows-core"
+            or "elevenlabs" or "sarvam" or "gemini" => SegmentProvider.Title(provider),
         "vidi" => "Vidi Account",
         "none" => "No AI processing",
         _ => "Not recorded",

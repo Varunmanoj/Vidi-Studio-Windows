@@ -23,6 +23,14 @@ if not checker.is_file():
     raise SystemExit('Desktop menu parity requires the combined Mac/Windows workspace.')
 workspace = checker.parent.parent
 contract = runpy.run_path(str(Path(__file__).with_name('contextual_menu_contract.py')))
+contract['check_processing_menu'](
+    (workspace / 'VidiStudio Mac/VidiStudio/KeyboardShortcuts.swift').read_text(encoding='utf-8'),
+    (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/MainWindow.Menus.cs').read_text(encoding='utf-8'))
+contract['check_provider_settings'](
+    (workspace / 'VidiStudio Mac/VidiStudio/OpenAISettings.swift').read_text(encoding='utf-8'),
+    (workspace / 'VidiStudio Mac/VidiStudio/SettingsView.swift').read_text(encoding='utf-8'),
+    (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.OpenAI.cs').read_text(encoding='utf-8'),
+    (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.cs').read_text(encoding='utf-8'))
 contract['check_elevenlabs_settings'](
     (workspace / 'VidiStudio Mac/VidiStudio/ElevenLabsVoiceSettingsView.swift').read_text() + (workspace / 'VidiStudio Mac/VidiStudio/ElevenLabsSpeech.swift').read_text(),
     (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.ElevenLabs.cs').read_text())

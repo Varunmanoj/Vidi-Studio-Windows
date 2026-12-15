@@ -88,3 +88,20 @@ internal sealed class SegmentProcessingTotals
         }
     }
 }
+
+// Presentation only. The stored provider, model identifiers and spoken labels remain plain.
+internal static class ProviderDisplay
+{
+    internal const string Gemini = "✦";
+    internal const string OpenAI = "◎";
+    internal static string Inherited(string id) => id == "openai" ? "Use default (OpenAI)" : "Use default (Gemini)";
+    internal static string Marked(string label) => string.Join("\n", label.Split('\n').Select(line =>
+    {
+        foreach (var (name, icon) in new[] { ("Gemini", Gemini), ("OpenAI", OpenAI) })
+        {
+            var index = line.IndexOf(name, StringComparison.Ordinal);
+            if (index >= 0) line = line.Insert(index, icon + " ");
+        }
+        return line;
+    }));
+}

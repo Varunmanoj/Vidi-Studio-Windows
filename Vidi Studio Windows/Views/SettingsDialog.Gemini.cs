@@ -755,7 +755,9 @@ public sealed partial class SettingsDialog
     }
     private static StackPanel AddGeminiGroup(StackPanel panel, string title)
     {
-        panel.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) }));
+        var heading = ScreenReaderHeading.Mark(new TextBlock { Text = Models.ProviderDisplay.Marked(title), TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) });
+        AutomationProperties.SetName(heading, title);
+        panel.Children.Add(heading);
         var rows = new StackPanel { Spacing = 0 };
         var card = GeminiSettingsCard(rows);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(card,"gemini-section-"+title.Replace(" ","-").ToLowerInvariant());

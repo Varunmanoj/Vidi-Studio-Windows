@@ -72,14 +72,20 @@ def _best_break(audio, maximum):
     return stream.getvalue(), cut / AUDIO_RATE
 
 
+def original_source(root, project, core):
+    """Read the project original for OpenAI, independent of Gemini and playback choices."""
+    if not provider_policy.local_video(project):
+        raise ValueError('OpenAI video processing requires a local project.')
+    source = core.local(root, project.get('source') or '')
+    if not source.is_file():
+        raise ValueError('The original video is unavailable. Restore it in the project folder to use OpenAI.')
+    return source
+
+
 class Video:
     def __init__(self, root, project, core, left=0, right=None):
-        if not provider_policy.local_video(project):
-            raise ValueError('OpenAI video processing requires a local project.')
         self.core = core
-        self.source = core.analysis_source(root, project)
-        if not self.source.is_file() or not self.source.resolve().is_relative_to(root.resolve()):
-            raise ValueError('The local video is unavailable.')
+        self.source = original_source(root, project, core)
         self.left = _number(left)
         self.right = _number(project['duration'] if right is None else right)
         if not 0 <= self.left < self.right <= _number(project['duration']):

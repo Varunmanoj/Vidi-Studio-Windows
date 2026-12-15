@@ -70,21 +70,21 @@ public sealed partial class MainWindow
         if (refs?.History is not { Length: > 0 } ids)
         {
             var text = segment == null ? result.VersionFact("text") : result.EarlierFact(segment, "text") ?? result.VersionFact("text");
-            if (text != null) AddInfo(container, "Earlier result · Text", text.Title);
+            if (text != null) AddProviderInfo(container, "Earlier result · Text", text.Title);
             else container.Children.Add(new TextBlock { Text = "Not recorded", TextWrapping = TextWrapping.Wrap });
             if (segment != null && result.EarlierFact(segment, "narration") is { } audio)
-                AddInfo(container, "Earlier result · Narration", audio.Title);
+                AddProviderInfo(container, "Earlier result · Narration", audio.Title);
             return;
         }
         foreach (var id in ids)
         {
             if (result.ProcessingSteps?.GetValueOrDefault(id) is not { } step) continue;
-            AddInfo(container, step.ActionLabel, step.Detail(segmentId));
+            AddProviderInfo(container, step.ActionLabel, step.Detail(segmentId));
             if (step.Channel == "text")
                 foreach (var kind in new[] { "transcript", "summary" })
                     if (kind != result.Kind && step.SourceProcessing?.GetValueOrDefault(kind) is { } source &&
                         step.SourceResultIDs?.GetValueOrDefault(kind) != result.SourceResultIDs?.GetValueOrDefault(kind))
-                        AddInfo(container, ProcessingTask(result.Kind) + " earlier source · " + LanguageResult.KindTitle(kind), source.Title);
+                        AddProviderInfo(container, ProcessingTask(result.Kind) + " earlier source · " + LanguageResult.KindTitle(kind), source.Title);
         }
     }
 
@@ -109,6 +109,9 @@ public sealed partial class MainWindow
     private string[] ProcessingKinds => Section.SelectedIndex == 4 ? new[] { "transcript", "summary", "descriptions" } :
         CurrentLanguageKinds.Where(kind => kind != "adAudio").ToArray();
 
+    private static void AddProviderInfo(StackPanel panel, string label, string value, string? spoken = null) =>
+        AddInfo(panel, label, ProviderDisplay.Marked(value), spoken ?? value);
+
     private void RefreshInspectorAIProcessing(StudioProject project)
     {
         InspectorAIProcessingRows.Children.Clear();
@@ -120,15 +123,16 @@ public sealed partial class MainWindow
             var result = project.ProcessingResult(kind, language);
             var label = kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind);
             if (kinds.Length > 1) AddProcessingHeading(InspectorAIProcessingRows, label);
+            AddProviderInfo(InspectorAIProcessingRows, "Analysis provider", ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind));
             AddAIProviderRow(label, result, "text");
             if (result?.ProcessingSteps != null && result.ProviderSummary("timing", project) is string timing)
-                AddInfo(InspectorAIProcessingRows, result.TimingLabel, timing, timing);
+                AddProviderInfo(InspectorAIProcessingRows, result.TimingLabel, timing, timing);
             if (kind == "descriptions" && result?.ShowsNarrationProvider == true)
                 AddAIProviderRow("Narration", result, "narration");
             if (overview || result == null) continue;
             foreach (var source in new[] { "transcript", "summary" })
                 if (source != result.Kind && result.SourceProcessing?.GetValueOrDefault(source) is { } input)
-                    AddInfo(InspectorAIProcessingRows, ProcessingTask(kind) + " source · " + LanguageResult.KindTitle(source), input.Title);
+                    AddProviderInfo(InspectorAIProcessingRows, ProcessingTask(kind) + " source · " + LanguageResult.KindTitle(source), input.Title);
             if (result.Kind == "summary") AddHistory(InspectorAIProcessingRows, result, result.Processing, null, "Summary history");
         }
         InspectorAIProcessingRows.Children.Add(selectedSegmentHistory);
@@ -142,9 +146,9 @@ public sealed partial class MainWindow
             var counts = result?.ProviderSummary(task, project);
             var legacy = result?.PreviousAIProcessing?.GetValueOrDefault(task) ?? (result?.ProcessingSteps == null ? processing : null);
             var value = result == null ? "No saved result" : counts ?? processing?.Title ?? "Not recorded";
-            AddInfo(row, "Created with · " + label, value, value);
+            AddProviderInfo(row, "Created with · " + label, value, value);
             if (counts != null && legacy != null)
-                AddInfo(row, "Version label · " + label, legacy.Title);
+                AddProviderInfo(row, "Version label · " + label, legacy.Title);
             InspectorAIProcessingRows.Children.Add(row);
             if (result == null || processing?.Source == "recorded") return;
 
@@ -176,7 +180,7 @@ public sealed partial class MainWindow
                         var item = new MenuFlyoutItem
                         {
                             Text = SavedAIProcessing.ProviderTitle(provider),
-                            Icon = Views.MenuIcons.Create(selected ? "Select" : "Assign AI Provider"),
+                            Icon = Views.MenuIcons.Create(selected ? "Select" : SavedAIProcessing.ProviderTitle(provider)),
                             IsEnabled = !selected && CanChoose(provider)
                         };
                         item.Click += async (_, _) =>
@@ -199,7 +203,8 @@ public sealed partial class MainWindow
         var message = Model.Busy && Model.ActiveAIProcessing is { } provider && provider.ProjectId == Model.Project?.Id
             && (stage == null || ProcessingKinds.Contains(stage))
             ? "Processing with " + AIModelDisplay.Active(SavedAIProcessing.ProviderTitle(provider.Provider), provider.Model) : "";
-        InspectorCurrentAIProcessing.Text = message;
+        InspectorCurrentAIProcessing.Text = ProviderDisplay.Marked(message);
+        AutomationProperties.SetName(InspectorCurrentAIProcessing, message);
         InspectorCurrentAIProcessing.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 

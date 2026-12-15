@@ -16,6 +16,7 @@ public sealed class Segment : INotifyPropertyChanged
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ProcessingRefs? Processing { get; set; }
     [JsonIgnore] public string TextProvider { get; set; } = "unknown";
     [JsonIgnore] public string NarrationProvider { get; set; } = "missing";
+    [JsonIgnore] public string ProviderCaption => ProviderDisplay.Marked(ProviderLabel);
     [JsonIgnore] public string ProviderLabel => "Text · " + SegmentProvider.Title(TextProvider) +
         (IsDescription ? "   Voice · " + SegmentProvider.Title(NarrationProvider) : "");
     private bool isActive;

@@ -113,15 +113,27 @@ class AnalysisCopyTests(unittest.TestCase):
         self.assertEqual(route(cfg, 'transcribe', youtube), 'gemini-developer')
         self.assertEqual(json.loads(manifest.read_text()), youtube)
 
-    def test_both_providers_use_only_the_same_reduced_file_for_analysis(self):
+    def test_openai_reads_original_and_gemini_reuses_saved_copy_after_switch(self):
         root, project = self.imported()
+        original = root / project['source']
         reduced = root / project['analysisCopy']['path']
-        self.assertFalse(project.get('useAnalysisCopy'))
-        video = engine.openai_media.Video(root, project, engine)
-        self.assertEqual(video.source, reduced)
-        data = video.read(dict(start_seconds=0, end_seconds=1, modalities=['frames', 'audio'], frames=dict(fps=1)))
-        self.assertTrue(data['frames'][0]['image_url'].startswith('data:image/jpeg;base64,'))
-        self.assertTrue(data['audio']['audio_url'].startswith('data:audio/wav;base64,'))
+        saved_copy = reduced.read_bytes()
+        Path(os.environ['VIDISTUDIO_CONFIG']).write_text(json.dumps({'openAIKeyValid': True}))
+        self.command('set-copy-playback', '--project', root, '--playback-copy', 'ai')
+        self.command('set-video-provider', '--project', root, '--project-provider', 'openai')
+        _, project = self.result()
+        self.assertTrue(project['useAnalysisCopy'])
+        for left, right in [(0, None), (0.5, 1.5)]:
+            with self.subTest(left=left, right=right):
+                video = engine.openai_media.Video(root, project, engine, left, right)
+                self.assertEqual(video.source, original)
+                data = video.read(dict(start_seconds=0, end_seconds=1, modalities=['frames', 'audio'], frames=dict(fps=1)))
+                self.assertTrue(data['frames'][0]['image_url'].startswith('data:image/jpeg;base64,'))
+                self.assertTrue(data['audio']['audio_url'].startswith('data:audio/wav;base64,'))
+        self.command('set-video-provider', '--project', root, '--project-provider', 'gemini-developer')
+        _, project = self.result()
+        self.assertTrue(project['useAnalysisCopy'])
+        self.assertEqual(reduced.read_bytes(), saved_copy)
         # Stop at the Files API boundary without uploading or fabricating a remote reply.
         def before_upload(client, path, progress):
             self.assertEqual(path, reduced)
@@ -129,6 +141,19 @@ class AnalysisCopyTests(unittest.TestCase):
         with patch.object(engine.gemini_adapter, 'ready_file', before_upload), self.assertRaises(engine.ProcessingCancelled):
             engine.reusable_video(root, project, None)
         self.assertNotIn('geminiVideo', project)
+        self.assertEqual(self.result()[1], project)
+
+    def test_mixed_tasks_ignore_preview_and_openai_requires_original(self):
+        root, project = self.imported()
+        reduced = root / project['analysisCopy']['path']
+        original = root / project['source']
+        self.assertNotIn('videoAnalysisProvider', project)
+        self.assertEqual(engine.openai_media.Video(root, project, engine).source, original)
+        self.assertEqual(engine.analysis_source(root, project), reduced)
+        original.rename(root / 'unavailable.mp4')
+        with self.assertRaisesRegex(ValueError, 'original video'):
+            engine.openai_media.Video(root, project, engine)
+        self.assertTrue(reduced.is_file())
         self.assertEqual(self.result()[1], project)
 
     def test_legacy_cloud_metadata_remains_readable_without_a_remote_request(self):

@@ -343,7 +343,7 @@ public sealed partial class SettingsDialog : Window
     private int voiceRequest;
     private bool closed;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
-    private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => Label; }
+    private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => ProviderDisplay.Marked(Label); }
     private sealed record PlaybackOption(string Id, string Label) { public override string ToString() => Label; }
     private readonly ProviderComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly VoiceComboBox voice = new() { Header = "Installed voice", HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -802,7 +802,7 @@ public sealed partial class SettingsDialog : Window
         var menu = MenuAccessKeys.Create();
         foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
         {
-            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create("Voices") };
+            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create(option.Id is "openai" or "gemini" ? option.Label : "Voices") };
             bool Available() => mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio");
             item.Click += (_, _) => { if (Available()) mode.SelectedItem = option; };
             menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = Available(); };

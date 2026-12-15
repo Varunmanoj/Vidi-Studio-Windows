@@ -270,13 +270,25 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Mac/ContentView.swift', 'openAIImport: openAIImport'),
             ('Windows/Views/NewProjectDialog.cs', 'item.Click += ChooseOpenAI;'),
             ('Windows/MainWindow.xaml.cs', 'IsSecondaryButtonEnabled = available'),
-            ('Mac/ProjectSourcesSettingsView.swift', 'LabeledContent("Video analysis provider", value: "Gemini")'),
+            ('Mac/ProjectSourcesSettingsView.swift', 'LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }'),
             ('Windows/Views/ProjectSourcesSettingsControl.cs', 'new TextBlock { Text = "Gemini"'),
             ('Mac/ProjectSourcesSettingsView.swift', '"project-video-provider"'),
             ('Windows/Views/ProjectSourcesSettingsControl.cs', '"project-video-provider"'),
             ('Windows/ViewModels/StudioViewModel.cs', 'ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra)'),
         ):
             self.mutated(path, token, '', 'Large local video imports must share the guarded OpenAI choice and analysis path')
+
+    def test_named_defaults_and_distinct_provider_icons(self):
+        for path, token in (
+            ("Mac/OpenAISettings.swift", "ProviderDisplay.inherited(studio.settings.localAIProvider)"),
+            ("Windows/Views/SettingsDialog.OpenAI.cs", "ProviderRouting.DefaultName(draft)"),
+            ("Mac/LanguageResults.swift", 'ProviderInformationRow(label: "Analysis provider"'),
+            ("Windows/MainWindow.LanguageResults.cs", 'AddProviderInfo(InspectorAIProcessingRows, "Analysis provider"'),
+            ("Mac/AIModelDisplay.swift", '("Gemini", "✦"), ("OpenAI", "◎")'),
+            ("Windows/Models/AIModelDisplay.cs", 'const string OpenAI = "◎"'),
+            ("Windows/Models/AIModelDisplay.cs", 'const string Gemini = "✦"'),
+        ):
+            self.mutated(path, token, '', "Missing provider label or icon")
 
     def test_creation_cannot_start_automatic_analysis(self):
         for path in ['Mac/StudioModel.swift', 'Windows/MainWindow.xaml.cs']:

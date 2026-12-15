@@ -169,6 +169,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     {
         if (project?.RequiresLocalYouTubePlayback == true && OnlineRequirements.PrivateYouTubeAnalysisCommand(command)) return false;
         var tasks = ProviderRouting.ForCommand(command, extra);
+        if (project?.IsYouTube == true && tasks.Length > 0 && !DeveloperKeyVerification.Accepts(Settings.Get("apiKey"))) return false;
         return tasks.Length > 0 && tasks.All(task => ProviderRouting.OpenAI(Settings.Data, project, task)
             ? ProviderRouting.Available(Settings.Data, task)
             : ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any());
@@ -724,6 +725,12 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             return false;
         }
         var tasks = ProviderRouting.ForCommand(command, extra);
+        if (project?.IsYouTube == true && tasks.Length > 0 && !DeveloperKeyVerification.Accepts(Settings.Get("apiKey")))
+        {
+            Status = "Verify the Gemini API key in Settings > AI to generate YouTube results.";
+            if (throwOnProcessingError) throw new ProcessingException(Status);
+            return false;
+        }
         var required = OnlineRequirements.Services(command, project, Settings, extra);
         if (tasks.Any(task => ProviderRouting.OpenAI(Settings.Data, project, task) && !ProviderRouting.Available(Settings.Data, task))) {
             Status = ConnectivityService.Shared.Reason(OnlineService.OpenAI) ?? "Verify the OpenAI key and select a supported model in Settings > AI.";

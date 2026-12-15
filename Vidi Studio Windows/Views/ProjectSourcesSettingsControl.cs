@@ -139,12 +139,15 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                 {
                     var value = new TextBlock { Text = "Gemini", TextWrapping = TextWrapping.Wrap, ContextFlyout = null };
                     AutomationProperties.SetAutomationId(value, "youtube-video-provider");
-                    SettingsDialog.CompactRow(providers, "Video analysis provider", value, true);
+                    var fixedProvider = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                    fixedProvider.Children.Add(MenuIcons.Create("Gemini"));
+                    fixedProvider.Children.Add(value);
+                    SettingsDialog.CompactRow(providers, "Video analysis provider", fixedProvider, true);
                     AutomationProperties.SetName(value, "Video analysis provider, Gemini");
                 }
                 else
                 {
-                    SettingsDialog.AIChoice[] choices = [new("default", "Use global settings"), new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
+                    SettingsDialog.AIChoice[] choices = [new("default", ProviderRouting.DefaultName(editor.Model.Settings.Data)), new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
                     SettingsDialog.ProviderChoice(providers, "Video analysis provider", "project-video-provider",
                         project.VideoAnalysisProvider ?? "default", choices, async id =>
                         {
@@ -152,6 +155,13 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                             try { await scoped.RunAsync("set-video-provider", new[] { "--project-provider", id }); }
                             finally { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }
                         }, canSelect: id => id == "default" || ProviderRouting.CanSelect(editor.Model.Settings.Data, editor.Model.Settings.Get("apiKey"), id));
+                    if (project.VideoAnalysisProvider is null or "default")
+                        foreach (var (task, title) in ProviderRouting.Tasks.Take(3))
+                        {
+                            var name = ProviderRouting.AnalysisLabel(editor.Model.Settings.Data, project, task);
+                            if (name.EndsWith(" (task override)", StringComparison.Ordinal))
+                                Row(providers, title, ProviderDisplay.Marked(name), name);
+                        }
                 }
                 body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "AI Processing", Content = providers,
                     IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));

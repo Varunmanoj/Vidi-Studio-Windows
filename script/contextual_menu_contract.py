@@ -353,7 +353,7 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
         if not re.search(r'ProviderChoice\([^,]+, [^,]+, "' + name + '"', windows):
             raise ValueError("Windows provider choice missing its menu: " + name)
     for source, required in (
-        (mac, ('Picker(title, selection: selection)', '.contextMenu {', 'Toggle(item.1, systemImage: icon',
+        (mac, ('Picker(title, selection: selection)', '.contextMenu {', 'Toggle(item.1, systemImage: symbol(item)',
                'value == item.0', 'guard enabled, canSelect(next)', 'if checked { selection.wrappedValue = item.0 }',
                '.disabled(!enabled || !canSelect(item.0))', '.selectionDisabled(!canSelect(option.0))',
                'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',

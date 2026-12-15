@@ -394,7 +394,7 @@ public sealed partial class MainWindow
                 .Select(id => new Models.OutputLanguage(id, DesktopCommandTitle("projects-source-" + id)));
             var languageOptions = new[] { new Models.OutputLanguage("all", "All Languages") }.Concat(Model.ProjectFilterLanguages);
             var providerOptions = Model.ProjectFilterAIProviders
-                .Select(id => new Models.OutputLanguage(id, Models.SavedAIProcessing.ProviderTitle(id)));
+                .Select(id => new Models.OutputLanguage(id, Models.ProviderDisplay.Marked(Models.SavedAIProcessing.ProviderTitle(id))));
             var sortOptions = new[] { "opened", "name", "duration", "type" }
                 .Select(id => new Models.OutputLanguage(id, DesktopCommandTitle("projects-sort-" + id)));
             var source = Picker("Source", sourceOptions, gallerySourceFilter);
@@ -441,7 +441,8 @@ public sealed partial class MainWindow
                 var submenu = new MenuFlyoutSubItem { Text = label, Icon = Views.MenuIcons.Create(icon) };
                 foreach (var option in (Models.OutputLanguage[])picker.ItemsSource)
                 {
-                    var item = new ToggleMenuFlyoutItem { Text = option.Title, Icon = Views.MenuIcons.Create(optionIcon(option)) };
+                    var title = label == "AI Provider" ? Models.SavedAIProcessing.ProviderTitle(option.Id) : option.Title;
+                    var item = new ToggleMenuFlyoutItem { Text = title, Icon = Views.MenuIcons.Create(label == "AI Provider" ? title : optionIcon(option)) };
                     menu.Opening += (_, _) => item.IsChecked = Equals(picker.SelectedItem, option);
                     item.Click += (_, _) => picker.SelectedItem = option;
                     submenu.Items.Add(item);
@@ -780,7 +781,7 @@ public sealed partial class MainWindow
         OverviewProcessingRows.Children.Clear();
         if (index == 4)
             foreach (var (label, value) in p.OverviewProcessing())
-                AddInfo(OverviewProcessingRows, label, value, value);
+                AddProviderInfo(OverviewProcessingRows, label, value, value);
         OverviewTranscript.Children.Clear();
         AddInfo(OverviewTranscript, "Spoken transcript segments", overview.Transcript.Count.ToString("N0"));
         AddInfo(OverviewTranscript, "Transcript characters", overview.Transcript.Sum(row => new StringInfo(row.Text).LengthInTextElements).ToString("N0"));

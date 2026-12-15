@@ -333,8 +333,10 @@ def execute(args,root,p,e):
                 with tempfile.NamedTemporaryFile(suffix='.jpg',delete=False) as temporary:
                     frame=Path(temporary.name)
                 try:
-                    e.run([e.tool('ffmpeg'),'-y','-v','error','-ss',str(args.timestamp),'-i',e.analysis_source(root,p),'-frames:v','1',frame])
-                    if isinstance(client, e.openai_adapter.Client):
+                    openai = isinstance(client, e.openai_adapter.Client)
+                    source = e.openai_media.original_source(root, p, e) if openai else e.analysis_source(root, p)
+                    e.run([e.tool('ffmpeg'),'-y','-v','error','-ss',str(args.timestamp),'-i',source,'-frames:v','1',frame])
+                    if openai:
                         schema = dict(type='object', properties={'screenText': dict(type='string')})
                         raw = client.respond(prompt, pair['system_instruction'], image=frame.read_bytes(), schema=schema)
                     else:

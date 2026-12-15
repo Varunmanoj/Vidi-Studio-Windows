@@ -509,7 +509,7 @@ public sealed partial class MainWindow : Window
             (available ? "" : "\n\nCheck the OpenAI key, models and connection in Settings > AI.");
         var dialog = new ContentDialog {
             Title = "Video Is Too Large for Gemini", Content = DialogMessage(message),
-            PrimaryButtonText = copy, SecondaryButtonText = openAI, IsSecondaryButtonEnabled = available,
+            PrimaryButtonText = copy, SecondaryButtonText = Models.ProviderDisplay.OpenAI + " " + openAI, IsSecondaryButtonEnabled = available,
             CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
         };
         var menu = new MenuFlyout();
@@ -521,7 +521,7 @@ public sealed partial class MainWindow : Window
             menu.Items.Add(item);
         }
         Add(copy, "regenerate-ai-copy", ContentDialogResult.Primary, true);
-        Add(openAI, "AI Processing", ContentDialogResult.Secondary, available);
+        Add(openAI, openAI, ContentDialogResult.Secondary, available);
         dialog.ContextFlyout = menu;
         var result = await Views.WindowedDialog.ShowAsync(dialog, this, 720, 350);
         return (result == ContentDialogResult.None ? choice : result) switch {

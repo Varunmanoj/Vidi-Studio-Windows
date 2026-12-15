@@ -71,6 +71,19 @@ internal static class ProviderRouting
             return p.VideoAnalysisProvider == "openai";
         return LocalOpenAI(data, task);
     }
+    internal static string DefaultName(JsonObject data) =>
+        ProviderDisplay.Inherited(SettingsStore.GetString(data["localAIProvider"], "gemini-developer"));
+
+    internal static string AnalysisLabel(JsonObject data, StudioProject project, string kind)
+    {
+        if (!Local(project)) return "Gemini";
+        var task = kind == "descriptions" ? "audio_descriptions" : kind;
+        var name = OpenAI(data, project, task) ? "OpenAI" : "Gemini";
+        if (project.VideoAnalysisProvider is "gemini-developer" or "openai") return name;
+        return LocalOpenAI(data, task) != (SettingsStore.GetString(data["localAIProvider"]) == "openai")
+            ? name + " (task override)" : DefaultName(data);
+    }
+
     internal static bool NeedsGeminiCopy(JsonObject data, StudioProject project, string command, IEnumerable<string>? args)
     {
         if (!Local(project) || !OnlineRequirements.VideoAICommand(command) ||

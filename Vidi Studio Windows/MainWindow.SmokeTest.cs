@@ -213,7 +213,7 @@ public sealed partial class MainWindow
                     var dialog = await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     if (!cloud)
                     {
-                        var option = FindButton(dialog, "Use OpenAI");
+                        var option = FindButton(dialog, "◎ Use OpenAI");
                         if (option == null || option.IsEnabled != OpenAIKeyVerification.Ready(Model.Settings.Data) ||
                             option.ContextFlyout is not MenuFlyout actions ||
                             actions.Items.Single() is not MenuFlyoutItem { Text: "Use OpenAI", Icon: not null } action ||
@@ -244,7 +244,7 @@ public sealed partial class MainWindow
             try
             {
                 var dialog = await prompt.Task.WaitAsync(TimeSpan.FromSeconds(10));
-                if (FindButton(dialog, "Use OpenAI Instead") is not { IsEnabled: false } ||
+                if (FindButton(dialog, "◎ Use OpenAI Instead") is not { IsEnabled: false } ||
                     FindButton(dialog, "Create Smaller AI Copy") is not { IsEnabled: true } ||
                     dialog.ContextFlyout is not MenuFlyout actions || actions.Items.Count != 2 ||
                     actions.Items[1] is not MenuFlyoutItem { IsEnabled: false, Icon: not null })
@@ -299,6 +299,32 @@ public sealed partial class MainWindow
                 Model.Project = Models.StudioProject.Load(Path.GetDirectoryName(sourceManifest)!);
                 if (!Model.Project.IsYouTube) throw new InvalidOperationException("YouTube test project failed to load.");
                 await CheckProjectSettings(true);
+                if (!DeveloperKeyVerification.Accepts(Model.Settings.Get("apiKey")))
+                {
+                    var previousTab = Section.SelectedIndex;
+                    try
+                    {
+                        foreach (var (tab, importCommand, aiCommand) in new[]
+                        {
+                            (0, "import-transcript", "transcribe"),
+                            (1, "import-summary", "generate-summary"),
+                            (2, "import-descriptions", "generate-ad-cues"),
+                            (3, "import-ad-audio", "analyze")
+                        })
+                        {
+                            Section.SelectedIndex = tab;
+                            UpdateDesktopMenuStates();
+                            if (Model.CanUse(aiCommand) || CanRunDesktopCommand(aiCommand))
+                                throw new InvalidOperationException("YouTube AI without Gemini was enabled for " + aiCommand);
+                            if (tab is 0 or 2 && (Model.CanUse(tab == 0 ? "reanalyze-transcript-segment" : "reanalyze-segment") ||
+                                CanRunDesktopCommand("reanalyze-selection")))
+                                throw new InvalidOperationException("YouTube reanalysis without Gemini was enabled.");
+                            if (!CanRunDesktopCommand(importCommand) || !CanRunDesktopCommand("import-assets"))
+                                throw new InvalidOperationException("Missing manual YouTube import " + importCommand);
+                        }
+                    }
+                    finally { Section.SelectedIndex = previousTab; }
+                }
             }
             finally
             {
@@ -2096,7 +2122,8 @@ public sealed partial class MainWindow
                     var provider = Picker("AI Provider");
                     var sort = Picker("Sort by");
                     var options = (Models.OutputLanguage[])provider.ItemsSource;
-                    if (!menuOptions.Select(option => option.Text).SequenceEqual(options.Select(option => option.Title)) ||
+                    if (!menuOptions.Select(option => option.Tag as string).SequenceEqual(options.Select(option => option.Id)) ||
+                        !menuOptions.Select(option => Models.ProviderDisplay.Marked(option.Text)).SequenceEqual(options.Select(option => option.Title)) ||
                         (provider.SelectedItem as Models.OutputLanguage)?.Id != Model.AIProviderFilter ||
                         (sort.SelectedItem as Models.OutputLanguage)?.Id != Model.ProjectSort ||
                         !((Models.OutputLanguage[])sort.ItemsSource).Select(option => option.Title).SequenceEqual(
@@ -2524,7 +2551,7 @@ public sealed partial class MainWindow
                     fields.Contains("Created with · Transcript") != (section is 0 or 3 or 4) ||
                     fields.Contains("Created with · Audio Descriptions") != (section is 2 or 3 or 4) ||
                     (!withSegments && selectedSegmentHistory.Children.Count != 0) ||
-                    (section != 1 && !fields.Any(t => t.Contains("OpenAI · ") && t.Contains(" segment"))))
+                    (section != 1 && !fields.Any(t => t.Contains("◎ OpenAI · ") && t.Contains(" segment"))))
                     throw new InvalidOperationException($"Processing inspector is not scoped to tab {section} or displays an internal ID.");
                 if (section == 4)
                 {
@@ -2585,7 +2612,7 @@ public sealed partial class MainWindow
         {
             Section.SelectedIndex = section;
             RefreshLanguagePanel();
-            if (!HasValue("Gemini (earlier version)"))
+            if (!HasValue("✦ Gemini (earlier version)"))
                 throw new InvalidOperationException("The inspector must default earlier AI results to Gemini.");
         }
         Section.SelectedIndex = 0;
@@ -2596,11 +2623,11 @@ public sealed partial class MainWindow
             "--result-id", Model.Project!.ActiveResultID("transcript"), "--ai-task", "text", "--ai-provider", "gemini-developer"
         }, throwOnProcessingError: true);
         RefreshLanguagePanel();
-        if (!HasValue("Gemini Developer API (assigned)"))
+        if (!HasValue("✦ Gemini Developer API (assigned)"))
             throw new InvalidOperationException("The assigned provider did not appear after saving.");
         Section.SelectedIndex = 1;
         RefreshLanguagePanel();
-        if (HasValue("Gemini Developer API (assigned)"))
+        if (HasValue("✦ Gemini Developer API (assigned)"))
             throw new InvalidOperationException("Transcript attribution leaked into the Summary tab.");
         Section.SelectedIndex = originalSection;
         RefreshLanguagePanel();

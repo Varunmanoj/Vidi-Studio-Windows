@@ -667,10 +667,10 @@ public sealed class NewProjectDialog : ContentDialog
         if (!asCloud)
         {
             const string title = "Use OpenAI";
-            var button = new Button { Content = title, IsEnabled = available };
+            var button = new Button { Content = Models.ProviderDisplay.OpenAI + " " + title, IsEnabled = available };
             AutomationProperties.SetName(button, title);
             var menu = new MenuFlyout();
-            var item = new MenuFlyoutItem { Text = title, Icon = MenuIcons.Create("AI Processing"), IsEnabled = available };
+            var item = new MenuFlyoutItem { Text = title, Icon = MenuIcons.Create(title), IsEnabled = available };
             menu.Items.Add(item);
             button.ContextFlyout = menu;
             void ChooseOpenAI(object sender, RoutedEventArgs e)

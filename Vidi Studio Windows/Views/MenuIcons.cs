@@ -5,7 +5,18 @@ namespace Vidi_Studio_Windows.Views;
 
 public static class MenuIcons
 {
-    public static FontIcon Create(string action) => new()
+    public static FontIcon Create(string action) => action switch
+    {
+        "Gemini" or "Gemini Developer API" or "Gemini Voices" or "Use default (Gemini)" or "Browse Gemini Files…" or "gemini-files-browser" =>
+            Provider(Models.ProviderDisplay.Gemini),
+        "OpenAI" or "OpenAI Voices" or "Use default (OpenAI)" or "Use OpenAI" or "Use OpenAI Instead" =>
+            Provider(Models.ProviderDisplay.OpenAI),
+        _ => Standard(action)
+    };
+
+    private static FontIcon Provider(string mark) => new() { FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 16, Glyph = mark };
+
+    private static FontIcon Standard(string action) => new()
     {
         FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16,
         Glyph = action switch

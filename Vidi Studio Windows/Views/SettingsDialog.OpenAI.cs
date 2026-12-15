@@ -35,6 +35,7 @@ internal sealed partial class ProviderComboBox : ComboBox
     private void SetAvailability(ComboBoxItem row, object item)
     {
         row.IsEnabled = CanSelect?.Invoke(item) != false;
+        if (item is SettingsDialog.AIChoice choice) AutomationProperties.SetName(row, choice.Label);
         var reason = row.IsEnabled ? "" : "Check the provider key and model access in Settings > AI.";
         AutomationProperties.SetHelpText(row, reason);
         ToolTipService.SetToolTip(row, row.IsEnabled ? null : reason);
@@ -48,7 +49,7 @@ public sealed partial class SettingsDialog
 
     internal sealed record AIChoice(string Id, string Label)
     {
-        public override string ToString() => Label;
+        public override string ToString() => Models.ProviderDisplay.Marked(Label);
     }
 
     internal static ProviderComboBox ProviderChoice(StackPanel group, string label, string id, string selected,
@@ -78,7 +79,7 @@ public sealed partial class SettingsDialog
         foreach (var choice in choices)
         {
             var item = new ToggleMenuFlyoutItem { Text = choice.Label, Tag = id + "-" + choice.Id,
-                Icon = new FontIcon { Glyph = "\uE945" } };
+                Icon = MenuIcons.Create(choice.Id is "openai" or "gemini" or "gemini-developer" or "default" ? choice.Label : "AI Processing") };
             item.Click += (_, _) => { if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice; };
             menu.Opening += (_, _) => {
                 item.IsEnabled = field.IsEnabled && Allowed(choice);
@@ -115,7 +116,7 @@ public sealed partial class SettingsDialog
             throw new InvalidOperationException("Missing local project provider picker.");
         if (AutomationProperties.GetName(field) != "Video analysis provider" || field.ActualWidth < 1 || field.ActualHeight < 1 ||
             field.SelectedItem is not AIChoice { Id: "default" } ||
-            !field.Items.OfType<AIChoice>().Select(choice => choice.Label).SequenceEqual(new[] { "Use global settings", "Gemini", "OpenAI" }) ||
+            !field.Items.OfType<AIChoice>().Select(choice => choice.Label).SequenceEqual(new[] { ProviderRouting.DefaultName(model.Settings.Data), "Gemini", "OpenAI" }) ||
             field.ContextFlyout is not MenuFlyout menu || menu.Items.Count != 3 ||
             menu.Items.Any(item => item is not ToggleMenuFlyoutItem { Icon: not null }))
             throw new InvalidOperationException("Project provider did not inherit settings or expose its three choices.");
@@ -172,7 +173,19 @@ public sealed partial class SettingsDialog
         VerifyGeminiGroupsForSmokeTest();
         var providerPicker = Picker("local-ai-provider");
         VerifyMenu(providerPicker, 2);
-        foreach (var (id, _) in ProviderRouting.Tasks) VerifyMenu(Picker("local-provider-" + id), 3);
+        foreach (var (id, _) in ProviderRouting.Tasks)
+        {
+            var taskPicker = Picker("local-provider-" + id);
+            VerifyMenu(taskPicker, 3);
+            var labels = taskPicker.Items.OfType<AIChoice>().Select(choice => choice.Label).ToArray();
+            var menu = (MenuFlyout)taskPicker.ContextFlyout;
+            if (labels[0] != ProviderRouting.DefaultName(draft) ||
+                !menu.Items.OfType<ToggleMenuFlyoutItem>().Select(item => item.Text).SequenceEqual(labels) ||
+                menu.Items[1] is not ToggleMenuFlyoutItem { Icon: FontIcon { Glyph: "✦" } } ||
+                menu.Items[2] is not ToggleMenuFlyoutItem { Icon: FontIcon { Glyph: "◎" } } ||
+                taskPicker.Items[0].ToString() != Models.ProviderDisplay.Marked(labels[0]))
+                throw new InvalidOperationException("Stale default or missing provider icons for " + id);
+        }
         if (!providerPicker.Focus(FocusState.Keyboard)) throw new InvalidOperationException("Provider picker cannot receive keyboard focus.");
         async Task CheckRows(ComboBox field, Func<object, bool> allowed)
         {
@@ -361,16 +374,25 @@ public sealed partial class SettingsDialog
         AIChoice[] names = [new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
         var providerFields = new List<ProviderComboBox>();
         void RefreshProviders() { foreach (var picker in providerFields) picker.RefreshChoices(); }
-        providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
-            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
-            id => { draft["localAIProvider"] = id; RefreshProviders(); }, canSelect: id => CanSelectProvider(id)));
         draft["localProviderOverrides"] ??= new JsonObject();
         var overrides = draft["localProviderOverrides"]!.AsObject();
-        foreach (var (task, label) in ProviderRouting.Tasks)
-            providerFields.Add(ProviderChoice(providers, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
-                names.Prepend(new AIChoice("default", "Use default")), id => {
-                    if (id == "default") overrides.Remove(task); else overrides[task] = id;
-                }, canSelect: id => CanSelectProvider(id, task)));
+        var taskRows = new StackPanel();
+        providers.Children.Add(GeminiRowDivider());
+        providers.Children.Add(taskRows);
+        providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
+            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
+            id => { draft["localAIProvider"] = id; BuildTaskChoices(); RefreshProviders(); }, canSelect: id => CanSelectProvider(id)));
+        void BuildTaskChoices()
+        {
+            taskRows.Children.Clear();
+            providerFields.RemoveRange(1, providerFields.Count - 1);
+            foreach (var (task, label) in ProviderRouting.Tasks)
+                providerFields.Add(ProviderChoice(taskRows, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
+                    names.Prepend(new AIChoice("default", ProviderRouting.DefaultName(draft))), id => {
+                        if (id == "default") overrides.Remove(task); else overrides[task] = id;
+                    }, canSelect: id => CanSelectProvider(id, task)));
+        }
+        BuildTaskChoices();
 
         var models = new StackPanel { Spacing = 12 };
         panel.Children.Add(models);
@@ -573,7 +595,7 @@ public sealed partial class SettingsDialog
         var rows = new StackPanel { Spacing = 8, Visibility = Visibility.Collapsed };
         openAIVoiceRows = rows;
         panel.Children.Add(rows);
-        rows.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = "OpenAI Voices", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }));
+        rows.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = Models.ProviderDisplay.Marked("OpenAI Voices"), FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }));
         rows.Children.Add(new TextBlock { Text = "OpenAI voices are AI-generated.", TextWrapping = TextWrapping.Wrap });
         var ready = CanSelectProvider("openai", "tts_audio");
         if (!ready) rows.Children.Add(new TextBlock { Text = "Verify your OpenAI API key in Settings > AI.", TextWrapping = TextWrapping.Wrap });

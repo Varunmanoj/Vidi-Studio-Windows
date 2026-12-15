@@ -351,4 +351,8 @@ The combined menu and UI checks verify the picker menu contracts, status layout 
 
 ### Large local videos
 
-**Use OpenAI** at import selects the provider only. The **Video analysis provider** picker under **Open Project Settings… → AI Processing** offers **Use global settings**, **Gemini** and **OpenAI** with checked, key-aware context choices for local videos. YouTube displays Gemini as text with no change command. When a Gemini request needs a smaller copy, the prompt offers **Create Smaller AI Copy**, **Use OpenAI Instead** and **Cancel**. Native buttons and icon-bearing context actions use the same guards. Use Tab and Space or the native context menu. Escape cancels.
+**Use OpenAI** at import selects the provider only. The **Video analysis provider** picker under **Open Project Settings… → AI Processing** offers **Use default (Gemini)** or **Use default (OpenAI)**, **Gemini** and **OpenAI** with checked, key-aware context choices for local videos. YouTube displays Gemini as text with no change command. When a Gemini request needs a smaller copy, the prompt offers **Create Smaller AI Copy**, **Use OpenAI Instead** and **Cancel**. Native buttons and icon-bearing context actions use the same guards. Use Tab and Space or the native context menu. Escape cancels.
+
+### Provider labels and keyless imports
+
+Mac and Windows show a sparkle for Gemini and concentric circles for OpenAI beside the provider name. The default choice names the inherited provider in the picker and checked context menu. Analysis provider is read-only in the inspector and separate from Created with. YouTube creation and manual imports remain available without Gemini. AI generation, regeneration and re-analysis require Gemini from buttons, keyboard commands and menus. Finished-text narration follows its own voice setting.

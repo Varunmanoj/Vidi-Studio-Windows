@@ -106,6 +106,16 @@ def validate(source):
     ):
         for token in tokens:
             require(path, token, 'AI provider settings or segment history lost a required element: ' + token)
+    for path, token in (
+        ("Mac/OpenAISettings.swift", "ProviderDisplay.inherited(studio.settings.localAIProvider)"),
+        ("Windows/Views/SettingsDialog.OpenAI.cs", "ProviderRouting.DefaultName(draft)"),
+        ("Mac/LanguageResults.swift", 'ProviderInformationRow(label: "Analysis provider"'),
+        ("Windows/MainWindow.LanguageResults.cs", 'AddProviderInfo(InspectorAIProcessingRows, "Analysis provider"'),
+        ("Mac/AIModelDisplay.swift", '("Gemini", "✦"), ("OpenAI", "◎")'),
+        ("Windows/Models/AIModelDisplay.cs", 'const string OpenAI = "◎"'),
+        ("Windows/Models/AIModelDisplay.cs", 'const string Gemini = "✦"'),
+    ):
+        require(path, token, "Missing provider label or icon")
     for path in ("Mac/LanguageResults.swift", "Windows/MainWindow.LanguageResults.cs"):
         require(path, '"Created with · "', 'Inspector must identify saved processing')
         if 'Next run' in source[path] or 'nextrun(' in source[path].lower():
@@ -316,8 +326,8 @@ def validate(source):
             '"--openai-original"', 'needsGeminiCopy(command, project: target, extra: extra)', '"Use OpenAI Instead"',
             'execute(switchProvider ? "set-video-provider" : "regenerate-ai-copy"', 'execute(command, extra: extra, project: updated']),
         ('Mac/ContentView.swift', ['openAIImport: openAIImport', 'if processingLargeVideo { studio.cancelCurrentOperation() }']),
-        ('Mac/ProjectSourcesSettingsView.swift', ['if project.isYouTubeURLProject {', 'LabeledContent("Video analysis provider", value: "Gemini")', '"youtube-video-provider"', '"project-video-provider"', '"Use global settings"', '"set-video-provider"']),
-        ('Windows/Views/ProjectSourcesSettingsControl.cs', ['if (project.IsYouTube)', 'new TextBlock { Text = "Gemini"', '"youtube-video-provider"', '"project-video-provider"', '"Use global settings"', '"set-video-provider"']),
+        ('Mac/ProjectSourcesSettingsView.swift', ['ProviderDisplay.inherited(appSettings.localAIProvider)', 'if project.isYouTubeURLProject {', 'LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }', '"youtube-video-provider"', '"project-video-provider"', '"set-video-provider"']),
+        ('Windows/Views/ProjectSourcesSettingsControl.cs', ['ProviderRouting.DefaultName(editor.Model.Settings.Data)', 'if (project.IsYouTube)', 'new TextBlock { Text = "Gemini"', '"youtube-video-provider"', '"project-video-provider"', '"set-video-provider"']),
         ('Windows/Views/NewProjectDialog.cs', ['"Use OpenAI"', 'button.ContextFlyout = menu;',
             'button.Click += ChooseOpenAI;', 'item.Click += ChooseOpenAI;', 'OpenAIKeyVerification.Ready(settings.Data)']),
         ('Windows/MainWindow.xaml.cs', ['"--openai-original"', '"Use OpenAI Instead"', 'dialog.VideoChoice)', 'IsSecondaryButtonEnabled = available']),

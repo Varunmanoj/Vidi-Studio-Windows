@@ -3389,6 +3389,8 @@ def write_video_project(args, root, info, video, duration, *, reducing):
     else:
         shutil.copy2(args.video,root/source)
     p=dict(schemaVersion=2,id=str(uuid.uuid4()),name=args.video.stem,source=source,duration=duration,width=video.get('width',0),height=video.get('height',0),hasAudio=any(s['codec_type']=='audio' for s in streams),createdAt=time.time(),updatedAt=time.time(),thumbnails=[],transcript=[],summary='',cues=[],exports=[],exportMediaInfo={},status='Imported',transcriptGenerated=False,summaryGenerated=False,descriptionsGenerated=False)
+    if getattr(args, 'openai_original', False):
+        p['videoAnalysisProvider'] = provider_policy.OPENAI
     if reducing:
         info['format']['filename'] = source
         p['analysisCopy'] = encode_analysis_copy(root, p)
@@ -3405,8 +3407,9 @@ def main():
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
     parser.add_argument('--openai-original', action='store_true')
+    parser.add_argument('--project-provider', choices=['default', provider_policy.GEMINI, provider_policy.OPENAI])
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-openai-key','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=['gemini-files','gemini-files-delete','set-video-provider','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-openai-key','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
@@ -3507,6 +3510,22 @@ def main():
     if args.command in ('copy-results', 'translate-results'):
         language_results.validate_copy_languages(json.loads(args.input.read_text(encoding='utf-8')), translating=args.command == 'translate-results')
     with project_settings_snapshot(), project_lock(root):
+        if args.command == 'set-video-provider':
+            # Change exactly one preference under the project lock, without migrating
+            # older manifests, capturing new language results or marking work as AI.
+            manifest = root / 'project.json'
+            saved = json.loads(manifest.read_text(encoding='utf-8'))
+            if not provider_policy.local_video(saved) or not args.project_provider:
+                raise ValueError('Select a provider for a local video project.')
+            if args.project_provider == 'default':
+                saved.pop('videoAnalysisProvider', None)
+            else:
+                if args.project_provider == provider_policy.OPENAI and config().get('openAIKeyValid') is not True:
+                    raise ValueError('Verify the OpenAI API key in Settings > AI.')
+                saved['videoAnalysisProvider'] = args.project_provider
+            atomic_json(manifest, saved)
+            emit('Video analysis provider saved', project=str(root), progress=1)
+            return
         p=migrate_project_schema(root,json.loads((root/'project.json').read_text()))
         if args.command in youtube_metadata.ANALYSIS_COMMANDS and youtube_metadata.is_private(p):
             raise ValueError(youtube_metadata.PRIVATE_ANALYSIS_MESSAGE)

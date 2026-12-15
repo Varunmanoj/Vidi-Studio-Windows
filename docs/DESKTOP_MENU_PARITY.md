@@ -351,4 +351,4 @@ The combined menu and UI checks verify the picker menu contracts, status layout 
 
 ### Large local videos
 
-The **Use OpenAI and Analyze** button and its icon-bearing context menu share availability and activation. Tab to the button and press Space, or invoke its native context menu. Escape cancels without changing providers. The choice requires a verified key, connectivity and supported OpenAI models for the complete analysis. It is scoped to the local size warning.
+**Use OpenAI** at import selects the provider only. The **Video analysis provider** picker under **Open Project Settings… → AI Processing** offers **Use global settings**, **Gemini** and **OpenAI** with checked, key-aware context choices for local videos. YouTube displays Gemini as text with no change command. When a Gemini request needs a smaller copy, the prompt offers **Create Smaller AI Copy**, **Use OpenAI Instead** and **Cancel**. Native buttons and icon-bearing context actions use the same guards. Use Tab and Space or the native context menu. Escape cancels.

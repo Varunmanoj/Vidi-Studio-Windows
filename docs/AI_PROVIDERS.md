@@ -67,7 +67,7 @@ Settings and the inspector show readable names such as **Gemini 3.5 Transcribe**
 
 ## Change just one section
 
-1. In a local project, choose the language and saved version. Note the current task choice. In **Settings → AI → Local video providers**, change only **Transcription** or **Audio descriptions**. Confirm the task selection in Settings and close the window.
+1. In a local project, choose the language and saved version. Set **Video analysis provider** to **Use global settings** in **Open Project Settings…** before testing individual task overrides. Note the current task choice. In **Settings → AI → Local video providers**, change only **Transcription** or **Audio descriptions**. Confirm the task selection in Settings and close the window.
 2. Open the row, or choose **Project → Segments → Re-Analyze a Video Section** with **Command-Option-R** on Mac or **Ctrl-Alt-R** on Windows. Verify the start and end. Add a **Re-analysis hint** if useful. **Read Frame Text** has its own provider.
 3. Choose **Re-Analyze This Segment**. Compare the new range and any adjusted neighbours with the previous saved result. Select each affected row in Edit mode. The author of the text, the timing provider and the voice can differ. Unchanged rows keep their earlier attribution. Regenerate audio for changed text.
 4. In **View**, open **Filter Transcript…**, **Filter Descriptions…** or **Filter AD Transcript…** and choose **Text provider** or **Narration provider**. Choose **Clear Filter** when done. A project may match multiple providers in All Projects.
@@ -92,8 +92,21 @@ Run the following checks in each desktop checkout with the sibling repository pr
 6. On Windows use an installed Debug package. Run `script/test-windows-ui.ps1 -Platform ARM64 -AppDirectory <installed-directory> -RequirePackage -FrozenEngine -NativeProviders` separately with `-GallerySettingsOnly`, `-DialogsOnly` and `-ContextMenusOnly`. Substitute the installed architecture. For `-ProviderHistory <folder>`, supply the earlier generated projects in `mac` and `windows` subdirectories and a real short OpenAI project in `short` with transcript, summary, descriptions and at least one OpenAI-voiced cue. Use copies. The checks need no provider keys.
 7. For a Store release, back up a library from the previous Store build. Record the package identity and app data locations. Update via the Store on that machine, then check discovery, playback, project language, earlier provider and model details, search, mixed re-analysis, undo, export and reopening after restart. Compare unchanged results and media with the backup. Local package registration and release-tag checks are separate from this Store upgrade test.
 
+## Check the provider for a YouTube project
+
+1. Choose **Open Project Settings…** for the YouTube project.
+2. In **AI Processing**, read **Video analysis provider**. Gemini appears as text without a picker or change menu, even with a local playback file or imported audio. Voices for finished narration are separate.
+
+## Choose a provider for one local project
+
+1. Select the project and choose **Open Project Settings…**. In **AI Processing**, open **Video analysis provider**. The context menu offers the same choices.
+2. Choose **Use global settings** to follow **Settings → AI → Local video providers**, including per-task choices. Projects without a saved preference use this option automatically. With no global preferences, the default is Gemini.
+3. Choose **Gemini** or **OpenAI** to use that provider for this project's transcription, summary, audio descriptions and segment re-analysis. Verify the corresponding key under **Settings → AI** if a provider is disabled. The preference travels with the project. Keys stay on the computer.
+4. Close Settings. Changing providers preserves existing results and their labels. It leaves other projects, text tools, narration and YouTube processing unchanged. Generate or regenerate only the results you want.
+
 ## Local videos over 2 GB
 
-For a local video over Gemini’s 2 GB limit, choose **Use OpenAI and Analyze** in **Video Is Too Large**, then choose **Create Project**. Opening a file directly skips the Create Project step. The button and its context menu require a verified OpenAI key, compatible models and an internet connection. If disabled, check **Settings → AI**. To stay with Gemini, choose **Create Smaller AI Copy** or **Choose a Smaller Video**.
-
-Successful creation makes OpenAI the local default and resets the transcription, summary and audio description overrides to **Use default**. Analysis runs on the original without a smaller copy and may incur API charges. Importing existing work skips automatic generation. YouTube processing, narration and explicit overrides for other tasks stay unchanged. Cancelling before creation keeps your previous settings. If all three tasks already use OpenAI and it is available, the file opens normally without the warning or automatic generation. Before switching a large original back to Gemini, choose **Project → Create Smaller AI Copy**.
+1. Select a local video over Gemini’s 2 GB limit. Choose **Use OpenAI** and then **Create Project**. Direct opening skips the second step. If every video task already uses verified OpenAI, the warning is skipped. The project keeps the original and selects OpenAI for video analysis. Creation makes no analysis requests.
+2. To keep using Gemini at import, choose **Create Smaller AI Copy** or **Choose a Smaller Video**. Cancel leaves the project uncreated.
+3. If you select Gemini later and the project needs a smaller copy, the warning appears when you generate, regenerate or re-analyze. Choose **Create Smaller AI Copy** to prepare a local copy and continue with Gemini. The original remains available for playback and export.
+4. Alternatively, choose **Use OpenAI Instead** to save OpenAI for this project and continue the requested operation. Check the OpenAI key, selected models and connection if disabled. **Cancel** stops before changing providers or starting the request. Once a usable smaller copy exists, Gemini can reuse it.

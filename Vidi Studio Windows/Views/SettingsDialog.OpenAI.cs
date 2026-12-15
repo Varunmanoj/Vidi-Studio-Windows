@@ -92,6 +92,35 @@ public sealed partial class SettingsDialog
     }
 
 #if DEBUG
+    internal void VerifyProjectVideoProvider(bool youtube)
+    {
+        static IEnumerable<FrameworkElement> Controls(DependencyObject node)
+        {
+            if (node is FrameworkElement element) yield return element;
+            for (int i = 0; i < Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(node); i++)
+                foreach (var child in Controls(Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(node, i))) yield return child;
+        }
+        layout.UpdateLayout();
+        var controls = Controls(currentSectionPanel!).ToArray();
+        var picker = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "project-video-provider");
+        var text = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "youtube-video-provider");
+        if (youtube)
+        {
+            if (picker != null || text is not TextBlock { Text: "Gemini", ContextFlyout: null } ||
+                text.ActualWidth < 1 || text.ActualHeight < 1 || AutomationProperties.GetName(text) != "Video analysis provider, Gemini")
+                throw new InvalidOperationException($"YouTube provider error. Picker {picker != null}, text {(text as TextBlock)?.Text}, dimensions {text?.ActualWidth} x {text?.ActualHeight}, menu {text?.ContextFlyout?.GetType().Name}, label {(text == null ? "absent" : AutomationProperties.GetName(text))}.");
+            return;
+        }
+        if (text != null || picker is not ProviderComboBox field)
+            throw new InvalidOperationException("Missing local project provider picker.");
+        if (AutomationProperties.GetName(field) != "Video analysis provider" || field.ActualWidth < 1 || field.ActualHeight < 1 ||
+            field.SelectedItem is not AIChoice { Id: "default" } ||
+            !field.Items.OfType<AIChoice>().Select(choice => choice.Label).SequenceEqual(new[] { "Use global settings", "Gemini", "OpenAI" }) ||
+            field.ContextFlyout is not MenuFlyout menu || menu.Items.Count != 3 ||
+            menu.Items.Any(item => item is not ToggleMenuFlyoutItem { Icon: not null }))
+            throw new InvalidOperationException("Project provider did not inherit settings or expose its three choices.");
+    }
+
     // Use the actual settings, native controls, and keyboard paths. Requires no API call.
     internal async Task VerifyProviderControlsAsync(Func<string, Task> snapshot)
     {

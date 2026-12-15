@@ -342,6 +342,7 @@ public sealed class StudioProject : INotifyPropertyChanged
     public string Name { get; set; } = "";
     public string Source { get; set; } = "";
     public Dictionary<string, string>? OriginalCloudVideo { get; set; }
+    public string? VideoAnalysisProvider { get; set; }
     public AnalysisVideoCopy? AnalysisCopy { get; set; }
     public bool UseAnalysisCopy { get; set; }
     [JsonIgnore] public bool CanManageAnalysisCopy => !IsYouTube && (AnalysisCopy != null || (CloudVideo == null && HasLocalSource));

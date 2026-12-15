@@ -35,6 +35,18 @@ public partial class App : Application
         ActiveTheme = theme is "light" or "dark" ? theme : "system";
         ThemeChanged?.Invoke(ActiveTheme);
     }
+    internal static void VideoProviderChanged(Models.StudioProject saved)
+    {
+        foreach (var window in Windows.ToArray())
+        {
+            if (window.Model.Project is { } active && active.Folder == saved.Folder)
+                active.VideoAnalysisProvider = saved.VideoAnalysisProvider;
+            foreach (var listed in window.Model.Projects.Where(p => p.Folder == saved.Folder))
+                listed.VideoAnalysisProvider = saved.VideoAnalysisProvider;
+            window.RefreshAIAvailability();
+        }
+    }
+
     internal static void RefreshAIAvailability()
     {
         foreach (var window in Windows.ToArray()) window.RefreshAIAvailability();

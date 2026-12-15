@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Linq;
 using Vidi_Studio_Windows.Models;
+using Vidi_Studio_Windows.Services;
 using Vidi_Studio_Windows.ViewModels;
 
 namespace Vidi_Studio_Windows.Views;
@@ -33,9 +34,27 @@ public sealed class ProjectSourcesSettingsControl : UserControl
         AutomationProperties.SetLiveSetting(status, Microsoft.UI.Xaml.Automation.Peers.AutomationLiveSetting.Polite);
         scoped.Project = StudioProject.TryLoad(folder) ?? project;
         scoped.ReportStatus("");
-        Loaded += (_, _) => { if (!observing) { observing = true; scoped.PropertyChanged += Changed; settingsWindow.Activated += Activated; } };
-        Unloaded += (_, _) => { observing = false; scoped.PropertyChanged -= Changed; settingsWindow.Activated -= Activated; if (languageEditor != null) languageEditor.Model.PropertyChanged -= LanguageEditorChanged; };
+        Loaded += (_, _) =>
+        {
+            if (observing) return;
+            observing = true;
+            scoped.PropertyChanged += Changed;
+            settingsWindow.Activated += Activated;
+            settingsWindow.Closed += SettingsClosed;
+            if (languageEditor != null) languageEditor.Model.PropertyChanged += LanguageEditorChanged;
+        };
+        Unloaded += (_, _) => StopObserving();
         Rebuild();
+    }
+    private void SettingsClosed(object sender, WindowEventArgs args) => StopObserving();
+    private void StopObserving()
+    {
+        if (!observing) return;
+        observing = false;
+        scoped.PropertyChanged -= Changed;
+        settingsWindow.Activated -= Activated;
+        settingsWindow.Closed -= SettingsClosed;
+        if (languageEditor != null) languageEditor.Model.PropertyChanged -= LanguageEditorChanged;
     }
     private void Activated(object sender, WindowActivatedEventArgs args)
     {
@@ -105,11 +124,38 @@ public sealed class ProjectSourcesSettingsControl : UserControl
             var editor = App.EditorForProject(project);
             if (languageEditor != editor) {
                 if (languageEditor != null) languageEditor.Model.PropertyChanged -= LanguageEditorChanged;
-                languageEditor = editor; languageEditor.Model.PropertyChanged += LanguageEditorChanged;
+                languageEditor = editor;
+                if (observing) languageEditor.Model.PropertyChanged += LanguageEditorChanged;
             }
-            body.Children.Add(languageEditor.ProjectLanguageSettingsPanel(editingLanguages,
-                enabled => { editingLanguages = enabled; Rebuild(); },
-                () => { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }));
+            // The editor can be opening or closing while this project-scoped window is visible.
+            if (string.Equals(editor.Model.Project?.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                body.Children.Add(editor.ProjectLanguageSettingsPanel(editingLanguages,
+                    enabled => { editingLanguages = enabled; Rebuild(); },
+                    () => { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }));
+            if (project.IsYouTube || (ProviderRouting.Local(project) && !project.IntegrityPlaceholder))
+            {
+                var providers = new StackPanel { Spacing = 8 };
+                if (project.IsYouTube)
+                {
+                    var value = new TextBlock { Text = "Gemini", TextWrapping = TextWrapping.Wrap, ContextFlyout = null };
+                    AutomationProperties.SetAutomationId(value, "youtube-video-provider");
+                    SettingsDialog.CompactRow(providers, "Video analysis provider", value, true);
+                    AutomationProperties.SetName(value, "Video analysis provider, Gemini");
+                }
+                else
+                {
+                    SettingsDialog.AIChoice[] choices = [new("default", "Use global settings"), new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
+                    SettingsDialog.ProviderChoice(providers, "Video analysis provider", "project-video-provider",
+                        project.VideoAnalysisProvider ?? "default", choices, async id =>
+                        {
+                            if (scoped.Busy || editor.Model.Busy || scoped.Project?.Folder != folder || id == (project.VideoAnalysisProvider ?? "default")) return;
+                            try { await scoped.RunAsync("set-video-provider", new[] { "--project-provider", id }); }
+                            finally { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }
+                        }, canSelect: id => id == "default" || ProviderRouting.CanSelect(editor.Model.Settings.Data, editor.Model.Settings.Get("apiKey"), id));
+                }
+                body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "AI Processing", Content = providers,
+                    IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
+            }
             var details = new StackPanel { Spacing = 8 };
             Row(details, "Name", project.Name); Row(details, "Type", project.IsYouTube ? "YouTube video" : "Local video");
             Row(details, "Duration", NarrationTimeFormat.ProjectDuration(project.Duration), NarrationTimeFormat.SpokenProjectDuration(project.Duration)); Row(details, "Folder", project.Folder);

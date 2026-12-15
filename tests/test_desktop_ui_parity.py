@@ -266,12 +266,22 @@ class DesktopUILayoutParityTests(unittest.TestCase):
 
     def test_large_video_openai_action_is_guarded_on_both_desktops(self):
         for path, token in (
-            ('Mac/StudioModel.swift', 'case .alertThirdButtonReturn where !asCloud && canAnalyzeOpenAIOriginal'),
+            ('Mac/StudioModel.swift', 'case .alertThirdButtonReturn where !asCloud && openAIReady'),
             ('Mac/ContentView.swift', 'openAIImport: openAIImport'),
             ('Windows/Views/NewProjectDialog.cs', 'item.Click += ChooseOpenAI;'),
-            ('Windows/MainWindow.xaml.cs', 'await Model.RunAsync("analyze")'),
+            ('Windows/MainWindow.xaml.cs', 'IsSecondaryButtonEnabled = available'),
+            ('Mac/ProjectSourcesSettingsView.swift', 'LabeledContent("Video analysis provider", value: "Gemini")'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'new TextBlock { Text = "Gemini"'),
+            ('Mac/ProjectSourcesSettingsView.swift', '"project-video-provider"'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', '"project-video-provider"'),
+            ('Windows/ViewModels/StudioViewModel.cs', 'ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra)'),
         ):
             self.mutated(path, token, '', 'Large local video imports must share the guarded OpenAI choice and analysis path')
+
+    def test_creation_cannot_start_automatic_analysis(self):
+        for path in ['Mac/StudioModel.swift', 'Windows/MainWindow.xaml.cs']:
+            self.mutated(path, '"--openai-original"', '"--openai-original", "analyze"',
+                         'Project creation must not start analysis or modify global providers')
 
     def test_new_project_location_and_local_file_status(self):
         self.mutated('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);',

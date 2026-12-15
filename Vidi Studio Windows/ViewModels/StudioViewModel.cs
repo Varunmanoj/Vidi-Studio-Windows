@@ -12,6 +12,8 @@ using Vidi_Studio_Windows.Services;
 
 namespace Vidi_Studio_Windows.ViewModels;
 
+internal enum LargeVideoAction { Cancel, CreateCopy, UseOpenAI }
+
 /// <summary>Per-section processing state for the Transcript, Summary, and Audio Description sections.</summary>
 public enum SectionProcessingState
 {
@@ -683,6 +685,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         return report;
     }
     public Func<string, string, string, Task<bool>>? ConfirmCloudAction { get; set; }
+    internal Func<bool, Task<LargeVideoAction>>? ChooseLargeVideoAction { get; set; }
     internal Func<string, string, string, Task<bool>>? ConfirmRegeneration { get; set; }
     private bool regenerationPromptOpen;
 
@@ -775,6 +778,23 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             var arguments = extra?.ToArray() ?? Array.Empty<string>();
             if (!await ConfirmSavedRegenerationAsync(command, requestedProject, arguments)) return new();
             extra = arguments;
+        }
+        if (needsProject && Project is { } original && ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra))
+        {
+            if (ChooseLargeVideoAction is not { } choose) return new();
+            bool Available() => ProviderRouting.ForCommand(command, extra).All(task => ProviderRouting.Available(Settings.Data, task));
+            LargeVideoAction choice;
+            regenerationPromptOpen = true;
+            try { choice = await choose(Available()); }
+            finally { regenerationPromptOpen = false; }
+            if (choice == LargeVideoAction.Cancel || Busy || Project?.Folder != original.Folder || Project.Id != original.Id) return new();
+            var useOpenAI = choice == LargeVideoAction.UseOpenAI;
+            if (useOpenAI && !Available()) return new();
+            var prepared = await RunAsync(useOpenAI ? "set-video-provider" : "regenerate-ai-copy",
+                useOpenAI ? new[] { "--project-provider", "openai" } : null, throwOnProcessingError: throwOnProcessingError);
+            if (prepared.Count == 0 || Project?.Folder != original.Folder || Project.Id != original.Id ||
+                (useOpenAI && Project.VideoAnalysisProvider != "openai") ||
+                ProviderRouting.NeedsGeminiCopy(Settings.Data, Project, command, extra)) return new();
         }
         if (!await AuthorizeAIConnectionAsync(command, needsProject ? Project : null, throwOnProcessingError, extra)) return new();
         bool vertexVideoTask = needsProject && Project is { IsYouTube: false } && OnlineRequirements.VideoAICommand(command);
@@ -1023,6 +1043,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             if (folder != null && File.Exists(Path.Combine(folder, "project.json")))
             {
                 Open(folder);
+                if (command == "set-video-provider" && Project is { } changedProject)
+                    App.VideoProviderChanged(changedProject);
                 hasGeneratedProject = imported != null && Project?.Folder == ProjectFolderIdentity.Normalize(folder);
             }
             if (pendingNarrationFailures is { } narrationReport) { pendingNarrationFailures = null; NarrationFailures?.Invoke(this, narrationReport); }

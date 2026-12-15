@@ -213,10 +213,10 @@ public sealed partial class MainWindow
                     var dialog = await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
                     if (!cloud)
                     {
-                        var option = FindButton(dialog, "Use OpenAI and Analyze");
-                        if (option == null || option.IsEnabled != ProviderRouting.CanAnalyzeOriginal(Model.Settings.Data) ||
+                        var option = FindButton(dialog, "Use OpenAI");
+                        if (option == null || option.IsEnabled != OpenAIKeyVerification.Ready(Model.Settings.Data) ||
                             option.ContextFlyout is not MenuFlyout actions ||
-                            actions.Items.Single() is not MenuFlyoutItem { Text: "Use OpenAI and Analyze", Icon: not null } action ||
+                            actions.Items.Single() is not MenuFlyoutItem { Text: "Use OpenAI", Icon: not null } action ||
                             action.IsEnabled != option.IsEnabled)
                             throw new InvalidOperationException("OpenAI large-video action or menu availability mismatch.");
                     }
@@ -233,6 +233,30 @@ public sealed partial class MainWindow
                     Views.WindowedDialog.ReadyToShow -= Capture;
                     if (!checking.IsCompleted && ready.Task.IsCompletedSuccessfully) ready.Task.Result.Hide();
                 }
+            }
+            var prompt = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void WatchSizePrompt(ContentDialog dialog, Window owner)
+            {
+                if (dialog.Title as string == "Video Is Too Large for Gemini") prompt.TrySetResult(dialog);
+            }
+            Views.WindowedDialog.ReadyToShow += WatchSizePrompt;
+            var pending = ChooseLargeVideoActionAsync(available: false);
+            try
+            {
+                var dialog = await prompt.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                if (FindButton(dialog, "Use OpenAI Instead") is not { IsEnabled: false } ||
+                    FindButton(dialog, "Create Smaller AI Copy") is not { IsEnabled: true } ||
+                    dialog.ContextFlyout is not MenuFlyout actions || actions.Items.Count != 2 ||
+                    actions.Items[1] is not MenuFlyoutItem { IsEnabled: false, Icon: not null })
+                    throw new InvalidOperationException("Large video generation choices or menu gating failed.");
+                dialog.Hide();
+                if (await pending.WaitAsync(TimeSpan.FromSeconds(10)) != ViewModels.LargeVideoAction.Cancel)
+                    throw new InvalidOperationException("Dismissing the size prompt started an operation.");
+            }
+            finally
+            {
+                Views.WindowedDialog.ReadyToShow -= WatchSizePrompt;
+                if (!pending.IsCompleted && prompt.Task.IsCompletedSuccessfully) prompt.Task.Result.Hide();
             }
             File.Copy(Path.Combine(fixtureFolder, "source.mp4"), input, overwrite: true);
             using (var media = File.OpenWrite(input)) media.SetLength(2_000_000);
@@ -255,6 +279,32 @@ public sealed partial class MainWindow
             if (command.Text != "Create Smaller AI Copy" || command.Visibility != Visibility.Visible || command.IsEnabled ||
                 InspectorManageAICopyButton.Visibility != Visibility.Visible || InspectorManageAICopyButton.IsEnabled)
                 throw new InvalidOperationException("The Project menu and inspector must disable Create Smaller AI Copy for a small original.");
+            async Task CheckProjectSettings(bool youtube)
+            {
+                var projectSettings = new Views.SettingsDialog(Model, this, 1, Model.Project);
+                var showingSettings = projectSettings.ShowAsync();
+                try { await Task.Delay(450); projectSettings.VerifyProjectVideoProvider(youtube); }
+                finally { projectSettings.Close(); await showingSettings; }
+            }
+            await CheckProjectSettings(false);
+            var sourceManifest = Model.Project!.Resolve("project.json");
+            var localManifest = File.ReadAllText(sourceManifest);
+            try
+            {
+                var youtubeManifest = JsonNode.Parse(localManifest)!.AsObject();
+                youtubeManifest["sourceType"] = "youtube";
+                youtubeManifest["youtubeURL"] = "https://www.youtube.com/watch?v=TESTvideo01";
+                youtubeManifest["videoAnalysisProvider"] = "openai";
+                File.WriteAllText(sourceManifest, youtubeManifest.ToJsonString());
+                Model.Project = Models.StudioProject.Load(Path.GetDirectoryName(sourceManifest)!);
+                if (!Model.Project.IsYouTube) throw new InvalidOperationException("YouTube test project failed to load.");
+                await CheckProjectSettings(true);
+            }
+            finally
+            {
+                File.WriteAllText(sourceManifest, localManifest);
+                Model.Project = Models.StudioProject.Load(Path.GetDirectoryName(sourceManifest)!);
+            }
             // Create a copy through the engine to exercise projects saved before the editor size restriction.
             await Model.RunAsync("regenerate-ai-copy");
             var project = Model.Project!;

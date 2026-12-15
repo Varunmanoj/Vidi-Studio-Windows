@@ -311,17 +311,28 @@ def validate(source):
     ):
         require(path, token, 'New Project must keep the native file picker owned and accessible')
     for path, tokens in (
-        ('Mac/StudioModel.swift', ['"Use OpenAI and Analyze"', 'button.isEnabled = available',
-            'item.isEnabled = available', 'button.menu = menu', 'case .alertThirdButtonReturn where !asCloud && canAnalyzeOpenAIOriginal',
-            '"--openai-original"', 'updated.localProviderOverrides.removeValue(forKey: task)', 'execute("analyze", project: created)']),
-        ('Mac/ContentView.swift', ['openAIImport: openAIImport', 'importingAssets: assetMode == .existing && assets.hasAny']),
-        ('Windows/Views/NewProjectDialog.cs', ['"Use OpenAI and Analyze"', 'button.ContextFlyout = menu;',
-            'button.Click += ChooseOpenAI;', 'item.Click += ChooseOpenAI;', 'ProviderRouting.CanAnalyzeOriginal(settings.Data)']),
-        ('Windows/MainWindow.xaml.cs', ['"--openai-original"', 'overrides.Remove(task)', 'await Model.RunAsync("analyze")',
-            'dialog.VideoChoice, imports.HasAny']),
+        ('Mac/StudioModel.swift', ['"Use OpenAI"', 'button.isEnabled = available',
+            'item.isEnabled = button.isEnabled', 'button.menu = menu', 'case .alertThirdButtonReturn where !asCloud && openAIReady',
+            '"--openai-original"', 'needsGeminiCopy(command, project: target, extra: extra)', '"Use OpenAI Instead"',
+            'execute(switchProvider ? "set-video-provider" : "regenerate-ai-copy"', 'execute(command, extra: extra, project: updated']),
+        ('Mac/ContentView.swift', ['openAIImport: openAIImport', 'if processingLargeVideo { studio.cancelCurrentOperation() }']),
+        ('Mac/ProjectSourcesSettingsView.swift', ['if project.isYouTubeURLProject {', 'LabeledContent("Video analysis provider", value: "Gemini")', '"youtube-video-provider"', '"project-video-provider"', '"Use global settings"', '"set-video-provider"']),
+        ('Windows/Views/ProjectSourcesSettingsControl.cs', ['if (project.IsYouTube)', 'new TextBlock { Text = "Gemini"', '"youtube-video-provider"', '"project-video-provider"', '"Use global settings"', '"set-video-provider"']),
+        ('Windows/Views/NewProjectDialog.cs', ['"Use OpenAI"', 'button.ContextFlyout = menu;',
+            'button.Click += ChooseOpenAI;', 'item.Click += ChooseOpenAI;', 'OpenAIKeyVerification.Ready(settings.Data)']),
+        ('Windows/MainWindow.xaml.cs', ['"--openai-original"', '"Use OpenAI Instead"', 'dialog.VideoChoice)', 'IsSecondaryButtonEnabled = available']),
+        ('Windows/ViewModels/StudioViewModel.cs', ['ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra)',
+            'RunAsync(useOpenAI ? "set-video-provider" : "regenerate-ai-copy"']),
     ):
         for token in tokens:
             require(path, token, 'Large local video imports must share the guarded OpenAI choice and analysis path')
+    for path, start, end in (
+        ('Mac/StudioModel.swift', 'func importVideo(at url:', 'private var usesOpenAIForLocalAnalysis'),
+        ('Windows/MainWindow.xaml.cs', 'private async Task<string?> ImportLocalVideoAsync(', 'public async Task OpenYouTubeUrlAsync'),
+    ):
+        creation = source[path].split(start, 1)[1].split(end, 1)[0]
+        if any(token in creation for token in ('"analyze"', 'localAIProvider', 'localProviderOverrides', 'Settings.Save()')):
+            raise ValueError('Project creation must not start analysis or modify global providers')
     if 'MediaPlayerElement' in source['Windows/Views/NewProjectDialog.cs']:
         raise ValueError('New Project shows local file status without a video player')
     for path, token in (

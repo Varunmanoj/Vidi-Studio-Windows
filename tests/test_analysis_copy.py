@@ -74,10 +74,44 @@ class AnalysisCopyTests(unittest.TestCase):
                 self.command(*args, '--openai-original')
             root, project = self.result()
             self.assertFalse(project.get('analysisCopy'))
+            self.assertEqual(project['videoAnalysisProvider'], 'openai')
+            self.assertFalse(project['transcript'] or project['summary'] or project['cues'])
+            self.assertNotIn('hasProcessed', project)
             source = engine.analysis_source(root, project)
             self.assertEqual(source.read_bytes(), self.original_bytes)
             with self.assertRaisesRegex(ValueError, 'up to 2 GB'):
                 engine.ensure_supported_local_video(source)
+
+    def test_project_provider_round_trip_preserves_history_and_global_settings(self):
+        root, project = self.imported(reduce=False)
+        manifest = root / 'project.json'
+        config = Path(os.environ['VIDISTUDIO_CONFIG'])
+        cfg = dict(localAIProvider='openai', openAIKeyValid=True,
+                   localProviderOverrides={'summary': 'gemini-developer', 'screen_text': 'gemini-developer'})
+        config.write_text(json.dumps(cfg))
+        route = engine.provider_policy.provider
+        self.assertNotIn('videoAnalysisProvider', project)
+        self.assertEqual(route({}, 'summary', project), 'gemini-developer')
+        self.assertEqual(route(cfg, 'transcribe', project), 'openai')
+        self.assertEqual(route(cfg, 'summary', project), 'gemini-developer')
+        for value in ('openai', 'gemini-developer', 'default'):
+            self.command('set-video-provider', '--project', root, '--project-provider', value)
+            saved = json.loads(manifest.read_text())
+            self.assertEqual(saved.get('videoAnalysisProvider', 'default'), value)
+            for task in ('transcribe', 'generate-summary', 'generate-ad-cues', 'reanalyze-segment',
+                         'reanalyze-transcript-segment', 'local_video'):
+                self.assertEqual(route(cfg, task, saved), value if value != 'default' else route(cfg, task, project))
+            self.assertEqual(route(cfg, 'screen_text', saved), 'gemini-developer')
+            self.assertEqual(route(cfg, 'text_rewrite', saved), 'openai')
+            self.assertEqual(json.loads(config.read_text()), cfg)
+            saved.pop('videoAnalysisProvider', None)
+            self.assertEqual(saved, project)
+        youtube = dict(project, sourceType='youtube', videoAnalysisProvider='openai')
+        manifest.write_text(json.dumps(youtube))
+        with self.assertRaisesRegex(ValueError, 'local video'):
+            self.command('set-video-provider', '--project', root, '--project-provider', 'openai')
+        self.assertEqual(route(cfg, 'transcribe', youtube), 'gemini-developer')
+        self.assertEqual(json.loads(manifest.read_text()), youtube)
 
     def test_both_providers_use_only_the_same_reduced_file_for_analysis(self):
         root, project = self.imported()

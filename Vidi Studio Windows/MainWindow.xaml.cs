@@ -98,6 +98,7 @@ public sealed partial class MainWindow : Window
         InitializeEditorShortcutTooltips();
         Model.ConfirmCloudAction = Confirm;
         Model.ConfirmRegeneration = ConfirmRegenerationAsync;
+        Model.ChooseLargeVideoAction = ChooseLargeVideoActionAsync;
         Root.SizeChanged += (_, _) => UpdateNoticeViewport();
         EditorWorkspace.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateNoticeViewport());
         EditorSearch.TextChanging += (_, _) => UpdateEditorSearch();
@@ -501,6 +502,35 @@ public sealed partial class MainWindow : Window
             == ContentDialogResult.Primary;
     }
 
+    private async Task<LargeVideoAction> ChooseLargeVideoActionAsync(bool available)
+    {
+        const string copy = "Create Smaller AI Copy", openAI = "Use OpenAI Instead";
+        var message = "Create a smaller AI copy for Gemini or switch this project to OpenAI and continue." +
+            (available ? "" : "\n\nCheck the OpenAI key, models and connection in Settings > AI.");
+        var dialog = new ContentDialog {
+            Title = "Video Is Too Large for Gemini", Content = DialogMessage(message),
+            PrimaryButtonText = copy, SecondaryButtonText = openAI, IsSecondaryButtonEnabled = available,
+            CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
+        };
+        var menu = new MenuFlyout();
+        var choice = ContentDialogResult.None;
+        void Add(string label, string icon, ContentDialogResult result, bool enabled)
+        {
+            var item = new MenuFlyoutItem { Text = label, Icon = Views.MenuIcons.Create(icon), IsEnabled = enabled };
+            item.Click += (_, _) => { if (item.IsEnabled) { choice = result; dialog.Hide(); } };
+            menu.Items.Add(item);
+        }
+        Add(copy, "regenerate-ai-copy", ContentDialogResult.Primary, true);
+        Add(openAI, "AI Processing", ContentDialogResult.Secondary, available);
+        dialog.ContextFlyout = menu;
+        var result = await Views.WindowedDialog.ShowAsync(dialog, this, 720, 350);
+        return (result == ContentDialogResult.None ? choice : result) switch {
+            ContentDialogResult.Primary => LargeVideoAction.CreateCopy,
+            ContentDialogResult.Secondary when available => LargeVideoAction.UseOpenAI,
+            _ => LargeVideoAction.Cancel
+        };
+    }
+
     private async Task CreateOrRegenerateAnalysisCopyAsync()
     {
         if (Model.Project is not { } project) return;
@@ -609,20 +639,18 @@ public sealed partial class MainWindow : Window
             }
             if (choice == Views.NewProjectDialog.VideoImportChoice.Cancel) return null;
             if (Model.ExistingProjectForVideo(candidate) is { } replacementProject) return replacementProject.Folder;
-            return await ImportLocalVideoAsync(candidate, Model.Settings.Get("libraryPath"), choice, false);
+            return await ImportLocalVideoAsync(candidate, Model.Settings.Get("libraryPath"), choice);
         });
     }
 
-    private async Task<string?> ImportLocalVideoAsync(string path, string library, Views.NewProjectDialog.VideoImportChoice choice, bool importingAssets)
+    private async Task<string?> ImportLocalVideoAsync(string path, string library, Views.NewProjectDialog.VideoImportChoice choice)
     {
         var args = new List<string> { "--video", path, "--library", library };
-        var switchProvider = choice == Views.NewProjectDialog.VideoImportChoice.OpenAI;
-        if (switchProvider || choice == Views.NewProjectDialog.VideoImportChoice.OpenAIOriginal)
+        if (choice == Views.NewProjectDialog.VideoImportChoice.OpenAI)
         {
-            if (!ProviderRouting.CanAnalyzeOriginal(Model.Settings.Data) ||
-                (!switchProvider && !ProviderRouting.UsesOpenAIForLocalAnalysis(Model.Settings.Data)))
+            if (!OpenAIKeyVerification.Ready(Model.Settings.Data))
             {
-                await ShowErrorMessage("OpenAI Unavailable", "Check the OpenAI connection and local video models in Settings > AI.");
+                await ShowErrorMessage("OpenAI Unavailable", "Verify the OpenAI API key in Settings > AI.");
                 return null;
             }
             args.Add("--openai-original");
@@ -631,29 +659,6 @@ public sealed partial class MainWindow : Window
         var imported = await RunImportWithWarningsAsync("import-video", args, needsProject: false);
         var folder = imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
         if (folder == null || Model.Project?.Folder != ProjectFolderIdentity.Normalize(folder)) return null;
-        if (!switchProvider || !ProviderRouting.Local(Model.Project)) return folder;
-
-        Model.Settings.Reload();
-        var data = Model.Settings.Data;
-        if (!ProviderRouting.CanAnalyzeOriginal(data))
-        {
-            await ShowErrorMessage("Project Created", "Check the OpenAI connection and models in Settings > AI.");
-            return folder;
-        }
-        data["localAIProvider"] = "openai";
-        if (data["localProviderOverrides"] is System.Text.Json.Nodes.JsonObject overrides)
-            foreach (var task in ProviderRouting.ForCommand("analyze")) overrides.Remove(task);
-        try { Model.Settings.Save(); }
-        catch (Exception ex)
-        {
-            Model.Settings.Reload();
-            await ShowError(ex);
-            return folder;
-        }
-        App.ApplySettingsChanges(new[] { "localAIProvider", "localProviderOverrides" });
-        if (!importingAssets && Model.Project?.Folder == ProjectFolderIdentity.Normalize(folder) &&
-            ProviderRouting.UsesOpenAIForLocalAnalysis(Model.Settings.Data))
-            await Model.RunAsync("analyze");
         return folder;
     }
 
@@ -783,7 +788,7 @@ public sealed partial class MainWindow : Window
             }
             else if (dialog.VideoPath is { } path)
             {
-                if (await ImportLocalVideoAsync(path, dialog.LibraryPath, dialog.VideoChoice, imports.HasAny) == null) return;
+                if (await ImportLocalVideoAsync(path, dialog.LibraryPath, dialog.VideoChoice) == null) return;
                 projectToOpen = Model.Project;
             }
             else return;

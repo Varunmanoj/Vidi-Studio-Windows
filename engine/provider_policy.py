@@ -37,6 +37,11 @@ def provider(cfg, kind, project):
     task = ALIASES.get(kind, kind)
     if task not in TASKS:
         return GEMINI
+    # A project pins only video work. OCR, text tools and voices retain their own routes.
+    if task in ('transcript', 'summary', 'audio_descriptions'):
+        selected = project.get('videoAnalysisProvider')
+        if selected in (OPENAI, GEMINI):
+            return selected
     override = (cfg.get('localProviderOverrides') or {}).get(task)
     value = override if override and override != 'default' else cfg.get('localAIProvider', GEMINI)
     if value not in (OPENAI, GEMINI):

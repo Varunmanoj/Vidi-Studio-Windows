@@ -87,7 +87,7 @@ public sealed class NewProjectDialog : ContentDialog
     private CancellationTokenSource? inspection;
     private CancellationTokenSource? youtubeInspection;
     private string? fetchedYouTubeId;
-    internal enum VideoImportChoice { Local, Reduce, Smaller, OpenAI, OpenAIOriginal, Cancel }
+    internal enum VideoImportChoice { Local, Reduce, Smaller, OpenAI, Cancel }
     internal VideoImportChoice VideoChoice { get; private set; }
     internal const long MaximumLocalVideoBytes = 2_000_000_000;
 
@@ -647,13 +647,13 @@ public sealed class NewProjectDialog : ContentDialog
         }
 
         if (size <= MaximumLocalVideoBytes) return VideoImportChoice.Local;
-        var available = !asCloud && ProviderRouting.CanAnalyzeOriginal(settings.Data);
-        if (available && ProviderRouting.UsesOpenAIForLocalAnalysis(settings.Data)) return VideoImportChoice.OpenAIOriginal;
+        var available = !asCloud && OpenAIKeyVerification.Ready(settings.Data);
+        if (available && ProviderRouting.UsesOpenAIForLocalAnalysis(settings.Data)) return VideoImportChoice.OpenAI;
         var message = AnalysisSizeWarning(size);
         if (!asCloud)
             message += available
-                ? "\n\nOpenAI becomes the local default for transcription, summaries and descriptions. Analysis starts after creation unless you import existing work."
-                : "\n\nOpenAI requires a verified key, compatible models and an internet connection.";
+                ? "\n\nUse OpenAI for this project only. Generate results later."
+                : "\n\nVerify the OpenAI API key in Settings > AI.";
         var alert = new ContentDialog
         {
             Title = "Video Is Too Large",
@@ -666,7 +666,7 @@ public sealed class NewProjectDialog : ContentDialog
         var useOpenAI = false;
         if (!asCloud)
         {
-            const string title = "Use OpenAI and Analyze";
+            const string title = "Use OpenAI";
             var button = new Button { Content = title, IsEnabled = available };
             AutomationProperties.SetName(button, title);
             var menu = new MenuFlyout();
@@ -675,7 +675,7 @@ public sealed class NewProjectDialog : ContentDialog
             button.ContextFlyout = menu;
             void ChooseOpenAI(object sender, RoutedEventArgs e)
             {
-                if (!button.IsEnabled || !ProviderRouting.CanAnalyzeOriginal(settings.Data)) return;
+                if (!button.IsEnabled || !OpenAIKeyVerification.Ready(settings.Data)) return;
                 useOpenAI = true;
                 alert.Hide();
             }

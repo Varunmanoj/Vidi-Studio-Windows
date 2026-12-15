@@ -66,10 +66,26 @@ internal static class ProviderRouting
     internal static bool OpenAI(JsonObject data, StudioProject? p, string task)
     {
         if (!Local(p)) return false;
+        if (task is "transcript" or "summary" or "audio_descriptions" &&
+            p!.VideoAnalysisProvider is "openai" or "gemini-developer")
+            return p.VideoAnalysisProvider == "openai";
         return LocalOpenAI(data, task);
     }
-    internal static bool CanAnalyzeOriginal(JsonObject data) =>
-        ForCommand("analyze").All(task => Available(data, task));
+    internal static bool NeedsGeminiCopy(JsonObject data, StudioProject project, string command, IEnumerable<string>? args)
+    {
+        if (!Local(project) || !OnlineRequirements.VideoAICommand(command) ||
+            !ForCommand(command, args).Any(task => !OpenAI(data, project, task))) return false;
+        try
+        {
+            if (!project.HasLocalSource || new System.IO.FileInfo(project.Resolve(project.Source)).Length <= Views.NewProjectDialog.MaximumLocalVideoBytes)
+                return false;
+            if (!project.HasAnalysisCopyFile) return true;
+            var size = new System.IO.FileInfo(project.Resolve(project.AnalysisCopy!.Path)).Length;
+            return size <= 0 || size > Views.NewProjectDialog.MaximumLocalVideoBytes;
+        }
+        catch (System.IO.IOException) { return false; }
+        catch (UnauthorizedAccessException) { return false; }
+    }
     internal static bool UsesOpenAIForLocalAnalysis(JsonObject data) =>
         ForCommand("analyze").All(task => LocalOpenAI(data, task));
     private static bool LocalOpenAI(JsonObject data, string task)

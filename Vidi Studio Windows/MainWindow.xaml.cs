@@ -2680,10 +2680,9 @@ public sealed partial class MainWindow : Window
         if (!GenerateCurrent.IsEnabled)
         {
             reason = Model.Project?.RequiresLocalYouTubePlayback == true ? YouTubeVideo.PrivateAnalysisMessage
-                : (command is { } id ? Model.OnlineReason(id) : null) ?? (Model.IsApiKeyInvalid
-                ? "Update your Gemini API key in Settings."
-                : !Model.HasApiKey ? "Configure an AI provider in Settings."
-                : Model.AiIssueTitle ?? "Available when processing finishes.");
+                : command is { } id && !Model.CanUse(id)
+                    ? Model.OnlineReason(id) ?? "Check the selected provider, API key and model in Settings > AI."
+                    : Model.Busy ? "Available when processing finishes." : "Check the required source results.";
         }
         var label = command == null ? action : ShortcutTooltip(command, action);
         if (reason != null) label += " " + reason;

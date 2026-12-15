@@ -76,6 +76,19 @@ internal static class ProviderRouting
         (values as JsonArray ?? new JsonArray()).Select(value => SettingsStore.GetString(value)).Where(id => id.Length > 0);
     internal static IEnumerable<string> Choices(JsonObject data, string task) =>
         Strings(data["providerCatalog"]?["models"]?[task]).Intersect(Strings(data["openAIModelIDs"]));
+    // A disabled saved choice stays in the project settings. Do not infer a
+    // replacement provider from the other key or the current network status.
+    internal static bool CanSelect(JsonObject data, string developerKey, string id, string? task = null)
+    {
+        if (id == "default") id = SettingsStore.GetString(data["localAIProvider"], "gemini-developer");
+        return id switch
+        {
+            "gemini" or "gemini-developer" => DeveloperKeyVerification.Accepts(developerKey),
+            "openai" => OpenAIKeyVerification.Ready(data) && (task == null ||
+                Choices(data, task).Any() && (task != "transcript" || Choices(data, "local_video").Any())),
+            _ => true // Local speech, independent voice services and non-AI labels.
+        };
+    }
     internal static bool Available(JsonObject data, string task, JsonObject? speech = null)
     {
         if (!OpenAIKeyVerification.Ready(data) || !ConnectivityService.Shared.Available(OnlineService.OpenAI)) return false;

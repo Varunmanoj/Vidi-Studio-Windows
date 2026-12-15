@@ -161,6 +161,9 @@ public sealed partial class MainWindow
                 current.Id == project.Id && current.SavedResults.Any(candidate => candidate.Id == result.Id &&
                     candidate.State == "saved" && candidate.AIProcessing?.GetValueOrDefault(task)?.Source != "recorded");
 
+            bool CanChoose(string id) => CanAssign() &&
+                ProviderRouting.CanSelect(Model.Settings.Data, Model.Settings.Get("apiKey"), id);
+
             MenuFlyout ProviderMenu()
             {
                 var menu = Views.MenuAccessKeys.Create();
@@ -174,11 +177,11 @@ public sealed partial class MainWindow
                         {
                             Text = SavedAIProcessing.ProviderTitle(provider),
                             Icon = Views.MenuIcons.Create(selected ? "Select" : "Assign AI Provider"),
-                            IsEnabled = !selected && CanAssign()
+                            IsEnabled = !selected && CanChoose(provider)
                         };
                         item.Click += async (_, _) =>
                         {
-                            if (CanAssign())
+                            if (!selected && CanChoose(provider))
                                 await RunLanguageActionAsync("assign-result-ai-provider",
                                     new[] { "--result-id", result.Id, "--ai-task", task, "--ai-provider", provider });
                         };

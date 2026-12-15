@@ -353,18 +353,22 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
         if not re.search(r'ProviderChoice\([^,]+, [^,]+, "' + name + '"', windows):
             raise ValueError("Windows provider choice missing its menu: " + name)
     for source, required in (
-        (mac, ('Picker(title, selection: $value)', '.contextMenu {', 'Toggle(item.1, systemImage: icon',
-               'value == item.0', 'if checked && enabled { value = item.0 }',
+        (mac, ('Picker(title, selection: selection)', '.contextMenu {', 'Toggle(item.1, systemImage: icon',
+               'value == item.0', 'guard enabled, canSelect(next)', 'if checked { selection.wrappedValue = item.0 }',
+               '.disabled(!enabled || !canSelect(item.0))', '.selectionDisabled(!canSelect(option.0))',
                'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',
                'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
                'action: manage)', '.contextMenu { connectionMenu }')),
-        (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled',
-                   'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled) field.SelectedItem = choice',
+        (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled && Allowed(choice)',
+                   'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice',
                    'verify.IsEnabled = check.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
                    'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',
                    'delete.Click += async (_, _) => await Delete()', 'check.ContextFlyout = ConnectionMenu()',
                    'site.ContextFlyout = ConnectionMenu()', 'remove.ContextFlyout = ConnectionMenu()')),
-        (windows_settings, ('SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
+        (mac_settings, ('guard studio.canSelectProvider(engine, task: "tts_audio")',
+                       '.disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))')),
+        (windows_settings, ('mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio")',
+                            'if (!CanSelectProvider(selected.Id, "tts_audio"))', 'SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
                             '() => _ = Preview(sample.Text)', '() => StopSample()')),
     ):
         for token in required:

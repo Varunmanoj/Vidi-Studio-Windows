@@ -5,6 +5,22 @@ using System.Text.Json.Nodes;
 using System.Linq;
 class Program {
  static void Main() {
+    // Imported settings may still claim a valid key. Neither service is
+    // authorized until this installation can verify the current credential.
+    var disconnected = new JsonObject { ["apiKeyValid"] = true, ["openAIKeyValid"] = true };
+    foreach (var provider in new[] { "gemini-developer", "openai" }) {
+        disconnected["localAIProvider"] = provider;
+        if (ProviderRouting.CanSelect(disconnected, "", provider))
+            throw new Exception("An empty credential enabled the default provider");
+        foreach (var task in ProviderRouting.Tasks.Select(x => x.Id).Append("tts_audio")) {
+            if (ProviderRouting.CanSelect(disconnected, "", "default", task)
+                || ProviderRouting.CanSelect(disconnected, "", provider, task))
+                throw new Exception("Missing credential enabled " + provider + " for " + task);
+        }
+    }
+    if (!ProviderRouting.CanSelect(disconnected, "", "windows-core", "tts_audio")
+        || !ProviderRouting.CanSelect(disconnected, "", "piper", "tts_audio"))
+        throw new Exception("No API key is required for local narration");
     var configured = new[] { AiConnection.Developer, AiConnection.GoogleSignIn, AiConnection.Express };
     bool Ready(AiConnection candidate, AiConnection active) => OnlineRequirements.Usable(candidate, active, true, false);
     if (Array.Exists(configured, c => Ready(c, AiConnection.GoogleSignIn))) throw new Exception("Disabled Vertex must block all fallback credentials");
@@ -44,6 +60,26 @@ class Program {
     }
     Check("preview-sarvam-sample",null);
     settings.Data["ttsMode"]="piper";Check("synthesize-tts",null);
+    foreach (var route in new[] {
+        ("transcribe","transcript"), ("reanalyze-transcript-segment","transcript"),
+        ("generate-summary","summary"), ("generate-ad-cues","audio_descriptions"),
+        ("reanalyze-segment","audio_descriptions"), ("capture-frame","screen_text"),
+        ("rewrite-cue","text_rewrite"), ("translate-results","text_rewrite"), ("align-imported-text","text_rewrite")
+    }) {
+        foreach (var id in new[] { "gemini-developer", "openai" }) {
+            var selected = id == "openai" ? OnlineService.OpenAI : OnlineService.Gemini;
+            var other = id == "openai" ? "gemini-developer" : "openai";
+            settings.Data["localAIProvider"] = id;
+            settings.Data["localProviderOverrides"] = new JsonObject();
+            Check(route.Item1, selected);
+            settings.Data["localProviderOverrides"] = new JsonObject { [route.Item2] = other };
+            Check(route.Item1, selected == OnlineService.OpenAI ? OnlineService.Gemini : OnlineService.OpenAI);
+            var previous = project.SourceType;
+            project.SourceType = "youtube";
+            Check(route.Item1, OnlineService.Gemini);
+            project.SourceType = previous;
+        }
+    }
     settings.Data["localAIProvider"] = "openai";
     settings.Data["localProviderOverrides"] = new JsonObject { ["transcript"] = "gemini-developer" };
     Check("check-openai-key", OnlineService.OpenAI);

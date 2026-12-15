@@ -95,7 +95,7 @@ public sealed partial class SettingsDialog
         layout.UpdateLayout();
         var cards = SpeechItems<Border>(currentSectionPanel!).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("gemini-section-",StringComparison.Ordinal)).ToArray();
         var expected = new[] { "language", "connect-to-openai", "local-video-providers" }
-            .Concat(OpenAIKeyVerification.Ready(draft) ? new[] { "openai-·-local-video" } : Array.Empty<string>())
+            .Concat(new[] { "openai-·-local-video" })
             .Concat(new[] { "connect-to-gemini", "gemini-files",
             "account-plan", "local-video", "youtube-video", "advanced" }).Select(id => "gemini-section-" + id);
         if (!cards.Select(AutomationProperties.GetAutomationId).SequenceEqual(expected))
@@ -461,6 +461,9 @@ public sealed partial class SettingsDialog
         processing.Header = null; processing.Width = 280;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(processing,"gemini-video-processing");
         AddGeminiRow(advanced,"Video processing",processing);
+        void RefreshGeminiControls() => processing.IsEnabled = CanSelectProvider("gemini-developer");
+        updateOpenAIKeyControls += RefreshGeminiControls;
+        RefreshGeminiControls();
         var latest = new Button { Content = "Use latest available models" };
         latestModelsButton = latest;
         latest.IsEnabled = false;
@@ -598,6 +601,7 @@ public sealed partial class SettingsDialog
         if (closed) return;
         checkDebounceTimer?.Stop();
         var keyRevision = DeveloperKeyVerification.Invalidate();
+        updateOpenAIKeyControls?.Invoke();
         var revision = ++apiKeyCheckRevision;
         ApplyGeminiModelChoices();
         var enteredKey = SettingsStore.GetString(draft["apiKey"]).Trim();

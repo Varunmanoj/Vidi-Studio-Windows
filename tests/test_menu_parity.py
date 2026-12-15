@@ -47,7 +47,9 @@ class DesktopMenuParity(unittest.TestCase):
             'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.OpenAI.cs',
             'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.cs')]
         check(*sources)
-        for index, token in ((0, 'if checked && enabled'), (0, 'openai-model-'), (0, '.contextMenu { connectionMenu }'),
+        for index, token in ((0, 'guard enabled, canSelect(next)'), (0, '.selectionDisabled(!canSelect(option.0))'),
+                             (0, '.disabled(!enabled || !canSelect(item.0))'), (1, 'guard studio.canSelectProvider(engine'),
+                             (2, 'if (field.IsEnabled && Allowed(choice))'), (3, 'mode.IsEnabled && CanSelectProvider'), (0, 'openai-model-'), (0, '.contextMenu { connectionMenu }'),
                              (1, 'narration-source'), (2, 'item.IsChecked = Equals(field.SelectedItem, choice)'),
                              (2, 'delete.IsEnabled = remove.IsEnabled'), (2, 'openai-voice'), (3, 'SetVoiceSampleMenu(samplePlayButton')):
             with self.subTest(index=index, token=token):

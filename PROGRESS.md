@@ -1,3 +1,36 @@
+## 2026-12-15 — 1.0.514 provider availability and inspector checks
+
+The desktop and guide changes are on `codex/openai-integration`. Mac build 514 and Windows package 1.0.514.0 remain local to testing. The main and account branches, public installer links and browser extension version were left alone.
+
+### Provider choices and saved work
+
+- Gemini and OpenAI remain visible in the local default, the five task pickers, both narration profiles and their menus. Choosing either requires verification for that provider on the current computer. OpenAI task choices also check model access, including both transcription and timing for a transcript. Removing or changing a key preserves the selection, disables the unavailable choice and blocks new work using it. A different key never takes over automatically.
+- Generation, regeneration, segment reanalysis, text operations and synthesis follow the provider selected for that task. A combined job checks all remaining steps. YouTube analysis uses Gemini, while OpenAI may read finished narration text. Installed local voices remain independent. The Mac key-error path isolates Gemini verification from OpenAI errors.
+- The inspector and Overview keep saved history readable and filters usable even without keys. Assigning an eligible earlier result to a specific AI provider requires verification for that provider. The saved provider and model for an existing result remain independent of Settings. No project migration or new command is required.
+
+### Checks on both desktop sources
+
+- Both checkouts passed the icon, menu and layout checks, including all 46 mapped editor shortcuts. Each passed 105 menu and UI parity tests and 76 pre-commit checks. The separate parity suites passed 7 on Mac and 9 on Windows. The portable Windows harness now compiles the actual key verifier and handles an absent local settings entry.
+- The Mac-hosted offline lists ran 487 Mac and 565 Windows tests, each with two package-dependent skips and no failures. The corresponding package checks ran separately. Each checkout also passed a final group of 21 policy, command, compatibility and processing history tests. The Swift policy checks exercised neither provider, either provider alone and both providers together using availability inputs. The native command tests cover per-task dispatch, reanalysis, narration and local speech. The C# test covers missing credentials despite saved validity flags, both override directions and YouTube routing.
+- These checks used earlier real OpenAI output, disconnected profiles and local media. No AI responses were simulated. No new billable analysis or narration request was run. A key was never copied between computers.
+
+### Installed Mac
+
+- `script/build_and_run.sh --verify` built, signed, installed and launched the app. The app, Safari Web Extension, Share and Finder extensions are 1.0.514 (514), team LLVWNNUV26. Previous identity compatibility, entitlements and registered extension checks passed. Spotlight and LaunchServices each reported only `/Applications/VidiStudio.app`. The signed engine passed 29 checks. Xcode's MCP bridge returned no open workspaces, so the build evidence comes from the repository script.
+- Passed the four installed menu tests for cold launch, gallery, switching sections and the editor. Both menu and shortcut activation passed for provider settings, narration settings and editor history. The first accessibility query sometimes returned the inspector container. The test now reads its children, then requires the app to report the actual disclosure as focused without moving focus there itself. Vision had merged an icon with “AI Processing” and a floating control covered some submenus. The probe now captures only the foreground app’s matching menu window, uses character positions for the title and still checks the full recognized text, exact accessibility titles, order and visible icons. The desktop was unlocked for the successful rerun.
+- On the separate OpenAI test project, Transcript, Summary, Descriptions, AD Transcript and Overview each passed in Light and Dark at widths 1260 and 940. Settings passed at widths 980 and 800, including both verified key indicators, the default and five task choices, selected state, narration engine, accessible names, scroll access and keyboard focus. The test restored System appearance and the original window sizes.
+
+### Installed Windows
+
+- Windows 11 built ARM64 Debug and Release and x64 Release. The package checks verified executable architectures, manifests, speech host, engine and player assets. The native UI ran on ARM64. The x64 package was inspected only. The builds reported Windows resource qualifier and publish-profile warnings.
+- Separate packaged Debug runs of ProviderHistory, GallerySettingsOnly, ContextMenusOnly and DialogsOnly passed with native providers. These checks cover all five inspector tabs, saved models and segment counts, compact and ordinary layouts, Light and Dark, keyless disabled provider rows and menus, both narration sources, keyboard access and cancellation. The history run verified unchanged manifests for 20 earlier projects.
+- The locally registered ARM64 Release app passed 31 packaged checks. OneCore, SAPI 5 and Piper each produced preview audio and saved speech. Twenty Mac and Windows project copies spanning versions 1.0.352 through 1.0.510 passed reopen, preservation, export, edit, undo and redo. A separate short OpenAI project retained identical transcript, saved results and active result IDs after a Windows rename and export. This used the local development registration, without a Microsoft Store submission or Store upgrade.
+- The native Windows offline list ran 565 tests with 26 skips and no failures. The final 12 C# and parity checks passed. Removed the three duplicate unpacked build folders. One registered package and one Start entry were present. The Release window was responsive. The VM's original idle-pause setting was restored.
+
+### Guide
+
+Both desktop guides and the shared design notes cover disabled choices, key recovery and accessible selection. The website guide is in local feature commit `e64c40b`. TypeScript, production build, both 17-chapter exports, search, navigation and accessible table checks passed at 1380 and 390 pixels. The local offline guide has nine verified internal link targets. No website deployment or release was made.
+
 ## 2026-12-13 — VidiStudio 1.0.513, local provider choice and saved processing history
 
 All three repositories use `codex/openai-integration` for this work. The Mac version is 1.0.513 (build 513) and the Windows package version is 1.0.513.0. The feature branches started from the 1.0.510 release work. The default branches and VidiStudio-Account remain separate. There is no release, Store submission or website deployment in this change.

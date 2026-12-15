@@ -11,34 +11,77 @@ using Windows.System;
 
 namespace Vidi_Studio_Windows.Views;
 
+// Keep disabled rows visible and update recycled containers on each opening.
+// SelectionChanged must also guard closed-picker keyboard and automation input.
+internal sealed partial class ProviderComboBox : ComboBox
+{
+    internal Func<object, bool>? CanSelect { get; set; }
+
+    internal ProviderComboBox() => DropDownOpened += (_, _) => RefreshChoices();
+
+    internal void RefreshChoices()
+    {
+        if (CanSelect == null) return;
+        for (var i = 0; i < Items.Count; ++i)
+            if (ContainerFromIndex(i) is ComboBoxItem row) SetAvailability(row, Items[i]);
+    }
+
+    protected override void PrepareContainerForItemOverride(DependencyObject element, object item)
+    {
+        base.PrepareContainerForItemOverride(element, item);
+        if (element is ComboBoxItem row) SetAvailability(row, item);
+    }
+
+    private void SetAvailability(ComboBoxItem row, object item)
+    {
+        row.IsEnabled = CanSelect?.Invoke(item) != false;
+        var reason = row.IsEnabled ? "" : "Check the provider key and model access in Settings > AI.";
+        AutomationProperties.SetHelpText(row, reason);
+        ToolTipService.SetToolTip(row, row.IsEnabled ? null : reason);
+    }
+}
+
 public sealed partial class SettingsDialog
 {
+    private bool CanSelectProvider(string id, string? task = null) =>
+        ProviderRouting.CanSelect(draft, SettingsStore.GetString(draft["apiKey"]), id, task);
+
     internal sealed record AIChoice(string Id, string Label)
     {
         public override string ToString() => Label;
     }
 
-    internal static ComboBox ProviderChoice(StackPanel group, string label, string id, string selected,
-        IEnumerable<AIChoice> options, Action<string> apply, bool enabled = true)
+    internal static ProviderComboBox ProviderChoice(StackPanel group, string label, string id, string selected,
+        IEnumerable<AIChoice> options, Action<string> apply, bool enabled = true, Func<string, bool>? canSelect = null)
     {
         var choices = options.ToArray();
-        var field = new ComboBox { ItemsSource = choices, MinWidth = 0, MaxWidth = 360,
+        bool Allowed(AIChoice choice) => enabled && canSelect?.Invoke(choice.Id) != false;
+        var field = new ProviderComboBox { CanSelect = item => item is AIChoice choice && Allowed(choice),
+            ItemsSource = choices, MinWidth = 0, MaxWidth = 360,
             HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = enabled && choices.Length > 0,
-            PlaceholderText = choices.Length == 0 ? "Unavailable" : "Replace " + selected,
+            PlaceholderText = choices.Length == 0 ? "Unavailable" : "Replace " + Models.AIModelDisplay.Name(selected),
             SelectedItem = choices.FirstOrDefault(item => item.Id == selected) };
         AutomationProperties.SetAutomationId(field, id);
         AutomationProperties.SetName(field, label);
+        var previous = field.SelectedItem;
         field.SelectionChanged += (_, _) => {
-            if (field.IsEnabled && field.SelectedItem is AIChoice value) apply(value.Id);
+            if (ReferenceEquals(field.SelectedItem, previous)) return;
+            if (!field.IsEnabled || field.SelectedItem is not AIChoice value || !Allowed(value))
+            {
+                field.SelectedItem = previous;
+                return;
+            }
+            previous = value;
+            apply(value.Id);
         };
         var menu = MenuAccessKeys.Create();
         foreach (var choice in choices)
         {
             var item = new ToggleMenuFlyoutItem { Text = choice.Label, Tag = id + "-" + choice.Id,
                 Icon = new FontIcon { Glyph = "\uE945" } };
-            item.Click += (_, _) => { if (field.IsEnabled) field.SelectedItem = choice; };
+            item.Click += (_, _) => { if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice; };
             menu.Opening += (_, _) => {
-                item.IsEnabled = field.IsEnabled;
+                item.IsEnabled = field.IsEnabled && Allowed(choice);
                 item.IsChecked = Equals(field.SelectedItem, choice);
             };
             menu.Items.Add(item);
@@ -102,50 +145,145 @@ public sealed partial class SettingsDialog
         VerifyMenu(providerPicker, 2);
         foreach (var (id, _) in ProviderRouting.Tasks) VerifyMenu(Picker("local-provider-" + id), 3);
         if (!providerPicker.Focus(FocusState.Keyboard)) throw new InvalidOperationException("Provider picker cannot receive keyboard focus.");
-        var current = ((AIChoice)providerPicker.SelectedItem).Id;
-        var transcribe = Picker("local-provider-transcript");
-        var previous = ((AIChoice)transcribe.SelectedItem).Id;
-        Select(providerPicker, "gemini-developer");
-        Select(transcribe, "openai");
+        async Task CheckRows(ComboBox field, Func<object, bool> allowed)
+        {
+            field.StartBringIntoView();
+            await Task.Delay(100);
+            field.IsDropDownOpen = true;
+            await Task.Delay(180);
+            try
+            {
+                for (var i = 0; i < field.Items.Count; i++)
+                {
+                    if (field.ContainerFromIndex(i) is not ComboBoxItem row || row.IsEnabled != allowed(field.Items[i]))
+                        throw new InvalidOperationException("Wrong provider row availability in " +
+                            AutomationProperties.GetAutomationId(field) + " at " + i);
+                }
+            }
+            finally { field.IsDropDownOpen = false; }
+            await Task.Delay(100);
+            if (field.ContextFlyout is not MenuFlyout menu) throw new InvalidOperationException("Provider menu missing");
+            menu.ShowAt(field);
+            await Task.Delay(150);
+            try
+            {
+                if (menu.Items.Count != field.Items.Count) throw new InvalidOperationException("Provider menu missing choices");
+                for (var i = 0; i < menu.Items.Count; ++i)
+                    if (menu.Items[i] is not ToggleMenuFlyoutItem item || item.IsEnabled != allowed(field.Items[i]) ||
+                        item.IsChecked != (i == field.SelectedIndex))
+                        throw new InvalidOperationException("Provider context menu availability or checkmark mismatch");
+            }
+            finally { menu.Hide(); }
+            await Task.Delay(120);
+        }
+        var gemini = DeveloperKeyVerification.Accepts(SettingsStore.GetString(draft["apiKey"]));
+        var openAI = OpenAIKeyVerification.Ready(draft);
+        bool Expected(string provider, string? task)
+        {
+            if (provider == "default") provider = SettingsStore.GetString(draft["localAIProvider"], "gemini-developer");
+            return provider switch {
+                "gemini" or "gemini-developer" => gemini,
+                "openai" => openAI && (task == null || ProviderRouting.Choices(draft, task).Any() &&
+                    (task != "transcript" || ProviderRouting.Choices(draft, "local_video").Any())),
+                _ => true
+            };
+        }
+        foreach (var task in ProviderRouting.Tasks.Select(t => t.Id).Prepend((string?)null))
+        {
+            var field = task == null ? providerPicker : Picker("local-provider-" + task);
+            await CheckRows(field, item => Expected(((AIChoice)item).Id, task));
+            var previous = field.SelectedItem;
+            var prior = task == null ? draft["localAIProvider"] : draft["localProviderOverrides"]?[task];
+            foreach (var choice in field.Items.OfType<AIChoice>().Where(choice => !Expected(choice.Id, task)).ToList())
+            {
+                Select(field, choice.Id);
+                if (field.SelectedItem != previous || prior != (task == null ? draft["localAIProvider"] : draft["localProviderOverrides"]?[task]))
+                    throw new InvalidOperationException("Unavailable provider changed the selected task.");
+            }
+        }
+        foreach (var task in ProviderRouting.Tasks.Select(t => t.Id).Append("local_video"))
+        {
+            var modelPicker = Picker("openai-model-" + task);
+            if (!openAI && (modelPicker.IsEnabled || modelPicker.Items.Count == 0))
+                throw new InvalidOperationException("OpenAI models must stay visible and disabled without a key.");
+        }
+        if (!gemini && modelSelectorRows.Any(row => row.Selector.IsEnabled))
+            throw new InvalidOperationException("Gemini model still selectable without verification.");
         var local = new Models.StudioProject { SourceType = "upload" };
         var youtube = new Models.StudioProject { SourceType = "youtube" };
-        if (!ProviderRouting.OpenAI(draft, local, "transcript") ||
-            ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(draft, youtube, task.Id)))
+        var stored = draft.DeepClone().AsObject();
+        stored["localProviderOverrides"]!["transcript"] = "openai";
+        if (!ProviderRouting.OpenAI(stored, local, "transcript") ||
+            ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(stored, youtube, task.Id)))
             throw new InvalidOperationException("Source-specific choice was not enforced.");
         await snapshot("providers");
-        Select(transcribe, previous);
-        Select(providerPicker, current);
         NavigateForSmokeTest(2);
-        await Task.Delay(200);
+        await Task.Delay(240);
         var source = Picker("narration-source");
         VerifyMenu(source, 2);
-        Select(source, "local");
-        await Task.Delay(180);
+        var originalSource = ((AIChoice)source.SelectedItem).Id;
+        foreach (var id in new[] { "local", "youtube", "local" })
+        {
+            Select(Picker("narration-source"), id);
+            await Task.Delay(300);
+            if (editingYouTubeVoice != (id == "youtube")) throw new InvalidOperationException("Wrong narration source");
+            await CheckRows(mode, value => Expected(((SpeechEngineOption)value).Id, "tts_audio"));
+            var original = mode.SelectedItem;
+            var selected = SettingsStore.GetString(SpeechDraft["ttsMode"]);
+            foreach (var voice in mode.Items.OfType<SpeechEngineOption>().Where(v => !Expected(v.Id, "tts_audio")).ToList())
+            {
+                mode.SelectedItem = voice;
+                if (mode.SelectedItem != original || SettingsStore.GetString(SpeechDraft["ttsMode"]) != selected)
+                    throw new InvalidOperationException("Unavailable speech engine changed the selected voice.");
+            }
+        }
+        // Restore an existing profile with a disconnected key. Its values must
+        // remain readable while a new choice or sample is blocked.
         var priorMode = SettingsStore.GetString(SpeechDraft["ttsMode"], "windows-core");
         var priorVoice = SettingsStore.GetString(SpeechDraft["openAIVoice"], "marin");
         var priorYouTubeVoice = SettingsStore.GetString(draft["youtubeNarration"]?["openAIVoice"], "marin");
-        mode.SelectedItem = mode.Items.OfType<SpeechEngineOption>().Single(item => item.Id == "openai");
-        await Task.Delay(220);
-        layout.UpdateLayout();
-        var voices = Picker("openai-voice");
-        VerifyMenu(voices, ProviderRouting.Strings(draft["providerCatalog"]?["voices"]).Count());
-        var newVoice = voices.Items.OfType<AIChoice>().First(v => v.Id != priorVoice).Id;
-        Select(voices, newVoice);
-        if (SettingsStore.GetString(SpeechDraft["openAIVoice"]) != newVoice)
-            throw new InvalidOperationException("OpenAI voice change was lost.");
-        voices.StartBringIntoView();
-        await Task.Delay(250);
-        await snapshot("openai-voice");
-        Select(Picker("narration-source"), "youtube");
-        await Task.Delay(280);
-        if (!editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != priorYouTubeVoice)
-            throw new InvalidOperationException("The local choice overwrote YouTube narration.");
-        Select(Picker("narration-source"), "local");
-        await Task.Delay(280);
-        if (editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != newVoice)
-            throw new InvalidOperationException("The local voice was not restored.");
-        Select(Picker("openai-voice"), priorVoice);
-        mode.SelectedItem = mode.Items.OfType<SpeechEngineOption>().Single(item => item.Id == priorMode);
+        try
+        {
+            if (Expected("openai", "tts_audio"))
+                mode.SelectedItem = mode.Items.OfType<SpeechEngineOption>().Single(item => item.Id == "openai");
+            else
+            {
+                SpeechDraft["ttsMode"] = "openai";
+                renderSection?.Invoke(2);
+            }
+            await Task.Delay(280);
+            layout.UpdateLayout();
+            var voices = Picker("openai-voice");
+            VerifyMenu(voices, ProviderRouting.Strings(draft["providerCatalog"]?["voices"]).Count());
+            var newVoice = voices.Items.OfType<AIChoice>().First(v => v.Id != priorVoice).Id;
+            var available = Expected("openai", "tts_audio");
+            if (voices.IsEnabled != available || Picker("openai-speech-model").IsEnabled != available ||
+                !available && samplePlayButton?.IsEnabled == true)
+                throw new InvalidOperationException("OpenAI voice controls did not follow the key.");
+            Select(voices, newVoice);
+            string expectedVoice = available ? newVoice : priorVoice;
+            if (SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice)
+                throw new InvalidOperationException("OpenAI voice changed unexpectedly.");
+            voices.StartBringIntoView();
+            await Task.Delay(250);
+            await snapshot("openai-voice");
+            Select(Picker("narration-source"), "youtube");
+            await Task.Delay(300);
+            if (!editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != priorYouTubeVoice)
+                throw new InvalidOperationException("The local choice overwrote YouTube narration.");
+            Select(Picker("narration-source"), "local");
+            await Task.Delay(300);
+            if (editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice)
+                throw new InvalidOperationException("The local voice was not restored.");
+        }
+        finally
+        {
+            draft["openAIVoice"] = priorVoice;
+            draft["ttsMode"] = priorMode;
+            editingYouTubeVoice = originalSource == "youtube";
+            renderSection?.Invoke(2);
+            await Task.Delay(180);
+        }
     }
 #endif
 
@@ -192,21 +330,25 @@ public sealed partial class SettingsDialog
 
         var providers = AddGeminiGroup(panel, "Local video providers");
         AIChoice[] names = [new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
-        ProviderChoice(providers, "Default provider", "local-ai-provider",
-            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names, id => draft["localAIProvider"] = id);
+        var providerFields = new List<ProviderComboBox>();
+        void RefreshProviders() { foreach (var picker in providerFields) picker.RefreshChoices(); }
+        providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
+            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
+            id => { draft["localAIProvider"] = id; RefreshProviders(); }, canSelect: id => CanSelectProvider(id)));
         draft["localProviderOverrides"] ??= new JsonObject();
         var overrides = draft["localProviderOverrides"]!.AsObject();
         foreach (var (task, label) in ProviderRouting.Tasks)
-            ProviderChoice(providers, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
+            providerFields.Add(ProviderChoice(providers, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
                 names.Prepend(new AIChoice("default", "Use default")), id => {
                     if (id == "default") overrides.Remove(task); else overrides[task] = id;
-                });
+                }, canSelect: id => CanSelectProvider(id, task)));
 
         var models = new StackPanel { Spacing = 12 };
         panel.Children.Add(models);
         bool Present() => !string.IsNullOrWhiteSpace(field.Password);
         void Update()
         {
+            RefreshProviders();
             check.IsEnabled = !checkingOpenAI && !model.Busy && Present() &&
                 field.Password.Trim() == OpenAIKeyVerification.Key && ConnectivityService.Shared.Available(OnlineService.OpenAI);
             remove.IsEnabled = Present() && !checkingOpenAI && !model.Busy;
@@ -222,7 +364,7 @@ public sealed partial class SettingsDialog
             failure.Text = error ? verdict.Text : ready && count == 0 ? "No supported OpenAI models available." : "";
             failure.Visibility = failure.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             models.Children.Clear();
-            if (ready) BuildOpenAIModels(models);
+            BuildOpenAIModels(models, ready);
             Update();
         }
         async Task Check()
@@ -305,19 +447,18 @@ public sealed partial class SettingsDialog
     }
 
     private static string Capitalized(string id) => id.Length == 0 ? "" : char.ToUpperInvariant(id[0]) + id[1..];
-    private void BuildOpenAIModels(StackPanel panel)
+    private void BuildOpenAIModels(StackPanel panel, bool ready)
     {
+        if (draft["providerCatalog"] is not JsonObject catalog || catalog["presets"] is not JsonObject presets ||
+            draft["openAIModels"] is not JsonObject models) return;
         var group = AddGeminiGroup(panel, "OpenAI · Local video");
-        var catalog = draft["providerCatalog"]!;
-        var presets = catalog["presets"]!;
-        var models = draft["openAIModels"]!.AsObject();
         var available = ProviderRouting.Strings(draft["openAIModelIDs"]).ToHashSet();
         AIChoice[] profiles = [new("lower", "Lower cost"), new("balanced", "Balanced"),
             new("higher", "Higher quality"), new("custom", "Custom")];
         var changing = false;
         var selectors = new Dictionary<string, ComboBox>();
         var preset = ProviderChoice(group, "Quality", "openai-quality", SettingsStore.GetString(draft["openAIProfile"]),
-            profiles.Where(p => p.Id == "custom" || available.Contains(SettingsStore.GetString(presets[p.Id]?["textModel"]))), id => {
+            profiles.Where(p => !ready || p.Id == "custom" || available.Contains(SettingsStore.GetString(presets[p.Id]?["textModel"]))), id => {
                 if (changing) return;
                 draft["openAIProfile"] = id;
                 if (id == "custom") return;
@@ -332,7 +473,7 @@ public sealed partial class SettingsDialog
                         (key.StartsWith("openAI") ? draft : models)[key] = value;
                     }
                 } finally { changing = false; }
-            });
+            }, ready);
         void Custom(JsonObject data, string key, string id)
         {
             if (changing) return;
@@ -344,12 +485,13 @@ public sealed partial class SettingsDialog
             .. ProviderRouting.Tasks.Skip(1)];
         foreach (var (task, label) in stages)
             selectors[task] = ProviderChoice(group, label, "openai-model-" + task, SettingsStore.GetString(models[task]),
-                ProviderRouting.Choices(draft, task).Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))), id => Custom(models, task, id));
+                (ready ? ProviderRouting.Choices(draft, task) : ProviderRouting.Strings(catalog["models"]?[task]))
+                    .Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))), id => Custom(models, task, id), ready);
         var levels = ProviderRouting.Strings(catalog["levels"]).Select(id => new AIChoice(id, Capitalized(id))).ToArray();
         selectors["openAIReasoning"] = ProviderChoice(group, "Reasoning", "openai-reasoning",
-            SettingsStore.GetString(draft["openAIReasoning"]), levels, id => Custom(draft, "openAIReasoning", id));
+            SettingsStore.GetString(draft["openAIReasoning"]), levels, id => Custom(draft, "openAIReasoning", id), ready);
         selectors["openAIDetail"] = ProviderChoice(group, "Output detail", "openai-detail",
-            SettingsStore.GetString(draft["openAIDetail"]), levels, id => Custom(draft, "openAIDetail", id));
+            SettingsStore.GetString(draft["openAIDetail"]), levels, id => Custom(draft, "openAIDetail", id), ready);
     }
 
     // Keep the selected source a property of this Settings window. Changing it
@@ -404,7 +546,7 @@ public sealed partial class SettingsDialog
         panel.Children.Add(rows);
         rows.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = "OpenAI Voices", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold }));
         rows.Children.Add(new TextBlock { Text = "OpenAI voices are AI-generated.", TextWrapping = TextWrapping.Wrap });
-        var ready = OpenAIKeyVerification.Ready(draft);
+        var ready = CanSelectProvider("openai", "tts_audio");
         if (!ready) rows.Children.Add(new TextBlock { Text = "Verify your OpenAI API key in Settings > AI.", TextWrapping = TextWrapping.Wrap });
         var prefs = SpeechDraft;
         void Choose(string key, string value)
@@ -414,11 +556,12 @@ public sealed partial class SettingsDialog
             UpdateSampleControls();
         }
         ProviderChoice(rows, "Model", "openai-speech-model", SettingsStore.GetString(prefs["openAISpeechModel"]),
-            ProviderRouting.Choices(draft, "tts_audio").Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))),
+            (ready ? ProviderRouting.Choices(draft, "tts_audio") : ProviderRouting.Strings(draft["providerCatalog"]?["models"]?["tts_audio"]))
+                .Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))),
             value => Choose("openAISpeechModel", value), ready);
         ProviderChoice(rows, "Voice", "openai-voice", SettingsStore.GetString(prefs["openAIVoice"]),
             ProviderRouting.Strings(draft["providerCatalog"]?["voices"]).Select(id => new AIChoice(id, Capitalized(id))),
-            value => Choose("openAIVoice", value));
+            value => Choose("openAIVoice", value), ready);
     }
     private bool CanSampleOnline(string? engine) => engine switch {
         "openai" => !model.Busy && ProviderRouting.Available(draft, "tts_audio", SpeechDraft) &&

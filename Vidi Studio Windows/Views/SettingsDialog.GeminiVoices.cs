@@ -162,10 +162,11 @@ public sealed partial class SettingsDialog
                 var details = GeminiVoiceLanguage(voice) + (GeminiVoices.IsPrebuilt(voice.Id) ? ", " + voice.Note : "");
                 var choice = new RadioButton { Content = new TextBlock { Text = voice.Name + " · " + details, TextWrapping = TextWrapping.Wrap },
                     GroupName = "gemini-voice-choices", IsChecked = selected == voice.Id };
+                choice.IsEnabled = HasDraftApiKey;
                 AutomationProperties.SetName(choice, $"Select {voice.Name}, {details}");
                 void SelectVoice()
                 {
-                    if (GeminiVoices.Selected(SpeechDraft).Id == voice.Id) return;
+                    if (!HasDraftApiKey || GeminiVoices.Selected(SpeechDraft).Id == voice.Id) return;
                     GeminiVoices.Select(SpeechDraft, voice);
                     choice.IsChecked = true;
                     UpdateGeminiVoiceControls("gemini");
@@ -174,7 +175,7 @@ public sealed partial class SettingsDialog
                 var menu = MenuAccessKeys.Create();
                 var select = new ToggleMenuFlyoutItem { Text = "Select " + voice.Name, Icon = MenuIcons.Create("Select") };
                 select.Click += (_, _) => SelectVoice();
-                menu.Opening += (_, _) => select.IsChecked = choice.IsChecked == true;
+                menu.Opening += (_, _) => { select.IsChecked = choice.IsChecked == true; select.IsEnabled = HasDraftApiKey; };
                 menu.Items.Add(select); choice.ContextFlyout = menu;
                 var play = new Button();
                 var ring = new ProgressRing { Width = 18, Height = 18 };

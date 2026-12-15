@@ -49,6 +49,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Windows/MainWindow.Accessibility.cs', 'await WaitForMenuCloseAsync(context)'),
             ('Windows/Views/SettingsDialog.cs', 'ReferenceEquals(profile, SpeechDraft)'),
             ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.Loaded += FocusSource'),
+            ('Mac/OpenAISettings.swift', '.selectionDisabled(!canSelect(option.0))'),
+            ('Mac/OpenAISettings.swift', '.disabled(!enabled || !canSelect(item.0))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))'),
+            ('Mac/LanguageResults.swift', '!studio.canSelectProvider(provider.rawValue)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'row.IsEnabled = CanSelect?.Invoke(item) != false'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.SelectedItem = previous'),
+            ('Windows/Views/SettingsDialog.cs', 'if (!CanSelectProvider(selected.Id, "tts_audio"))'),
+            ('Windows/MainWindow.LanguageResults.cs', '!selected && CanChoose(provider)'),
             ('Windows/MainWindow.LanguageResults.cs', 'AddHistory(selectedSegmentHistory, result, row.Processing'),
         ):
             with self.subTest(path=path, token=token):

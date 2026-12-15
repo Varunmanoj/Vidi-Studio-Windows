@@ -28,6 +28,14 @@ Select a transcript or description row in Edit mode before opening history for t
 4. Under **OpenAI · Local video**, choose **Balanced**, **Lower cost** or **Higher quality**. Individual changes produce **Custom**. The available choices depend on your verified key. Video timing, summaries and audio descriptions require a video-capable model. Changing a text profile cannot replace that model with a text-only one.
 5. To set a voice, open **Narration → Video source**. Choose **Local video** or **YouTube video**, then set **Speech engine**, **Model** and **Voice**. For example, choose **OpenAI Voices**, select an available Realtime model and choose Marin. Enter **Sample text** and choose **Play Sample**, then **Stop Sample**. Repeat for the other source. Summary read-aloud stays local.
 
+## When a provider is disabled
+
+1. Open **Project → AI Processing → AI Provider Settings…**. Check the icon beside **Connect to Gemini** and **Connect to OpenAI**. Both names stay in the menus. Each needs its own verified key on this computer. A key for one service cannot enable the other.
+2. If only one key is verified, set **Default provider** to that service. Check all five task rows. Choose **Use default** or a verified provider with a compatible model. An existing selection can stay checked and disabled after its key is removed. Verify the key again or change that row. VidiStudio never substitutes another service automatically.
+3. To generate or regenerate a transcript, summary or audio description, check the provider for that task. Reanalyzing one segment uses the corresponding task setting. A full analysis requires all the providers used by its steps. YouTube analysis, including imported audio and text operations, requires Gemini.
+4. Choose **Project → AI Processing → Narration Settings…** and check **Video source**. Gemini Voices and OpenAI Voices need their respective keys for new audio and voice samples. On YouTube, OpenAI Voices can read finished narration text. Apple Voices, Windows OneCore, SAPI 5 and installed Piper voices work without either key. Other online voice services use their own credentials.
+5. With neither key available, you can still open, edit, play and export existing material. **Show Processing History** stays available in the editor. Provider filters describe saved work. To correct an earlier result's provider label, verify that provider first. This correction does not regenerate any content.
+
 | Task | Local project | YouTube project |
 | --- | --- | --- |
 | Speech and timing | Transcription | Gemini |

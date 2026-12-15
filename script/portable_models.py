@@ -13,11 +13,16 @@ def stage(folder):
         'Models': ('StudioProject', 'LanguageResult', 'AIModelDisplay', 'ProcessingHistory', 'AudioSources',
                    'NarrationTimeFormat', 'ProjectIntegrity'),
         'Services': ('SettingsStore', 'PromptDefaults', 'ProcessingException', 'OnlineRequirements',
-                     'SarvamSpeech', 'ProviderRouting', 'ProjectFolderIdentity', 'ProjectListVisibility'),
+                     'SarvamSpeech', 'DeveloperKeyVerification', 'ProviderRouting', 'ProjectFolderIdentity', 'ProjectListVisibility'),
     }.items():
         for name in names:
             shutil.copyfile(APP / group / (name + '.cs'), folder / (name + '.cs'))
     services = APP / 'Services'
+    # Key verification uses the engine event type. Import its declaration
+    # without linking the WinUI engine launcher or inventing a response.
+    event = next(line for line in (services / 'EngineClient.cs').read_text().splitlines()
+                 if line.startswith('public sealed record EngineEvent('))
+    (folder / 'EngineEvent.cs').write_text('using System.Text.Json;\nnamespace Vidi_Studio_Windows.Services;\n' + event)
     youtube = (services / 'YouTubeService.cs').read_text()
     (folder / 'YouTubeVideo.cs').write_text(youtube[:youtube.index('public sealed class YouTubeService')])
     speech = (services / 'SpeechService.cs').read_text()
@@ -28,10 +33,18 @@ def stage(folder):
 using System.Collections.Generic;
 
 namespace Windows.Storage {
+    // WinRT local settings return null on a missing entry. A Dictionary
+    // indexer would throw before a fresh installation could check a key.
+    sealed class LocalValues : Dictionary<string, object?> {
+        public new object? this[string key] {
+            get => TryGetValue(key, out var value) ? value : null;
+            set => base[key] = value;
+        }
+    }
     sealed class ApplicationData {
         public static ApplicationData Current { get; } = new();
         public ApplicationData LocalSettings => this;
-        public Dictionary<string, object> Values { get; } = new();
+        public LocalValues Values { get; } = new();
     }
 }
 namespace Vidi_Studio_Windows { static class App { public static void RefreshAIAvailability() {} } }

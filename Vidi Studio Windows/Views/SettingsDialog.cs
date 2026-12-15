@@ -139,7 +139,7 @@ public sealed partial class SettingsDialog : Window
         if (piperControls.Visibility != Visibility.Visible || sapiHost.Visibility != Visibility.Collapsed
             || localSpeechControls.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Piper Voices must show the voice download controls and local speech settings.");
-        mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+        RestoreGeminiProfile();
         await RefreshVoices();
         await Task.Delay(100);
         if (voices.Count != GeminiVoices.Prebuilt.Count || voices.Count < 30 || voices.Any(v => v.Id == "" || v.ToString() != v.Id)
@@ -172,7 +172,7 @@ public sealed partial class SettingsDialog : Window
             if (!narrationPlaybackChoice.IsEnabled) throw new InvalidOperationException("Local speech must unlock playback choices.");
             narrationPlaybackChoice.SelectedItem = ((IEnumerable<PlaybackOption>)narrationPlaybackChoice.ItemsSource).First(option => option.Id == "ondevice");
             if (SettingsStore.GetString(SpeechDraft["narrationPlayback"]) != "ondevice") throw new InvalidOperationException("Local text preview is unavailable.");
-            mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+            RestoreGeminiProfile();
             VerifyGeneratedOnly();
             // Even a stale/programmatic selection cannot restore the invalid combination.
             narrationPlaybackChoice.SelectedItem = ((IEnumerable<PlaybackOption>)narrationPlaybackChoice.ItemsSource).First(option => option.Id == "ondevice");
@@ -181,6 +181,17 @@ public sealed partial class SettingsDialog : Window
         await RefreshVoices();
         NavigateForSmokeTest(0); NavigateForSmokeTest(2);
         VerifyGeneratedOnly();
+        void RestoreGeminiProfile()
+        {
+            var previous = mode.SelectedItem;
+            mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+            if (HasDraftApiKey) return;
+            if (mode.SelectedItem != previous) throw new InvalidOperationException("Unverified Gemini became selectable.");
+            // An existing Gemini preference still has to display correctly.
+            SpeechDraft["ttsMode"] = "gemini";
+            SpeechDraft["narrationPlayback"] = "generated";
+            renderSection?.Invoke(2);
+        }
         void VerifyGeneratedOnly()
         {
             if (narrationPlaybackChoice!.IsEnabled || (narrationPlaybackChoice.SelectedItem as PlaybackOption)?.Id != "generated" ||
@@ -334,7 +345,7 @@ public sealed partial class SettingsDialog : Window
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => Label; }
     private sealed record PlaybackOption(string Id, string Label) { public override string ToString() => Label; }
-    private readonly ComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly ProviderComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly VoiceComboBox voice = new() { Header = "Installed voice", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox sapiHost = new() { Header = "Optional SAPI host executable" };
     private readonly StackPanel localSpeechControls = new() { Spacing = 14 };
@@ -716,6 +727,7 @@ public sealed partial class SettingsDialog : Window
         var provider = SettingsStore.GetString(SpeechDraft["ttsMode"], "windows-core");
         var options = new List<SpeechEngineOption> { new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
             new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("openai", "OpenAI Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
+        mode.CanSelect = item => item is SpeechEngineOption engine && CanSelectProvider(engine.Id, "tts_audio");
         if (mode.ItemsSource is not IEnumerable<SpeechEngineOption> existing)
         {
             mode.ItemsSource = options;
@@ -791,8 +803,9 @@ public sealed partial class SettingsDialog : Window
         foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
         {
             var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create("Voices") };
-            item.Click += (_, _) => { if (mode.IsEnabled) mode.SelectedItem = option; };
-            menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = mode.IsEnabled; };
+            bool Available() => mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio");
+            item.Click += (_, _) => { if (Available()) mode.SelectedItem = option; };
+            menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = Available(); };
             menu.Items.Add(item);
         }
         return menu;
@@ -820,6 +833,13 @@ public sealed partial class SettingsDialog : Window
             mode.SelectionChanged += async (_, _) =>
             {
                 if (restoringSpeechEngine || closed || mode.SelectedItem is not SpeechEngineOption selected) return;
+                if (!CanSelectProvider(selected.Id, "tts_audio"))
+                {
+                    restoringSpeechEngine = true;
+                    try { UpdateNarrationEngineOptions(); }
+                    finally { restoringSpeechEngine = false; }
+                    return;
+                }
                 var profile = SpeechDraft;
                 StopSample(false);
                 SpeechDraft["ttsMode"] = selected.Id;
@@ -919,19 +939,8 @@ public sealed partial class SettingsDialog : Window
     private AiConnection DraftAIConnection =>
         OnlineRequirements.Connection(SettingsStore.GetString(draft["aiProvider"]), SettingsStore.GetString(draft["vertexAuth"]));
 
-    private AiConnection? DraftVoiceConnection
-    {
-        get
-        {
-            var developerReady = !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) &&
-                SettingsStore.GetString(draft["apiKeyValid"], "true") != "false" &&
-                SettingsStore.GetString(draft["apiPlan"], "") != "invalid";
-            var googleReady = CredentialStore.HasGoogleSignIn && !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexProject"]));
-            if (DraftAIConnection == AiConnection.Developer && developerReady) return AiConnection.Developer;
-            if (googleReady) return AiConnection.GoogleSignIn;
-            return developerReady ? AiConnection.Developer : null;
-        }
-    }
+    private AiConnection? DraftVoiceConnection =>
+        CanSelectProvider("gemini") ? AiConnection.Developer : null;
 
     private bool HasDraftApiKey => DraftVoiceConnection != null;
     private void VoiceSampleChanged() { if (!closed) { UpdateSampleControls(); UpdateSarvamSampleControls(); UpdateSummarySampleControls(); if(elevenCard?.Visibility == Visibility.Visible) RenderElevenRows(); } }

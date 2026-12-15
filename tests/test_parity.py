@@ -112,7 +112,11 @@ class Parity(unittest.TestCase):
         if dialog_path.is_file():
             dialog_source = dialog_path.read_text(encoding='utf-8')
             self.assertNotIn('draft["apiKeyValid"]?.GetValue<string>()', dialog_source)
-            self.assertIn('SettingsStore.GetString(draft["apiKeyValid"]', dialog_source)
+            self.assertIn('CanSelectProvider("gemini") ? AiConnection.Developer : null', dialog_source)
+            provider_source = (settings_store_path.parent / 'ProviderRouting.cs').read_text(encoding='utf-8')
+            self.assertIn('DeveloperKeyVerification.Accepts(developerKey)', provider_source)
+            self.assertIn('OpenAIKeyVerification.Ready(data)', provider_source)
+            self.assertNotIn('data["apiKeyValid"]?.GetValue<string>()', provider_source)
 
     def test_api_key_reads_from_environment_not_disk(self):
         with tempfile.TemporaryDirectory() as tmp:

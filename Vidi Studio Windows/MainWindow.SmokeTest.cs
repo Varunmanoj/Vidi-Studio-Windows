@@ -211,6 +211,15 @@ public sealed partial class MainWindow
                 try
                 {
                     var dialog = await ready.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    if (!cloud)
+                    {
+                        var option = FindButton(dialog, "Use OpenAI and Analyze");
+                        if (option == null || option.IsEnabled != ProviderRouting.CanAnalyzeOriginal(Model.Settings.Data) ||
+                            option.ContextFlyout is not MenuFlyout actions ||
+                            actions.Items.Single() is not MenuFlyoutItem { Text: "Use OpenAI and Analyze", Icon: not null } action ||
+                            action.IsEnabled != option.IsEnabled)
+                            throw new InvalidOperationException("OpenAI large-video action or menu availability mismatch.");
+                    }
                     var label = cloud ? "Create Smaller AI Copy" : "Cancel";
                     var button = FindButton(dialog, label) ?? throw new InvalidOperationException("Missing " + label);
                     var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(button);

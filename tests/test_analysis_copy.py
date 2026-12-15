@@ -58,6 +58,27 @@ class AnalysisCopyTests(unittest.TestCase):
             self.assertLess(copy.stat().st_size, len(self.original_bytes))
         return root, project
 
+    def test_openai_original_import_keeps_gemini_limit_and_requires_verification(self):
+        # Exercise the real local import and probe without a multi-GB test fixture or any network calls.
+        args = ['import-video', '--library', self.library, '--video', self.original]
+        with patch.object(engine, 'MAX_LOCAL_VIDEO_SIZE_BYTES', len(self.original_bytes) - 1):
+            with self.assertRaisesRegex(ValueError, 'up to 2 GB'):
+                self.command(*args)
+            with self.assertRaisesRegex(ValueError, 'Verify the OpenAI'):
+                self.command(*args, '--openai-original')
+            with self.assertRaisesRegex(ValueError, 'original local video'):
+                self.command(*args, '--openai-original', '--smaller-ai-copy')
+            self.assertFalse(self.library.exists())
+            Path(os.environ['VIDISTUDIO_CONFIG']).write_text(json.dumps({'openAIKeyValid': True}))
+            with patch.dict(os.environ, VIDISTUDIO_OPENAI_API_KEY=''):
+                self.command(*args, '--openai-original')
+            root, project = self.result()
+            self.assertFalse(project.get('analysisCopy'))
+            source = engine.analysis_source(root, project)
+            self.assertEqual(source.read_bytes(), self.original_bytes)
+            with self.assertRaisesRegex(ValueError, 'up to 2 GB'):
+                engine.ensure_supported_local_video(source)
+
     def test_both_providers_use_only_the_same_reduced_file_for_analysis(self):
         root, project = self.imported()
         reduced = root / project['analysisCopy']['path']

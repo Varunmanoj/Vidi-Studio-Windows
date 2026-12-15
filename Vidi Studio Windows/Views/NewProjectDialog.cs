@@ -87,7 +87,8 @@ public sealed class NewProjectDialog : ContentDialog
     private CancellationTokenSource? inspection;
     private CancellationTokenSource? youtubeInspection;
     private string? fetchedYouTubeId;
-    internal enum VideoImportChoice { Local, Reduce, Smaller, Cancel }
+    internal enum VideoImportChoice { Local, Reduce, Smaller, OpenAI, OpenAIOriginal, Cancel }
+    internal VideoImportChoice VideoChoice { get; private set; }
     internal const long MaximumLocalVideoBytes = 2_000_000_000;
 
     private bool validLocal;
@@ -593,7 +594,7 @@ public sealed class NewProjectDialog : ContentDialog
                 var choice = await CheckVideoSizeAsync(pickerOwner, settings, path);
                 if (CompanionWindow != pickerOwner || choice == VideoImportChoice.Cancel) return;
                 if (choice == VideoImportChoice.Smaller) continue;
-                await InspectVideoAsync(path, choice == VideoImportChoice.Reduce);
+                await InspectVideoAsync(path, choice);
                 return;
             }
         }
@@ -628,7 +629,7 @@ public sealed class NewProjectDialog : ContentDialog
 
 
     internal static string AnalysisSizeWarning(long size) =>
-        $"This video ({size / 1_000_000_000d:0.00} GB) exceeds the analysis limit. Create a smaller AI copy and keep the original for playback.";
+        $"This video ({size / 1_000_000_000d:0.00} GB) exceeds Gemini’s 2 GB limit. A smaller AI copy keeps the original for playback.";
 
     internal static async Task<VideoImportChoice> CheckVideoSizeAsync(Window owner, SettingsStore settings, string path, bool asCloud = false)
     {
@@ -646,7 +647,13 @@ public sealed class NewProjectDialog : ContentDialog
         }
 
         if (size <= MaximumLocalVideoBytes) return VideoImportChoice.Local;
+        var available = !asCloud && ProviderRouting.CanAnalyzeOriginal(settings.Data);
+        if (available && ProviderRouting.UsesOpenAIForLocalAnalysis(settings.Data)) return VideoImportChoice.OpenAIOriginal;
         var message = AnalysisSizeWarning(size);
+        if (!asCloud)
+            message += available
+                ? "\n\nOpenAI becomes the local default for transcription, summaries and descriptions. Analysis starts after creation unless you import existing work."
+                : "\n\nOpenAI requires a verified key, compatible models and an internet connection.";
         var alert = new ContentDialog
         {
             Title = "Video Is Too Large",
@@ -656,7 +663,31 @@ public sealed class NewProjectDialog : ContentDialog
             CloseButtonText = "Cancel",
             DefaultButton = ContentDialogButton.Primary
         };
-        var result = await WindowedDialog.ShowAsync(alert, owner, 720, 340);
+        var useOpenAI = false;
+        if (!asCloud)
+        {
+            const string title = "Use OpenAI and Analyze";
+            var button = new Button { Content = title, IsEnabled = available };
+            AutomationProperties.SetName(button, title);
+            var menu = new MenuFlyout();
+            var item = new MenuFlyoutItem { Text = title, Icon = MenuIcons.Create("AI Processing"), IsEnabled = available };
+            menu.Items.Add(item);
+            button.ContextFlyout = menu;
+            void ChooseOpenAI(object sender, RoutedEventArgs e)
+            {
+                if (!button.IsEnabled || !ProviderRouting.CanAnalyzeOriginal(settings.Data)) return;
+                useOpenAI = true;
+                alert.Hide();
+            }
+            button.Click += ChooseOpenAI;
+            item.Click += ChooseOpenAI;
+            var content = new StackPanel { Spacing = 12 };
+            content.Children.Add((TextBlock)alert.Content);
+            content.Children.Add(button);
+            alert.Content = content;
+        }
+        var result = await WindowedDialog.ShowAsync(alert, owner, 720, 410);
+        if (useOpenAI) return VideoImportChoice.OpenAI;
         return result switch
         {
             ContentDialogResult.Primary => VideoImportChoice.Smaller,
@@ -665,7 +696,7 @@ public sealed class NewProjectDialog : ContentDialog
         };
     }
 
-    private async Task InspectVideoAsync(string path, bool smallerAICopy = false)
+    private async Task InspectVideoAsync(string path, VideoImportChoice choice = VideoImportChoice.Local)
     {
         inspection?.Cancel();
         var request = new CancellationTokenSource(); inspection = request;
@@ -676,8 +707,9 @@ public sealed class NewProjectDialog : ContentDialog
         {
             await ProbeAsync(path, request.Token);
             if (inspection != request || request.IsCancellationRequested) return;
-            SmallerAICopy = smallerAICopy;
-            videoRequiresCloud = !smallerAICopy && new FileInfo(path).Length > MaximumLocalVideoBytes;
+            VideoChoice = choice;
+            SmallerAICopy = choice == VideoImportChoice.Reduce;
+            videoRequiresCloud = choice == VideoImportChoice.Local && new FileInfo(path).Length > MaximumLocalVideoBytes;
             VideoPath = path;
             validLocal = true;
             details.Text = "";

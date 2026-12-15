@@ -264,6 +264,15 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         ):
             self.mutated(path, token, '', 'New Project must keep the native file picker owned and accessible')
 
+    def test_large_video_openai_action_is_guarded_on_both_desktops(self):
+        for path, token in (
+            ('Mac/StudioModel.swift', 'case .alertThirdButtonReturn where !asCloud && canAnalyzeOpenAIOriginal'),
+            ('Mac/ContentView.swift', 'openAIImport: openAIImport'),
+            ('Windows/Views/NewProjectDialog.cs', 'item.Click += ChooseOpenAI;'),
+            ('Windows/MainWindow.xaml.cs', 'await Model.RunAsync("analyze")'),
+        ):
+            self.mutated(path, token, '', 'Large local video imports must share the guarded OpenAI choice and analysis path')
+
     def test_new_project_location_and_local_file_status(self):
         self.mutated('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);',
                      'localFields.Children.Add(details);\n        localFields.Children.Add(new MediaPlayerElement());',

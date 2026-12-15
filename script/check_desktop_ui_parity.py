@@ -310,6 +310,18 @@ def validate(source):
         ('Windows/Views/NewProjectDialog.cs', 'chooseVideoItem.Click += async (_, _) => await ChooseVideoAsync();'),
     ):
         require(path, token, 'New Project must keep the native file picker owned and accessible')
+    for path, tokens in (
+        ('Mac/StudioModel.swift', ['"Use OpenAI and Analyze"', 'button.isEnabled = available',
+            'item.isEnabled = available', 'button.menu = menu', 'case .alertThirdButtonReturn where !asCloud && canAnalyzeOpenAIOriginal',
+            '"--openai-original"', 'updated.localProviderOverrides.removeValue(forKey: task)', 'execute("analyze", project: created)']),
+        ('Mac/ContentView.swift', ['openAIImport: openAIImport', 'importingAssets: assetMode == .existing && assets.hasAny']),
+        ('Windows/Views/NewProjectDialog.cs', ['"Use OpenAI and Analyze"', 'button.ContextFlyout = menu;',
+            'button.Click += ChooseOpenAI;', 'item.Click += ChooseOpenAI;', 'ProviderRouting.CanAnalyzeOriginal(settings.Data)']),
+        ('Windows/MainWindow.xaml.cs', ['"--openai-original"', 'overrides.Remove(task)', 'await Model.RunAsync("analyze")',
+            'dialog.VideoChoice, imports.HasAny']),
+    ):
+        for token in tokens:
+            require(path, token, 'Large local video imports must share the guarded OpenAI choice and analysis path')
     if 'MediaPlayerElement' in source['Windows/Views/NewProjectDialog.cs']:
         raise ValueError('New Project shows local file status without a video player')
     for path, token in (

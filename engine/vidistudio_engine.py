@@ -402,7 +402,7 @@ def save(root, p):
 DUPLICATE_PROJECT_MESSAGE = ('This project already exists. Please continue with the existing project '
                              'or delete the existing project before continuing.')
 MAX_LOCAL_VIDEO_SIZE_BYTES = 2_000_000_000
-LOCAL_VIDEO_SIZE_MESSAGE = 'Video File projects support files up to 2 GB. Choose a smaller video or use Cloud Storage.'
+LOCAL_VIDEO_SIZE_MESSAGE = 'Gemini supports files up to 2 GB. Choose a smaller video, create a smaller AI copy or use OpenAI.'
 
 
 def library_projects(library):
@@ -3335,7 +3335,16 @@ def regenerate_analysis_copy(root, project):
 def import_local_video(args):
     if not args.video or not args.library: raise ValueError('Import requires --video and --library.')
     reducing = getattr(args, 'smaller_ai_copy', False)
-    if not reducing:
+    # This exception permits local storage only. Gemini uploads retain their own size check.
+    original = getattr(args, 'openai_original', False)
+    if original:
+        if args.command != 'import-video' or reducing:
+            raise ValueError('OpenAI requires the original local video.')
+        # Native clients verify the actual credential before import and again before
+        # analysis. Local file copies never receive the API key.
+        if config().get('openAIKeyValid') is not True:
+            raise ValueError('Verify the OpenAI API key in Settings > AI.')
+    elif not reducing:
         ensure_supported_local_video(args.video)
     if args.command != 'cloud-import':
         try:
@@ -3355,11 +3364,11 @@ def import_local_video(args):
     library = args.library.resolve()
     destination = library / (args.video.stem[:60] + '-' + str(uuid.uuid4())[:8])
     library.mkdir(parents=True, exist_ok=True)
-    if reducing:
+    if reducing or original:
         # Keep the unpublished manifest below the library scanner's depth.
         with tempfile.TemporaryDirectory(dir=library, prefix='.import-') as staging:
             staged = Path(staging) / 'project'
-            write_video_project(args, staged, info, video, duration, reducing=True)
+            write_video_project(args, staged, info, video, duration, reducing=reducing)
             check_copy_cancellation()
             staged.rename(destination)
     else:
@@ -3372,7 +3381,7 @@ def write_video_project(args, root, info, video, duration, *, reducing):
     for folder in ['source','metadata','thumbnails']: (root/folder).mkdir(parents=True,exist_ok=True)
     source='source/'+args.video.name
     emit('Copying source video into local project')
-    if reducing:
+    if reducing or getattr(args, 'openai_original', False):
         with args.video.open('rb') as src, (root/source).open('xb') as dest:
             while block := src.read(8 * 1024 * 1024):
                 check_copy_cancellation()
@@ -3386,7 +3395,7 @@ def write_video_project(args, root, info, video, duration, *, reducing):
         emit('Saving smaller AI copy', progress=0.97)
     language_results.migrate(p, language_results.default_language(config()))
     atomic_json(root/'metadata/probe.json',info); save(root,p)
-    if not reducing: emit('Project imported',project=str(root))
+    if not reducing and not getattr(args, 'openai_original', False): emit('Project imported',project=str(root))
     with project_lock(root):
         thumbnails(root,p)
         cleanup_project_storage(root,p)
@@ -3395,6 +3404,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
+    parser.add_argument('--openai-original', action='store_true')
     parser.add_argument('--playback-copy', choices=['original','ai'])
     parser.add_argument('command',choices=['gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-openai-key','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)

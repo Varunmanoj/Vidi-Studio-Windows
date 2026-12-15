@@ -66,6 +66,14 @@ internal static class ProviderRouting
     internal static bool OpenAI(JsonObject data, StudioProject? p, string task)
     {
         if (!Local(p)) return false;
+        return LocalOpenAI(data, task);
+    }
+    internal static bool CanAnalyzeOriginal(JsonObject data) =>
+        ForCommand("analyze").All(task => Available(data, task));
+    internal static bool UsesOpenAIForLocalAnalysis(JsonObject data) =>
+        ForCommand("analyze").All(task => LocalOpenAI(data, task));
+    private static bool LocalOpenAI(JsonObject data, string task)
+    {
         var choice = SettingsStore.GetString(data["localProviderOverrides"]?[task]);
         if (choice is "" or "default") choice = SettingsStore.GetString(data["localAIProvider"], "gemini-developer");
         return choice == "openai";

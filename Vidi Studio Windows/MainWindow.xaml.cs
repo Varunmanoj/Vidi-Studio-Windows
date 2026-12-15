@@ -609,11 +609,52 @@ public sealed partial class MainWindow : Window
             }
             if (choice == Views.NewProjectDialog.VideoImportChoice.Cancel) return null;
             if (Model.ExistingProjectForVideo(candidate) is { } replacementProject) return replacementProject.Folder;
-            const string command = "import-video";
-            var imported = await RunImportWithWarningsAsync(command,
-                new[] { "--video", candidate, "--library", Model.Settings.Get("libraryPath") }.Concat(choice == Views.NewProjectDialog.VideoImportChoice.Reduce ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
-            return imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
+            return await ImportLocalVideoAsync(candidate, Model.Settings.Get("libraryPath"), choice, false);
         });
+    }
+
+    private async Task<string?> ImportLocalVideoAsync(string path, string library, Views.NewProjectDialog.VideoImportChoice choice, bool importingAssets)
+    {
+        var args = new List<string> { "--video", path, "--library", library };
+        var switchProvider = choice == Views.NewProjectDialog.VideoImportChoice.OpenAI;
+        if (switchProvider || choice == Views.NewProjectDialog.VideoImportChoice.OpenAIOriginal)
+        {
+            if (!ProviderRouting.CanAnalyzeOriginal(Model.Settings.Data) ||
+                (!switchProvider && !ProviderRouting.UsesOpenAIForLocalAnalysis(Model.Settings.Data)))
+            {
+                await ShowErrorMessage("OpenAI Unavailable", "Check the OpenAI connection and local video models in Settings > AI.");
+                return null;
+            }
+            args.Add("--openai-original");
+        }
+        else if (choice == Views.NewProjectDialog.VideoImportChoice.Reduce) args.Add("--smaller-ai-copy");
+        var imported = await RunImportWithWarningsAsync("import-video", args, needsProject: false);
+        var folder = imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
+        if (folder == null || Model.Project?.Folder != ProjectFolderIdentity.Normalize(folder)) return null;
+        if (!switchProvider || !ProviderRouting.Local(Model.Project)) return folder;
+
+        Model.Settings.Reload();
+        var data = Model.Settings.Data;
+        if (!ProviderRouting.CanAnalyzeOriginal(data))
+        {
+            await ShowErrorMessage("Project Created", "Check the OpenAI connection and models in Settings > AI.");
+            return folder;
+        }
+        data["localAIProvider"] = "openai";
+        if (data["localProviderOverrides"] is System.Text.Json.Nodes.JsonObject overrides)
+            foreach (var task in ProviderRouting.ForCommand("analyze")) overrides.Remove(task);
+        try { Model.Settings.Save(); }
+        catch (Exception ex)
+        {
+            Model.Settings.Reload();
+            await ShowError(ex);
+            return folder;
+        }
+        App.ApplySettingsChanges(new[] { "localAIProvider", "localProviderOverrides" });
+        if (!importingAssets && Model.Project?.Folder == ProjectFolderIdentity.Normalize(folder) &&
+            ProviderRouting.UsesOpenAIForLocalAnalysis(Model.Settings.Data))
+            await Model.RunAsync("analyze");
+        return folder;
     }
 
     public async Task OpenYouTubeUrlAsync(string url)
@@ -741,7 +782,10 @@ public sealed partial class MainWindow : Window
                     finally { if (metadata != null) File.Delete(metadata); }
             }
             else if (dialog.VideoPath is { } path)
-                created = await RunImportWithWarningsAsync("import-video", new[] { "--video", path, "--library", dialog.LibraryPath }.Concat(dialog.SmallerAICopy ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
+            {
+                if (await ImportLocalVideoAsync(path, dialog.LibraryPath, dialog.VideoChoice, imports.HasAny) == null) return;
+                projectToOpen = Model.Project;
+            }
             else return;
             // Cancelled processing returns no events and leaves the previous project selected.
             // Never apply the new files to that previous project.

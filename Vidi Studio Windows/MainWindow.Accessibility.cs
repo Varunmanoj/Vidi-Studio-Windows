@@ -301,6 +301,7 @@ public sealed partial class MainWindow
         if (!GetTooltipTestCursor(out var original)) throw new InvalidOperationException("Cannot read the Windows test pointer.");
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var originalPosition = AppWindow.Position;
+        var hoverSize = AppWindow.Size;
         var originalPreview = PreviewPanel.Visibility == Visibility.Visible;
         var workArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
         TooltipTestPoint Hover(FrameworkElement element)
@@ -317,6 +318,10 @@ public sealed partial class MainWindow
 
         try
         {
+            // The preceding layout matrix can leave a scaled window extending behind
+            // the taskbar. Keep the native hover targets within the working display.
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(hoverSize.Width, workArea.Width - 32),
+                Math.Min(hoverSize.Height, workArea.Height - 32)));
             AppWindow.Move(new Windows.Graphics.PointInt32(workArea.X + 16, workArea.Y + 16));
             ApplyPreviewVisibility(false);
             Activate();
@@ -359,6 +364,7 @@ public sealed partial class MainWindow
         finally
         {
             ApplyPreviewVisibility(originalPreview);
+            AppWindow.Resize(hoverSize);
             AppWindow.Move(originalPosition);
             MoveTooltipTestCursor(original.X, original.Y);
         }

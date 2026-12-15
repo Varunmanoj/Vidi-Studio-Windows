@@ -348,3 +348,7 @@ In **Narration** use Video source to switch between Local video and YouTube vide
 The **Inspector** reports source and saved history. Provider selection stays in Settings. Assignment actions for an eligible earlier version correct the saved label only. **View** segment filters expose Text provider and, for descriptions, Narration provider. The AD Transcript row menu checks the task of the clicked row, including during mixed-provider sessions. Bulk actions, menus and their shortcuts share the same availability and confirmations. All Projects > View > Filter Projects by AI Provider combines contributors to saved analysis across languages and versions. Narration alone does not make a project match an analysis provider.
 
 The combined menu and UI checks verify the picker menu contracts, status layout and selected history. The packaged Windows smoke uses real native controls. The Mac accessibility check exercises context menu names, checkmarks, secure input, scrolling and appearance. See [AI provider checks](AI_PROVIDERS.md).
+
+### Large local videos
+
+The **Use OpenAI and Analyze** button and its icon-bearing context menu share availability and activation. Tab to the button and press Space, or invoke its native context menu. Escape cancels without changing providers. The choice requires a verified key, connectivity and supported OpenAI models for the complete analysis. It is scoped to the local size warning.

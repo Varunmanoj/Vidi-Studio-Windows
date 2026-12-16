@@ -1,3 +1,10 @@
+## 2026-12-16 — Installed 1.0.528 reconnect checks
+
+- Started with no route on Mac and Windows 11 ARM64. The installed app displayed the offline banner. Restored Mac Wi-Fi and reconnected the Windows VM adapter. The banner cleared on both in the same process. Both engines started the Gemini and OpenAI checks before Settings was opened for verification. Settings confirmed 11 Gemini and six OpenAI models on each. No manual refresh was pressed.
+- In the dedicated Windows test project, the Transcript, Summary and Audio Descriptions regeneration buttons were disabled in both the section toolbar and inspector while offline. All six enabled again after reconnecting in the same editor.
+- In the dedicated Mac test project, the Regenerate Transcript button and its native command disabled offline and returned after reconnection in the same editor. Source tracing confirmed that Summary and Descriptions use the same provider readiness and shared generation control. The live Mac probe did not complete the additional tab switches, so those two tabs were checked in source.
+- Source checks confirmed that whole-video analysis requires all providers used by its tasks and segment re-analysis checks the effective provider. No AI project processing was started during verification.
+
 ## 2026-12-16 — 1.0.528 quiet offline launch
 
 Mac and Windows show passive connection changes in the existing status banner. Startup and restoring a saved narration choice leave the Internet Connection Required dialog closed. A deliberate speech engine selection or attempted online operation can still report a connection problem. Saved model checks continue to wait for connectivity. The desktop guides describe this behavior.

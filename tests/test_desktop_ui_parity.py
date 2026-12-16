@@ -264,6 +264,44 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         ):
             self.mutated(path, token, '', 'New Project must keep the native file picker owned and accessible')
 
+    def test_provider_order_and_versioned_model_labels(self):
+        self.mutated("Windows/Views/SettingsDialog.OpenAI.cs", 'providers.Children.Add(taskRows)', '',
+                     'Default provider must precede')
+        self.mutated("Mac/OpenAISettings.swift", 'ProviderChoice(title: "Default provider"', '',
+                     'Default provider must precede')
+        for path, token in (
+            ("Mac/GeminiAPISettingsView.swift", 'AIModelDisplay.name(current)'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", 'Models.AIModelDisplay.Name(id), capability'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", '"Gemini · " + group.Title'),
+            ("Windows/Models/AIModelDisplay.cs", 'case "flashlite": name += " Flash-Lite"'),
+        ):
+            self.mutated(path, token, "", "Keep versioned Gemini")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", "private void SelectLatestModels()",
+                     '// Gemini Flash — Latest', 'Never relabel')
+
+    def test_latest_aliases_stay_out_of_gemini_menus(self):
+        for path, token in (
+            ("Mac/StudioModel.swift", '!VertexModelPolicy.isRollingAlias($0.name)'),
+            ("Mac/GeminiAPISettingsView.swift", 'current.isEmpty || VertexModelPolicy.isRollingAlias(current)'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", 'if (IsRollingAlias(id)) return false;'),
+        ):
+            self.mutated(path, token, "", "exclude rolling aliases")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", '"Flash", "Flash-Lite", "Pro"',
+                     '"Latest", "Flash", "Flash-Lite", "Pro"', 'Remove the Latest group')
+
+    def test_provider_refresh_and_original_media_details(self):
+        for path, token in (
+            ("Windows/MainWindow.LanguageResults.cs", 'analysisProviderFields[kind] = providerField'),
+            ("Windows/MainWindow.xaml.cs", 'RefreshAnalysisProviderFields();'),
+            ("Windows/ViewModels/StudioViewModel.cs", '? CanUseGeminiFiles : CanUseAIForProject(Project, command)'),
+            ("Windows/MainWindow.Presentation.cs", '"Video Bit Rate", info.VideoBitRate'),
+            ("Windows/Views/ProjectSourcesSettingsControl.cs", '"Frame rate", info.FrameRate'),
+            ("Windows/Models/ProjectVideoInformation.cs", '"r_frame_rate"'),
+            ("Mac/ContentView.swift", '"Video Bit Rate", information.videoBitRate'),
+            ("Mac/ProjectSourcesSettingsView.swift", '"Video format", value: info.videoCodec'),
+        ):
+            self.mutated(path, token, "", "Keep inspector and project information synchronized")
+
     def test_large_video_openai_action_is_guarded_on_both_desktops(self):
         for path, token in (
             ('Mac/StudioModel.swift', 'case .alertThirdButtonReturn where !asCloud && openAIReady'),

@@ -203,3 +203,11 @@ Mac and Windows show a sparkle for Gemini and concentric circles for OpenAI besi
 On Mac and Windows, the Quality picker and its checked menu select Lower cost, Balanced, Higher quality or Custom. Only Custom places the six model rows, Reasoning and Output detail in the form, keyboard order, accessibility tree and context menus. Switching back to a preset leaves focus on Quality and applies its full configuration. The voice picker stays in Narration.
 
 Gemini model pickers and their context menus include key-listed models with verified task capabilities. Keep Flash and Flash-Lite grouped, narration separate, and the saved choice visible if it needs replacement. Both desktop apps use the same checks.
+
+## AI Settings, Project Settings and inspector
+
+Keep Default provider above the five task overrides in visual, keyboard and screen-reader order. Both Gemini headers name the provider and video source. A numbered model keeps its version across Settings, context menus, accessible names, the inspector and Overview. Omit rolling Latest aliases and their group from the choice lists. Keep earlier result labels intact. The Advanced section contains API version, Video processing and the explicit action to choose the latest eligible models. Automatic catalog checks preserve model choices.
+
+In Project Settings show Language and Saved Results first, then AI Processing, then original media details. The YouTube provider is read-only. Local choices follow the named default or pin one project. Update each visible inspector task in place when the selection changes. Preserve the selected segment, focus and recorded history. Use the same original-video metadata in both panels and keep playback and analysis-copy details separate. Missing probe information must not suppress exports or break older projects.
+
+Show the Gemini file status and preparation actions only for a local project that uses Gemini video analysis. On Mac these use icon buttons, on Windows labeled buttons. The frame reader stays separate from this provider-specific section. Its Mac control is beside the player and its Windows control is in the inspector. Preserve keyboard access to context menus. Test all five editor tabs and both source types, compact and ordinary layouts, light and dark appearances.

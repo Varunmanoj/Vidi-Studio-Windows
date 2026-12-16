@@ -2541,6 +2541,30 @@ public sealed partial class MainWindow
                         throw new InvalidOperationException($"Missing readable segment history in section {section}.");
                 }
                 Root.UpdateLayout();
+                if (!analysisProviderFields.Keys.SequenceEqual(ProcessingKinds) ||
+                    !Values(VideoDetails).Contains("Frame Rate") || !Values(VideoDetails).Contains("Video Bit Rate"))
+                    throw new InvalidOperationException("Inspector task or original video details missing.");
+                var savedProvider = project.VideoAnalysisProvider;
+                var historyBefore = InspectorAIProcessingRows.Children.OfType<StackPanel>().SelectMany(Values).ToArray();
+                try
+                {
+                    // Only exercise the in-memory view. This test must never save a project or call a provider.
+                    foreach (var provider in new[] { "openai", "gemini-developer", "default" })
+                    {
+                        project.VideoAnalysisProvider = provider;
+                        RefreshAIAvailability();
+                        foreach (var (task, field) in analysisProviderFields)
+                        {
+                            var label = ProviderRouting.AnalysisLabel(Model.Settings.Data, project, task);
+                            if (field.Text != Models.ProviderDisplay.Marked(label) || AutomationProperties.GetName(field) != "Analysis provider: " + label)
+                                throw new InvalidOperationException("Inspector provider stale after change: " + task);
+                        }
+                        if ((GeminiAvailabilitySection.Visibility == Visibility.Visible) != ProviderRouting.UsesGeminiVideo(Model.Settings.Data, project)
+                            || !historyBefore.SequenceEqual(InspectorAIProcessingRows.Children.OfType<StackPanel>().SelectMany(Values)))
+                            throw new InvalidOperationException("Provider change altered history or kept an outdated Gemini status.");
+                    }
+                }
+                finally { project.VideoAnalysisProvider = savedProvider; RefreshAIAvailability(); }
                 var fields = Values(InspectorAIProcessingRows).Concat(InspectorAIProcessingRows.Children.OfType<StackPanel>()
                     .SelectMany(Values)).ToArray();
                 if (fields.Any(IsModelID) || fields.Any(t => t.StartsWith("Next run")) ||

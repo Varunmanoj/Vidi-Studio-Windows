@@ -36,6 +36,12 @@ internal static class ProjectHistoryReader
             var manifest = Path.Combine(folder, "project.json");
             var before = File.ReadAllBytes(manifest);
             var project = StudioProject.Load(folder);
+            var info = new ProjectVideoInformation(project);
+            Require(new[] { info.FrameRate, info.Resolution, info.VideoCodec, info.VideoBitRate,
+                    info.Color, info.Audio, info.Container }.All(field => !string.IsNullOrWhiteSpace(field)),
+                "Every media row needs a value or a readable fallback, including on older projects");
+            if (project.Width > 0 && project.Height > 0)
+                Require(info.Resolution == $"{project.Width} × {project.Height}", "Original resolution");
             var cards = project.OverviewProcessing().ToArray();
             Require(cards.Where(row => !row.Label.EndsWith(" timing")).Select(row => row.Label).SequenceEqual(
                 new[] { "Transcript text", "Summary", "Description text", "Narration audio" }), "Overview task order");

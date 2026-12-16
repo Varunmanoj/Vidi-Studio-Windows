@@ -341,6 +341,28 @@ def check_elevenlabs_settings(mac, windows):
     for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Sample unavailable']:
         if title not in mac or title not in windows: raise ValueError('Missing ElevenLabs shared workflow: ' + title)
 
+def check_gemini_controls(settings, inspector, win_settings, win_inspector):
+    """Advanced settings and per-project file actions share a guarded menu path."""
+    for code, tokens in (
+        (settings, ('"Use latest available models"', 'guard canSelectLatest else', '.contextMenu { latestModelsAction }',
+                    'choiceMenu($studio.settings.videoProcessing', '"gemini-video-processing"', '"gemini-api-version"')),
+        (win_settings, ('"Use latest available models"', 'latest.ContextFlyout = latestMenu;',
+                        'if (latest.IsEnabled) SelectLatestModels();', 'processing.ContextFlyout = processingMenu;',
+                        'processing.IsEnabled && CanSelectProvider("gemini-developer")', 'item.IsChecked = Equals(processing.SelectedItem, option)')),
+        (inspector, ('fileAction("Prepare Video for Analysis"', 'fileAction("Refresh Status"', '.contextMenu { readFrame }',
+                     'studio.execute(command, project: project)')),
+        (win_inspector, ('LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click)',
+                         'LinkAction(RefreshAnalysisButton, Symbol.Refresh, Command_Click)',
+                         'LinkAction(OcrFrameButton, Symbol.Scan, Ocr_Click)', 'button.IsEnabled && button.Visibility == Visibility.Visible',
+                         'button.ContextFlyout = menu;')),
+    ):
+        for token in tokens:
+            if token not in code:
+                raise ValueError('Gemini controls require matching guarded menus: ' + token)
+    if inspector.count('.contextMenu { action }') < 2:
+        raise ValueError('Gemini controls require both file menus')
+
+
 def check_provider_settings(mac, mac_settings, windows, windows_settings):
     """Both desktops must offer the same choices through guarded keyboard menus."""
     ids = ('local-ai-provider', 'local-provider-', 'openai-quality', 'openai-model-',

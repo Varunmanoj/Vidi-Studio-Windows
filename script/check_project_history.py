@@ -11,7 +11,8 @@ if len(sys.argv) < 2:
 with tempfile.TemporaryDirectory(prefix="vidi-project-reader-") as temp:
     directory = Path(temp)
     stage(directory)
-    for source in ["SegmentFilter.cs", "SegmentRangeFilter.cs"]:
+    shutil.copyfile(APP / "Services/SharedYouTubeLink.cs", directory / "SharedYouTubeLink.cs")
+    for source in ["SegmentFilter.cs", "SegmentRangeFilter.cs", "ProjectVideoInformation.cs"]:
         shutil.copyfile(APP / "Models" / source, directory / source)
     shutil.copyfile(APP.parent / "tests/project_history_reader.cs", directory / "Reader.cs")
     project = directory / "Reader.csproj"

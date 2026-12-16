@@ -164,7 +164,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         ProviderRouting.UsesGeminiVideo(Settings.Data, Project);
     public bool CanUseTextAI => CanUseAIForProject(Project, "rewrite-cue");
     public bool CanUseAI => CanUseAIForProject(Project, "analyze");
-    public bool CanUse(string command) => CanUseAIForProject(Project, command);
+    public bool CanUse(string command) => command is "prepare-analysis-video" or "check-video-availability"
+        ? CanUseGeminiFiles : CanUseAIForProject(Project, command);
     internal bool CanUseAIForProject(StudioProject? project, string command = "analyze", IEnumerable<string>? extra = null)
     {
         if (project?.RequiresLocalYouTubePlayback == true && OnlineRequirements.PrivateYouTubeAnalysisCommand(command)) return false;
@@ -522,7 +523,11 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         var sv = Settings.SpeechValue("systemVoice", "").Trim();
         return string.IsNullOrEmpty(sv) ? "System default" : sv;
     }
-    public string CurrentNarrationVoiceLabel() => CurrentNarrationVoice();
+    public string CurrentNarrationVoiceLabel()
+    {
+        var voice = CurrentNarrationVoice();
+        return CurrentNarrationEngine() == "openai" ? System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(voice) : voice;
+    }
     public string CurrentNarrationSummary() =>
         NarrationVoiceFormatting.CombinedLabel(CurrentNarrationVoiceLabel(), CurrentNarrationEngine());
 

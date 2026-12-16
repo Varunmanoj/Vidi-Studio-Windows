@@ -32,6 +32,14 @@ Select a transcript or description row in Edit mode before opening history for t
 4. In **OpenAI · Local video**, select **Quality**. See **OpenAI quality presets for local video** below for the model and level choices.
 5. To set a voice, open **Narration → Video source**. Choose **Local video** or **YouTube video**, then set **Speech engine**, **Model** and **Voice**. For example, choose **OpenAI Voices**, select an available Realtime model and choose Marin. Enter **Sample text** and choose **Play Sample**, then **Stop Sample**. Repeat for the other source. Summary read-aloud stays local.
 
+## Compare Gemini model choices on Mac and Windows
+
+1. Open **Settings → AI**. Under **Local video providers**, check **Default provider** first and then the five task choices. These preferences belong to this computer.
+2. Under **Gemini · Local video** or **Gemini · YouTube video**, open the same task on each computer. The groups separate speech transcription, video, on-screen text, rewrites and narration. YouTube also has separate choices for imported audio. The popup and its context menu use the same labels.
+3. Compare version numbers. **Gemini 3.8 Flash** and **Gemini 3.5 Flash-Lite** are examples of numbered choices. The menus omit rolling aliases such as **Gemini Pro Latest**. If an older setting uses an alias, choose a named model when you see **Choose a model**. Saved results keep their original attribution. Each list depends on the verified key, task compatibility and the provider’s catalog. Use **Check API Key & Reload Models** to retry a check.
+4. To deliberately change all eligible Gemini model selections, expand **Advanced** and choose **Use latest available models**. The app selects the highest numeric version available for each task, including YouTube and narration. Ties use the model identifier in alphabetical order. Review the choices before generating because costs may change. This leaves provider defaults, OpenAI presets, saved projects and their recorded models intact.
+5. **Advanced** also contains **API version** and **Video processing**. Leave the API version unchanged unless you need a different Gemini API version. Choose **Agentic** for model-directed sampling or **Static** for fixed sampling. Use the context menus on the processing control and latest-model button for the same actions.
+
 ## OpenAI quality presets for local video
 
 Under **Settings → AI → OpenAI · Local video → Quality**, choose **Lower cost**, **Balanced** (the default) or **Higher quality**. Each preset sets all six models and both levels automatically. Choose **Custom** to show the individual controls and their menus.
@@ -135,7 +143,10 @@ Run the following checks in each desktop checkout with the sibling repository pr
 
 1. In **Settings → AI → Local video providers**, choose a default. In each task menu, **Use default (Gemini)** or **Use default (OpenAI)** names the inherited provider. A sparkle marks Gemini and concentric circles mark OpenAI.
 2. In **Open Project Settings… → AI Processing**, select **Use default** to follow the app. Any video tasks that use the other provider appear below the picker. Select a specific provider to apply it to all three video tasks.
-3. In the inspector, check **Analysis provider** on each tab. **Created with** reports saved work, even after a provider change.
+3. In the inspector, check **Analysis provider** on each tab. This follows changes in Settings and Project Settings while the project is open. **Created with** reports saved work, even after a provider change.
+4. In **Project Settings → Project and media details**, check the original file name or YouTube video ID and source URL. For local files, compare resolution, frame rate, video format and audio with **Inspector → Video Information**. The inspector also lists video bit rate, color, container and source size where available. An older project can show **Not available** for missing metadata.
+5. For local tasks using Gemini, expand **Gemini Video Analysis Availability**. Choose **Prepare Video for Analysis** to upload the analysis file or **Refresh Status** to check an existing upload. **Read Frame Text** follows the on-screen text choice independently. The Gemini upload section disappears when all three video tasks use OpenAI.
+6. For a file at or below 2 GB, either provider can use the original without a size warning. For a larger file, follow **Local videos over 2 GB**. A separate **Preview Source** row appears if a smaller copy exists. It identifies playback only.
 
 ## Check the provider for a YouTube project
 

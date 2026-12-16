@@ -38,6 +38,23 @@ class DesktopMenuParity(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'AI Processing'):
                     check(*sources)
 
+    def test_gemini_model_and_file_menus_match(self):
+        import runpy
+        root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_gemini_controls']
+        files = ('VidiStudio Mac/VidiStudio/GeminiAPISettingsView.swift', 'VidiStudio Mac/VidiStudio/ContentView.swift',
+                 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.Gemini.cs',
+                 'Vidi-Studio-Windows/Vidi Studio Windows/MainWindow.Inspector.cs')
+        sources = [(root / file).read_text(encoding='utf-8') for file in files]
+        check(*sources)
+        for i, token in ((0, 'guard canSelectLatest else'), (1, '.contextMenu { readFrame }'),
+                         (2, 'latest.ContextFlyout = latestMenu;'), (2, 'processing.ContextFlyout = processingMenu;'),
+                         (3, 'LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click)')):
+            patch = list(sources)
+            patch[i] = patch[i].replace(token, '')
+            with self.assertRaisesRegex(ValueError, 'Gemini controls'):
+                check(*patch)
+
     def test_provider_settings_menus_share_controls_and_availability(self):
         import runpy
         root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))

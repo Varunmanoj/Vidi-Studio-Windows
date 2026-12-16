@@ -868,16 +868,13 @@ public sealed partial class MainWindow
     {
         if (!project.IsYouTube)
         {
-            var label = project.AnalysisCopy != null ? "Original Video File" : "Source";
+            var label = project.AnalysisCopy != null ? "Original Video File" : "Source File";
             if (panel == VideoDetails && !string.IsNullOrEmpty(project.Source))
                 AddProjectVideoFileRow(panel, project, project.Source, isCopy: false, label: label, value: Path.GetFileName(project.Source));
             else AddInfo(panel, label, Path.GetFileName(project.Source));
             return;
         }
-        var videoID = SharedYouTubeLink.VideoId(project.YoutubeURL);
-        if (videoID is null && project.YouTubeMetadata is { ValueKind: JsonValueKind.Object } metadata &&
-            metadata.TryGetProperty("videoID", out var savedID) && savedID.ValueKind == JsonValueKind.String)
-            videoID = savedID.GetString()?.Trim();
+        var videoID = ProjectVideoInformation.YouTubeID(project);
         AddCopyableVideoInfo(panel, "Video ID", videoID, "Copy YouTube Video ID", "YouTube video ID copied", "copy-youtube-video-id" + identifierSuffix);
         AddCopyableVideoInfo(panel, "Source URL", project.YoutubeURL, "Copy YouTube URL",
             "YouTube URL copied", "copy-youtube-url" + identifierSuffix);
@@ -1057,7 +1054,7 @@ public sealed partial class MainWindow
             AddInfo(AICopyDetails, "AI copy duration", NarrationTimeFormat.ProjectDuration(copy.Duration), NarrationTimeFormat.SpokenProjectDuration(copy.Duration));
             AddInfo(AICopyDetails, "AI copy codecs", $"{copy.Codec} / {copy.Audio}");
         }
-        AddInfo(ProjectDetails, "Name", p.Name); AddInfo(ProjectDetails, "Type", p.IsYouTube ? "YouTube" : "Local Video");
+        AddInfo(ProjectDetails, "Name", p.Name); AddInfo(ProjectDetails, "Type", p.IsYouTube ? "YouTube Video" : "Local Video");
         AddInfo(ProjectDetails, "Folder", p.Folder);
         AddVideoSourceInformation(VideoDetails, p);
         if (!p.IsYouTube && p.AnalysisCopy is { } previewCopy)
@@ -1068,34 +1065,24 @@ public sealed partial class MainWindow
             var preview = copySelected || p.HasLocalSource ? $"{version} ({filename})" : "Unavailable";
             AddInfo(VideoDetails, "Preview Source", preview, spokenValue: preview);
         }
-        AddInfo(VideoDetails, "Duration", NarrationTimeFormat.ProjectDuration(p.Duration), NarrationTimeFormat.SpokenProjectDuration(p.Duration));
-        AddInfo(VideoDetails, "Resolution", p.IsYouTube && p.Width <= 0 ? "Not available from YouTube" : $"{p.Width} × {p.Height}");
+        var info = new ProjectVideoInformation(p);
+        AddInfo(VideoDetails, "Duration", info.DurationLabel, info.SpokenDuration);
+        AddInfo(VideoDetails, "Frame Rate", info.FrameRate);
+        AddInfo(VideoDetails, "Resolution", info.Resolution);
+        AddInfo(VideoDetails, "Video", info.VideoCodec);
+        AddInfo(VideoDetails, "Video Bit Rate", info.VideoBitRate);
+        AddInfo(VideoDetails, "Color / HDR", info.Color);
+        AddInfo(VideoDetails, "Audio", info.Audio);
+        AddInfo(VideoDetails, "Container", info.Container);
+        AddInfo(VideoDetails, "Source Size", p.IsYouTube ? "Not stored locally" :
+            info.SourceSize is long size ? FormatInspectorFileSize(size) : "Not available");
         if (p.IsYouTube) PopulateYouTubeInspector(p);
         try
         {
-            var probe = p.Resolve("metadata/probe.json");
-            if (File.Exists(probe))
-            {
-                using var doc = JsonDocument.Parse(File.ReadAllText(probe));
-                string Value(JsonElement node, string key) => node.TryGetProperty(key, out var v) ? v.ToString() : "Not reported";
-                if (doc.RootElement.TryGetProperty("streams", out var streams))
-                    foreach (var stream in streams.EnumerateArray())
-                    {
-                        if (Value(stream, "codec_type") == "video")
-                        {
-                            AddInfo(VideoDetails, "Video", Value(stream, "codec_long_name")); AddInfo(VideoDetails, "Frame rate", Value(stream, "avg_frame_rate"));
-                            AddInfo(VideoDetails, "Color / HDR", Value(stream, "color_transfer") + ", " + Value(stream, "pix_fmt"));
-                        }
-                        else if (Value(stream, "codec_type") == "audio") AddInfo(VideoDetails, "Audio", Value(stream, "codec_name") + ", " + Value(stream, "channels") + " channels");
-                    }
-                if (doc.RootElement.TryGetProperty("format", out var format))
-                    AddInfo(VideoDetails, "Container", Value(format, "format_long_name"));
-            }
-            if (p.HasLocalSource) AddInfo(VideoDetails, "Source Size", FormatInspectorFileSize(new FileInfo(p.Resolve(p.Source)).Length));
             PopulateExportGroups(InspectorExports, p);
             UpdateAvailability();
             var bytes = await Task.Run(() => Directory.EnumerateFiles(p.Folder, "*", SearchOption.AllDirectories).Sum(file => new FileInfo(file).Length));
-            if (ReferenceEquals(Model.Project, p)) AddInfo(ProjectDetails, "Project size", $"{bytes / 1048576d:F1} MB");
+            if (ReferenceEquals(Model.Project, p)) AddInfo(ProjectDetails, "Project Size", FormatInspectorFileSize(bytes));
         }
         catch (Exception ex) { Model.Engine.Log(ex.ToString()); }
     }
@@ -1198,22 +1185,23 @@ public sealed partial class MainWindow
         if (Model.Project is not { } p) return;
         bool vertex = Model.Settings.Get("aiProvider") == "vertex";
         var usesFiles = !vertex && !p.IsYouTube && ProviderRouting.UsesGeminiVideo(Model.Settings.Data, p);
-        PrepareAnalysisButton.Visibility = RefreshAnalysisButton.Visibility = usesFiles ? Visibility.Visible : Visibility.Collapsed;
-        if (!usesFiles && !p.IsYouTube) {
-            AnalysisAvailability.Text = "Local video";
-            return;
-        }
-        if (p.IsYouTube) { AnalysisAvailability.Text = "YouTube is accessed through its public link."; return; }
-        if (p.Extra?.TryGetValue("geminiVideo", out var state) == true && state.ValueKind == JsonValueKind.Object)
-        {
-            var label = state.TryGetProperty("state", out var name) ? name.GetString() : "Not checked";
-            if (state.TryGetProperty("expiresAt", out var expiry) && expiry.TryGetDouble(out var seconds))
-            {
-                var remaining = TimeSpan.FromSeconds(Math.Max(0, seconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
-                label += $" · {remaining.Days}d {remaining.Hours}h {remaining.Minutes}m {remaining.Seconds}s remaining";
-            }
-            AnalysisAvailability.Text = label;
-        }
-        else AnalysisAvailability.Text = "Not prepared for video analysis.";
+        GeminiAvailabilitySection.Visibility = usesFiles ? Visibility.Visible : Visibility.Collapsed;
+        if (!usesFiles) return;
+        JsonElement state = default;
+        var saved = p.Extra?.TryGetValue("geminiVideo", out state) == true && state.ValueKind == JsonValueKind.Object;
+        var status = saved && state.TryGetProperty("state", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null;
+        var remaining = TimeSpan.Zero;
+        if (saved && state.TryGetProperty("expiresAt", out var expiry) && expiry.ValueKind == JsonValueKind.Number &&
+            expiry.TryGetDouble(out var seconds) && double.IsFinite(seconds) && seconds is > 0 and < 253402300800)
+            remaining = TimeSpan.FromSeconds(Math.Max(0, seconds - DateTimeOffset.UtcNow.ToUnixTimeSeconds()));
+        var prepared = remaining > TimeSpan.Zero && status is "ACTIVE" or "UNAVAILABLE";
+        var preparing = status == "PROCESSING";
+        PrepareAnalysisButton.Visibility = !prepared && !preparing ? Visibility.Visible : Visibility.Collapsed;
+        RefreshAnalysisButton.Visibility = saved ? Visibility.Visible : Visibility.Collapsed;
+        var label = preparing ? "Preparing video" : !prepared ? "Not prepared for video analysis."
+            : status == "ACTIVE" ? "Ready" : "Unavailable";
+        if ((prepared || preparing) && remaining > TimeSpan.Zero)
+            label += $" · {remaining.Days}d {remaining.Hours}h {remaining.Minutes}m {remaining.Seconds}s remaining";
+        if (AnalysisAvailability.Text != label) AnalysisAvailability.Text = label;
     }
 }

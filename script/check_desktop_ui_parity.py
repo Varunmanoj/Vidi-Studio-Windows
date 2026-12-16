@@ -7,7 +7,7 @@ from pathlib import Path
 MAC_FILES = ('AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -128,6 +128,47 @@ def validate(source):
         ("Windows/Models/AIModelDisplay.cs", 'const string Gemini = "✦"'),
     ):
         require(path, token, "Missing provider label or icon")
+    for path, first, following in (
+        ("Mac/OpenAISettings.swift", 'ProviderChoice(title: "Default provider"', 'ProviderChoice(title: task.1'),
+        ("Windows/Views/SettingsDialog.OpenAI.cs", 'ProviderChoice(providers, "Default provider"', 'providers.Children.Add(taskRows)'),
+    ):
+        if not 0 <= source[path].find(first) < source[path].find(following):
+            raise ValueError(path + ": Default provider must precede the task choices")
+    for path, tokens in (
+        ("Mac/GeminiAPISettingsView.swift", ('Label("Gemini · " + group.title', '"gemini-model-" + row.id',
+            'AIModelDisplay.name(current)', 'GeminiModelVersion.latest(choices)')),
+        ("Windows/Views/SettingsDialog.Gemini.cs", ('"Gemini · " + group.Title', '"gemini-model-" + row.Id',
+            'new GeminiModelOption(id, Models.AIModelDisplay.Name(id), capability)', '"Replace " + Models.AIModelDisplay.Name(expected)')),
+        ("Mac/AIModelDisplay.swift", ('case "flashlite": name += " Flash-Lite"', 'case "preview", "latest"')),
+        ("Windows/Models/AIModelDisplay.cs", ('case "flashlite": name += " Flash-Lite"', 'case "preview": case "latest":')),
+    ):
+        for token in tokens:
+            require(path, token, 'Keep versioned Gemini model names and task groups consistent')
+        if "Gemini Flash — Latest" in source[path]:
+            raise ValueError(path + ": Never relabel a numbered Gemini model as Latest")
+    for path, token in (
+        ("Mac/StudioModel.swift", '!VertexModelPolicy.isRollingAlias($0.name)'),
+        ("Mac/GeminiAPISettingsView.swift", 'current.isEmpty || VertexModelPolicy.isRollingAlias(current)'),
+        ("Windows/Views/SettingsDialog.Gemini.cs", 'if (IsRollingAlias(id)) return false;'),
+    ):
+        require(path, token, 'Gemini model pickers must exclude rolling aliases')
+    for path in ("Mac/GeminiAPISettingsView.swift", "Windows/Views/SettingsDialog.Gemini.cs"):
+        if any(old in source[path] for old in ('case .latest:', 'return "Latest";', '"Latest", "Flash"')):
+            raise ValueError(path + ': Remove the Latest group from Gemini menus')
+    for path, tokens in (
+        ("Mac/ProjectSourcesSettingsView.swift", ('"Frame rate", value: info.frameRate', '"Video format", value: info.videoCodec')),
+        ("Windows/Views/ProjectSourcesSettingsControl.cs", ('new ProjectVideoInformation(project)', '"Frame rate", info.FrameRate', '"Video format", info.VideoCodec', '"Audio", info.Audio')),
+        ("Windows/Models/ProjectVideoInformation.cs", ('"avg_frame_rate"', '"r_frame_rate"', '"bit_rate"', 'JsonException')),
+        ("Windows/MainWindow.Presentation.cs", ('new ProjectVideoInformation(p)', '"Frame Rate", info.FrameRate',
+            '"Video Bit Rate", info.VideoBitRate', 'GeminiAvailabilitySection.Visibility = usesFiles')),
+        ("Windows/MainWindow.LanguageResults.cs", ('ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind)',
+            'analysisProviderFields[kind] = providerField', 'value.Text = ProviderDisplay.Marked(label)')),
+        ("Windows/MainWindow.xaml.cs", ('changed.Contains("localProviderOverrides")', 'RefreshAnalysisProviderFields();', 'InspectorProviderWarning.Text = analysisWarning')),
+        ("Windows/ViewModels/StudioViewModel.cs", ('"prepare-analysis-video" or "check-video-availability"', '? CanUseGeminiFiles : CanUseAIForProject(Project, command)')),
+        ("Mac/ContentView.swift", ('"Video Bit Rate", information.videoBitRate', 'studio.settings.usesGeminiVideo(p)', '!studio.narrationReady')),
+    ):
+        for token in tokens:
+            require(path, token, 'Keep inspector and project information synchronized')
     for path in ("Mac/LanguageResults.swift", "Windows/MainWindow.LanguageResults.cs"):
         require(path, '"Created with · "', 'Inspector must identify saved processing')
         if 'Next run' in source[path] or 'nextrun(' in source[path].lower():

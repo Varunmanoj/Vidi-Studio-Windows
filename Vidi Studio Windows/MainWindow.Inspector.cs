@@ -69,7 +69,7 @@ public sealed partial class MainWindow
     {
         if (Model.Project is null) return;
         var engineID = Model.CurrentNarrationEngine();
-        var voiceID = Model.Settings.Get("systemVoice", "").Trim();
+        var voiceID = Model.Settings.SpeechValue("systemVoice", "").Trim();
         var host = Model.Settings.Get("sapiHostPath");
         if (string.IsNullOrWhiteSpace(host)) host = Model.Engine.SpeechHost;
         var request = engineID + "|" + host + "|" + voiceID;
@@ -132,6 +132,22 @@ public sealed partial class MainWindow
 
     private void InitializeInspectorSections()
     {
+        void LinkAction(Button button, Symbol icon, RoutedEventHandler handler)
+        {
+            var label = (string)button.Content;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
+            var menu = Views.MenuAccessKeys.Create();
+            var item = new MenuFlyoutItem { Text = label, Icon = new SymbolIcon(icon) };
+            menu.Opening += (_, _) => item.IsEnabled = button.IsEnabled && button.Visibility == Visibility.Visible;
+            item.Click += (_, args) => {
+                if (button.IsEnabled && button.Visibility == Visibility.Visible) handler(button, args);
+            };
+            menu.Items.Add(item);
+            button.ContextFlyout = menu;
+        }
+        LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click);
+        LinkAction(RefreshAnalysisButton, Symbol.Refresh, Command_Click);
+        LinkAction(OcrFrameButton, Symbol.Scan, Ocr_Click);
         if (InspectorScrollViewer.Content is not StackPanel container) return;
         foreach (var section in container.Children.OfType<StackPanel>().ToArray())
         {

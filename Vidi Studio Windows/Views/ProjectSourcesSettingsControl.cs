@@ -167,11 +167,21 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                     IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
             }
             var details = new StackPanel { Spacing = 8 };
-            Row(details, "Name", project.Name); Row(details, "Type", project.IsYouTube ? "YouTube video" : "Local video");
-            Row(details, "Duration", NarrationTimeFormat.ProjectDuration(project.Duration), NarrationTimeFormat.SpokenProjectDuration(project.Duration)); Row(details, "Folder", project.Folder);
-            Row(details, "Source", project.IsYouTube ? project.YoutubeURL ?? "" : project.Source);
-            Row(details, "Resolution", project.Width > 0 && project.Height > 0 ? project.Width + " × " + project.Height : "Not available");
-            Row(details, "Audio", project.HasAudio ? "Present" : "Not available");
+            var info = new ProjectVideoInformation(project);
+            Row(details, "Name", project.Name);
+            Row(details, "Type", project.IsYouTube ? "YouTube Video" : "Local Video");
+            Row(details, "Duration", info.DurationLabel, info.SpokenDuration);
+            Row(details, "Folder", project.Folder);
+            if (project.IsYouTube)
+            {
+                Row(details, "Video ID", ProjectVideoInformation.YouTubeID(project) ?? "");
+                if (!string.IsNullOrWhiteSpace(project.YoutubeURL)) Row(details, "Source URL", project.YoutubeURL);
+            }
+            else Row(details, project.AnalysisCopy != null ? "Original Video File" : "Source File", System.IO.Path.GetFileName(project.Source));
+            Row(details, "Resolution", info.Resolution);
+            Row(details, "Frame rate", info.FrameRate);
+            Row(details, "Video format", info.VideoCodec);
+            Row(details, "Audio", info.Audio);
             body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "Project and media details", Content = details, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
             var sources = new StackPanel { Spacing = 8 };
             Row(sources, "Transcript", project.Transcript.Count == 0 ? "Not available" : project.TranscriptAudioSource?.Label ?? "Source not recorded");

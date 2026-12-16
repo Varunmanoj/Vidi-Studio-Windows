@@ -109,11 +109,29 @@ public sealed partial class MainWindow
     private string[] ProcessingKinds => Section.SelectedIndex == 4 ? new[] { "transcript", "summary", "descriptions" } :
         CurrentLanguageKinds.Where(kind => kind != "adAudio").ToArray();
 
-    private static void AddProviderInfo(StackPanel panel, string label, string value, string? spoken = null) =>
+    private static Grid AddProviderInfo(StackPanel panel, string label, string value, string? spoken = null) =>
         AddInfo(panel, label, ProviderDisplay.Marked(value), spoken ?? value);
+
+    private readonly Dictionary<string, TextBlock> analysisProviderFields = new();
+
+    // Refresh only the effective provider. Keep selection, keyboard focus,
+    // version labels and recorded step history intact while Settings is open.
+    private void RefreshAnalysisProviderFields()
+    {
+        if (Model.Project is not { } project) return;
+        foreach (var (kind, value) in analysisProviderFields)
+        {
+            var label = ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind);
+            value.Text = ProviderDisplay.Marked(label);
+            ToolTipService.SetToolTip(value, label);
+            AutomationProperties.SetName(value, "Analysis provider: " + label);
+        }
+        UpdateAvailability();
+    }
 
     private void RefreshInspectorAIProcessing(StudioProject project)
     {
+        analysisProviderFields.Clear();
         InspectorAIProcessingRows.Children.Clear();
         var overview = Section.SelectedIndex == 4;
         var kinds = ProcessingKinds;
@@ -123,7 +141,10 @@ public sealed partial class MainWindow
             var result = project.ProcessingResult(kind, language);
             var label = kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind);
             if (kinds.Length > 1) AddProcessingHeading(InspectorAIProcessingRows, label);
-            AddProviderInfo(InspectorAIProcessingRows, "Analysis provider", ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind));
+            var analysisRow = AddProviderInfo(InspectorAIProcessingRows, "Analysis provider", "");
+            var providerField = analysisRow.Children.OfType<TextBlock>().Last();
+            AutomationProperties.SetAutomationId(providerField, "analysis-provider-" + kind);
+            analysisProviderFields[kind] = providerField;
             AddAIProviderRow(label, result, "text");
             if (result?.ProcessingSteps != null && result.ProviderSummary("timing", project) is string timing)
                 AddProviderInfo(InspectorAIProcessingRows, result.TimingLabel, timing, timing);
@@ -135,6 +156,7 @@ public sealed partial class MainWindow
                     AddProviderInfo(InspectorAIProcessingRows, ProcessingTask(kind) + " source · " + LanguageResult.KindTitle(source), input.Title);
             if (result.Kind == "summary") AddHistory(InspectorAIProcessingRows, result, result.Processing, null, "Summary history");
         }
+        RefreshAnalysisProviderFields();
         InspectorAIProcessingRows.Children.Add(selectedSegmentHistory);
         RefreshSelectedProcessingHistory();
         UpdateInspectorAIProcessing();

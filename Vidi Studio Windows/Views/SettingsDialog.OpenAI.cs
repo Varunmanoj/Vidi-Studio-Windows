@@ -173,6 +173,14 @@ public sealed partial class SettingsDialog
         VerifyGeminiGroupsForSmokeTest();
         var providerPicker = Picker("local-ai-provider");
         VerifyMenu(providerPicker, 2);
+        var providerOrder = SpeechItems<ComboBox>(currentSectionPanel!).Select(AutomationProperties.GetAutomationId)
+            .Where(id => id == "local-ai-provider" || id.StartsWith("local-provider-", StringComparison.Ordinal));
+        if (!providerOrder.SequenceEqual(ProviderRouting.Tasks.Select(task => "local-provider-" + task.Id).Prepend("local-ai-provider")))
+            throw new InvalidOperationException("Default provider must precede task overrides in keyboard and display order.");
+        layout.UpdateLayout();
+        if (providerPicker.TransformToVisual(layout).TransformPoint(new()).Y >=
+            Picker("local-provider-transcript").TransformToVisual(layout).TransformPoint(new()).Y)
+            throw new InvalidOperationException("Provider controls are rendered out of order.");
         foreach (var (id, _) in ProviderRouting.Tasks)
         {
             var taskPicker = Picker("local-provider-" + id);
@@ -405,11 +413,11 @@ public sealed partial class SettingsDialog
         draft["localProviderOverrides"] ??= new JsonObject();
         var overrides = draft["localProviderOverrides"]!.AsObject();
         var taskRows = new StackPanel();
-        providers.Children.Add(GeminiRowDivider());
-        providers.Children.Add(taskRows);
         providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
             SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
             id => { draft["localAIProvider"] = id; BuildTaskChoices(); RefreshProviders(); }, canSelect: id => CanSelectProvider(id)));
+        providers.Children.Add(GeminiRowDivider());
+        providers.Children.Add(taskRows);
         void BuildTaskChoices()
         {
             taskRows.Children.Clear();

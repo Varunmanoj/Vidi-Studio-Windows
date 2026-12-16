@@ -26,6 +26,11 @@ contract = runpy.run_path(str(Path(__file__).with_name('contextual_menu_contract
 contract['check_processing_menu'](
     (workspace / 'VidiStudio Mac/VidiStudio/KeyboardShortcuts.swift').read_text(encoding='utf-8'),
     (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/MainWindow.Menus.cs').read_text(encoding='utf-8'))
+contract['check_gemini_controls'](
+    (workspace / 'VidiStudio Mac/VidiStudio/GeminiAPISettingsView.swift').read_text(encoding='utf-8'),
+    (workspace / 'VidiStudio Mac/VidiStudio/ContentView.swift').read_text(encoding='utf-8'),
+    (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.Gemini.cs').read_text(encoding='utf-8'),
+    (workspace / 'Vidi-Studio-Windows/Vidi Studio Windows/MainWindow.Inspector.cs').read_text(encoding='utf-8'))
 contract['check_provider_settings'](
     (workspace / 'VidiStudio Mac/VidiStudio/OpenAISettings.swift').read_text(encoding='utf-8'),
     (workspace / 'VidiStudio Mac/VidiStudio/SettingsView.swift').read_text(encoding='utf-8'),

@@ -17,6 +17,14 @@ def stage(folder):
     }.items():
         for name in names:
             shutil.copyfile(APP / group / (name + '.cs'), folder / (name + '.cs'))
+    # ProviderRouting uses the import dialog's byte limit. Compile that exact
+    # declaration so the portable reader follows the app without loading WinUI.
+    dialog = (APP / "Views/NewProjectDialog.cs").read_text(encoding="utf-8-sig")
+    limit, = (line.strip() for line in dialog.splitlines()
+              if line.strip().startswith("internal const long MaximumLocalVideoBytes ="))
+    (folder / "VideoImportLimit.cs").write_text(
+        "namespace Vidi_Studio_Windows.Views;\n"
+        "internal static class NewProjectDialog { " + limit + " }\n", encoding="utf-8")
     services = APP / 'Services'
     # Key verification uses the engine event type. Import its declaration
     # without linking the WinUI engine launcher or inventing a response.

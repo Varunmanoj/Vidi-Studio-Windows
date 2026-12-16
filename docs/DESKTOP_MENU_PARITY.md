@@ -362,3 +362,9 @@ Mac and Windows show a sparkle for Gemini and concentric circles for OpenAI besi
 On Mac and Windows, the Quality picker and its checked menu select Lower cost, Balanced, Higher quality or Custom. Only Custom places the six model rows, Reasoning and Output detail in the form, keyboard order, accessibility tree and context menus. Switching back to a preset leaves focus on Quality and applies its full configuration. The voice picker stays in Narration.
 
 Gemini model pickers and their context menus include key-listed models with verified task capabilities. Keep Flash and Flash-Lite grouped, narration separate, and the saved choice visible if it needs replacement. Both desktop apps use the same checks.
+
+## Gemini Advanced and file actions
+
+Settings → AI → Advanced offers **Video processing** (Agentic or Static) and **Use latest available models**. Each has a matching context menu with the same key and catalog checks. The first edits video sampling. Only the second deliberately replaces eligible Gemini selections. API version uses native text editing commands.
+
+**Prepare Video for Analysis**, **Refresh Status** and **Read Frame Text** share the button action and provider guards in their context menus. Gemini file actions are scoped to eligible local projects. Frame reading follows the on-screen text task. Use the native context menu on the corresponding control. No new global shortcut is assigned.

@@ -2511,6 +2511,8 @@ public sealed partial class MainWindow : Window
             if (Model.Project is { } project) RenderTimelineThumbnails(project);
         }
         if (changed.Contains("libraryPath") || changed.Contains("projectLocations")) Filter();
+        if (changed.Contains("localAIProvider") || changed.Contains("localProviderOverrides"))
+            RefreshAnalysisProviderFields();
         UpdateApiKeyUi();
         UpdateCaptions();
         UpdateSectionPresentation();
@@ -2718,6 +2720,7 @@ public sealed partial class MainWindow : Window
     {
         Model.RefreshConnectivity();
         if (!ready) return;
+        RefreshAnalysisProviderFields();
         UpdateApiKeyUi(); UpdateDesktopMenuStates(); UpdatePlaybackControls(); UpdateSummaryControls();
     }
 
@@ -2798,6 +2801,21 @@ public sealed partial class MainWindow : Window
         var missingKeyTooltip = "Check your selected provider and model in Settings > AI.";
 
         var project = Model.Project;
+        var analysisWarning = "";
+        if (project is { RequiresLocalYouTubePlayback: false } && CurrentGenerationCommand is { } command &&
+            ProviderRouting.ForCommand(command).FirstOrDefault() is { } task && !Model.CanUse(command))
+            analysisWarning = ProviderRouting.OpenAI(Model.Settings.Data, project, task)
+                ? "Check OpenAI in Settings > AI." : "Check Gemini in Settings > AI.";
+        InspectorProviderWarning.Text = analysisWarning;
+        InspectorProviderWarning.Visibility = analysisWarning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var voiceWarning = project != null && !Model.CanNarrate ? Model.CurrentNarrationEngine() switch
+        {
+            "openai" => "Check OpenAI in Settings > AI.",
+            "gemini" => "Check Gemini in Settings > AI.",
+            _ => ""
+        } : "";
+        InspectorVoiceWarning.Text = voiceWarning;
+        InspectorVoiceWarning.Visibility = voiceWarning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (OverviewReviewNarrationButton != null)
         {
             OverviewReviewNarrationButton.IsEnabled = Model.Idle && project != null && project.OverviewMatchesEditingResult;

@@ -310,20 +310,20 @@ public sealed partial class SettingsDialog : Window
             ConnectivityService.Shared.Check();
         } finally { voiceWarningOpen=false; }
     }
-    private OnlineService? SelectedNarrationService => SettingsStore.GetString(SpeechDraft["ttsMode"]) switch {
-        "openai" => OnlineService.OpenAI,
-        "gemini" => OnlineService.Gemini,
-        "sarvam" => OnlineService.Sarvam,
-        "elevenlabs" => OnlineService.ElevenLabs,
-        _ => null
-    };
+    private OnlineService? SelectedNarrationService => OnlineRequirements.NarrationService(SettingsStore.GetString(SpeechDraft["ttsMode"]));
+    private bool CanSelectNarrationEngine(string engine) => CanSelectProvider(engine, "tts_audio") &&
+        OnlineRequirements.NarrationAvailable(engine, ConnectivityService.Shared.Available);
     private Task WarnSelectedVoiceAsync() => SelectedNarrationService is { } service
         ? ShowVoiceWarningAsync(service) : ResetVoiceWarning();
     private Task ResetVoiceWarning() { voiceSelectionWarning.ShouldWarn(null,ConnectionState.Available); return Task.CompletedTask; }
     private void ConnectivityChanged(object? sender, EventArgs e)
     {
         if (SelectedSection == 3) updateOpenAIKeyControls?.Invoke();
-        if (SelectedSection == 2 && SettingsStore.GetString(SpeechDraft["ttsMode"]) == "openai") UpdateSampleControls();
+        if (SelectedSection == 2)
+        {
+            mode.RefreshChoices();
+            if (SettingsStore.GetString(SpeechDraft["ttsMode"]) == "openai") UpdateSampleControls();
+        }
         if (narrationBuilt && SelectedSection == 2 && SelectedNarrationService is { } service)
             voiceSelectionWarning.NoteConnection(service, ConnectivityService.Shared.State(service));
         if (checkPlanButton != null) {
@@ -730,7 +730,9 @@ public sealed partial class SettingsDialog : Window
         var provider = SettingsStore.GetString(SpeechDraft["ttsMode"], "windows-core");
         var options = new List<SpeechEngineOption> { new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
             new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("openai", "OpenAI Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
-        mode.CanSelect = item => item is SpeechEngineOption engine && CanSelectProvider(engine.Id, "tts_audio");
+        mode.CanSelect = item => item is SpeechEngineOption engine && CanSelectNarrationEngine(engine.Id);
+        mode.UnavailableReason = item => item is SpeechEngineOption engine &&
+            OnlineRequirements.NarrationService(engine.Id) is { } service ? ConnectivityService.Shared.Reason(service) : null;
         if (mode.ItemsSource is not IEnumerable<SpeechEngineOption> existing)
         {
             mode.ItemsSource = options;
@@ -806,7 +808,7 @@ public sealed partial class SettingsDialog : Window
         foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
         {
             var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create(option.Id is "openai" or "gemini" ? option.Label : "Voices") };
-            bool Available() => mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio");
+            bool Available() => mode.IsEnabled && CanSelectNarrationEngine(option.Id);
             item.Click += (_, _) => { if (Available()) mode.SelectedItem = option; };
             menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = Available(); };
             menu.Items.Add(item);
@@ -836,7 +838,7 @@ public sealed partial class SettingsDialog : Window
             mode.SelectionChanged += async (_, _) =>
             {
                 if (restoringSpeechEngine || closed || mode.SelectedItem is not SpeechEngineOption selected) return;
-                if (!CanSelectProvider(selected.Id, "tts_audio"))
+                if (!CanSelectNarrationEngine(selected.Id))
                 {
                     restoringSpeechEngine = true;
                     try { UpdateNarrationEngineOptions(); }

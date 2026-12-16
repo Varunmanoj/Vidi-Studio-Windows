@@ -16,6 +16,7 @@ namespace Vidi_Studio_Windows.Views;
 internal sealed partial class ProviderComboBox : ComboBox
 {
     internal Func<object, bool>? CanSelect { get; set; }
+    internal Func<object, string?>? UnavailableReason { get; set; }
 
     internal ProviderComboBox() => DropDownOpened += (_, _) => RefreshChoices();
 
@@ -36,7 +37,7 @@ internal sealed partial class ProviderComboBox : ComboBox
     {
         row.IsEnabled = CanSelect?.Invoke(item) != false;
         if (item is SettingsDialog.AIChoice choice) AutomationProperties.SetName(row, choice.Label);
-        var reason = row.IsEnabled ? "" : "Check the provider key and model access in Settings > AI.";
+        var reason = row.IsEnabled ? "" : UnavailableReason?.Invoke(item) ?? "Check the provider key and model access in Settings > AI.";
         AutomationProperties.SetHelpText(row, reason);
         ToolTipService.SetToolTip(row, row.IsEnabled ? null : reason);
     }
@@ -322,10 +323,12 @@ public sealed partial class SettingsDialog
             Select(Picker("narration-source"), id);
             await Task.Delay(300);
             if (editingYouTubeVoice != (id == "youtube")) throw new InvalidOperationException("Wrong narration source");
-            await CheckRows(mode, value => Expected(((SpeechEngineOption)value).Id, "tts_audio"));
+            bool ExpectedEngine(string engine) => Expected(engine, "tts_audio") &&
+                OnlineRequirements.NarrationAvailable(engine, ConnectivityService.Shared.Available);
+            await CheckRows(mode, value => ExpectedEngine(((SpeechEngineOption)value).Id));
             var original = mode.SelectedItem;
             var selected = SettingsStore.GetString(SpeechDraft["ttsMode"]);
-            foreach (var voice in mode.Items.OfType<SpeechEngineOption>().Where(v => !Expected(v.Id, "tts_audio")).ToList())
+            foreach (var voice in mode.Items.OfType<SpeechEngineOption>().Where(v => !ExpectedEngine(v.Id)).ToList())
             {
                 mode.SelectedItem = voice;
                 if (mode.SelectedItem != original || SettingsStore.GetString(SpeechDraft["ttsMode"]) != selected)

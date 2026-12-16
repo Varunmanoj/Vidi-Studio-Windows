@@ -4,10 +4,10 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -52,15 +52,15 @@ def validate(source):
             '.disabled(!enabled || !canSelect(item.0))', 'canSelect: { studio.canSelectProvider($0, task: task.0) }',
             'OpenAI voices are AI-generated.', 'Text("Local video providers")')),
         ('Mac/GeminiAPISettingsView.swift', ('APIKeyStatusIcon(symbol: keyStatusSymbol', '.disabled(!studio.verifiedGeminiKey)')),
-        ('Mac/SettingsView.swift', ('.selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))',
-            '.selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))',
-            '.disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))')),
+        ('Mac/SettingsView.swift', ('.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))',
+            '.selectionDisabled(!studio.canSelectNarrationEngine("openai"))',
+            '.disabled(!studio.canSelectNarrationEngine(option.0))')),
         ('Mac/LanguageResults.swift', ('!studio.canSelectProvider(provider.rawValue)',)),
         ('Windows/Views/SettingsDialog.OpenAI.cs', ('BuildOpenAIModels(models, ready)',
             'row.IsEnabled = CanSelect?.Invoke(item) != false', 'item.IsEnabled = field.IsEnabled && Allowed(choice)',
             'canSelect: id => CanSelectProvider(id, task)', 'field.SelectedItem = previous')),
-        ('Windows/Views/SettingsDialog.cs', ('if (!CanSelectProvider(selected.Id, "tts_audio"))',
-            'mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio")')),
+        ('Windows/Views/SettingsDialog.cs', ('if (!CanSelectNarrationEngine(selected.Id))',
+            'mode.IsEnabled && CanSelectNarrationEngine(option.Id)')),
         ('Windows/MainWindow.LanguageResults.cs', ('!selected && CanChoose(provider)',)),
         ('Windows/Views/SettingsDialog.OpenAI.cs', ('PasswordRevealMode.Hidden', 'ApiKeyStatusIcon(verdict, "openai-key-status")',
             'Grid.SetColumn(icon, 1)', 'Grid.SetColumn(remove, 2)', 'AutomationProperties.SetName(field, "OpenAI API key")',
@@ -150,6 +150,32 @@ def validate(source):
                   'AddSettingsRow(advanced, "API version", version, stackBelow: 320)',
                   'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
         require("Windows/Views/SettingsDialog.Gemini.cs", token, "Align Advanced labels and values")
+    for path, tokens in (
+        ("Mac/OnlineRequirements.swift", ('case "gemini": .gemini', 'case "openai": .openai',
+            'case "sarvam": .sarvam', 'case "elevenlabs": .elevenlabs', 'narrationService(engine).map(canReach) ?? true')),
+        ("Mac/SettingsView.swift", ('.selectionDisabled(!studio.canSelectNarrationEngine("sarvam"))',
+            '.selectionDisabled(!studio.canSelectNarrationEngine("elevenlabs"))')),
+        ("Mac/StudioModel.swift", ('OnlineRequirements.narrationAvailable(engine, canReach: ConnectivityService.shared.available)',
+            'OnlineRequirements.narrationAvailable(settings.currentNarrationEngine, canReach: ConnectivityService.shared.available)')),
+        ("Mac/ContentView.swift", ('shortcutActions.narrationReady = studio.narrationReady', 'return studio.narrationReady')),
+        ("Mac/KeyboardShortcuts.swift", ('case "segment-one-synthesize": return narrationReady',
+            'return narrationReady && descriptionCount > 0', 'return narrationReady && hasNarrationAudio && hasChangedNarration')),
+        ("Windows/Services/OnlineRequirements.cs", ('"gemini" => OnlineService.Gemini', '"openai" => OnlineService.OpenAI',
+            '"sarvam" => OnlineService.Sarvam', '"elevenlabs" => OnlineService.ElevenLabs',
+            'NarrationService(engine) is not { } service || canReach(service)')),
+        ("Windows/Views/SettingsDialog.cs", ('OnlineRequirements.NarrationAvailable(engine, ConnectivityService.Shared.Available)',
+            'mode.RefreshChoices();', 'mode.IsEnabled && CanSelectNarrationEngine(option.Id)')),
+        ("Windows/ViewModels/StudioViewModel.cs", ('OnlineRequirements.NarrationAvailable(CurrentNarrationEngine(), ConnectivityService.Shared.Available)',)),
+        ("Windows/MainWindow.BulkActions.cs", ('var narrationReady = Model.CanNarrate;', 'Model.Idle && narrationReady')),
+        ("Windows/MainWindow.xaml.cs", ('UpdateBulkActionState();', '(!narration || Model.CanNarrate)')),
+        ("Windows/MainWindow.Menus.cs", ('"segment-one-synthesize" => Model.CanNarrate',
+            'case "synthesize-tts": return tts', 'case "synthesize-changed": return tts')),
+    ):
+        for token in tokens:
+            require(path, token, "Preserve narration connectivity gating")
+    windows_refresh = source["Windows/MainWindow.xaml.cs"].split("internal void RefreshAIAvailability()", 1)[1].split("private void UpdateEditorGenerationTooltip", 1)[0]
+    if "UpdateBulkActionState();" not in windows_refresh or "UpdateProjectIntegrityUi();" not in windows_refresh:
+        raise ValueError("Windows: Refresh narration controls after connectivity changes")
     for path, start, end, update, warning in (
         ("Mac/SettingsView.swift", ".onChange(of: ConnectivityService.shared.state(", ".onChange(of: studio.voiceSettings.ttsMode)",
          "noteVoiceConnection", "warnVoiceSelection"),

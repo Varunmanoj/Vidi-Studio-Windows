@@ -149,7 +149,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     }
     internal bool ShowsCloudStorageCommands => false;
     internal bool UsesSeparateGoogleCloud(StudioProject? project) => false;
-    public bool CanNarrate => CurrentNarrationEngine() switch {
+    public bool CanNarrate => OnlineRequirements.NarrationAvailable(CurrentNarrationEngine(), ConnectivityService.Shared.Available) &&
+        (CurrentNarrationEngine() switch {
         "openai" => ProviderRouting.Available(Settings.Data, "tts_audio", Settings.Speech) &&
             ProviderRouting.Choices(Settings.Data, "tts_audio").Contains(Settings.SpeechValue("openAISpeechModel")) &&
             ProviderRouting.Strings(Settings.Data["providerCatalog"]?["voices"]).Contains(Settings.SpeechValue("openAIVoice")),
@@ -158,7 +159,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         "elevenlabs" => !string.IsNullOrWhiteSpace(Settings.Get("elevenlabsApiKey")) && Settings.Get("elevenlabsKeyStatus") != "invalid" && SettingsStore.GetString(Settings.Speech["elevenlabsSpeech"]?["voice"]).Length > 0 && ConnectivityService.Shared.Available(OnlineService.ElevenLabs),
         "sarvam" => !string.IsNullOrWhiteSpace(Settings.Get("sarvamApiKey")) && Settings.Get("sarvamKeyStatus") != "invalid" && ConnectivityService.Shared.Available(OnlineService.Sarvam),
         _ => true
-    };
+    });
     internal bool CanUseGeminiFiles => Project is { IsYouTube: false } &&
         ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any() &&
         ProviderRouting.UsesGeminiVideo(Settings.Data, Project);

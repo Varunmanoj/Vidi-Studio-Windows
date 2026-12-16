@@ -1495,13 +1495,12 @@ public sealed partial class MainWindow : Window
         ProjectIntegrityDetailsButton.IsEnabled = Model.Idle;
         ProjectIntegrityFinderButton.Visibility = report.CanShowInFinder ? Visibility.Visible : Visibility.Collapsed;
 
-        var narration = report.CanRegenerateNarration
-            && (Model.CanNarrate);
         var videoArtifacts = report.CanRegenerateVideoArtifacts;
+        var narration = report.CanRegenerateNarration && (Model.CanNarrate || !videoArtifacts);
         ProjectIntegrityRegenerateButton.Visibility = narration || videoArtifacts ? Visibility.Visible : Visibility.Collapsed;
         ProjectIntegrityRegenerateButton.Content = narration ? "Regenerate missing narration" : "Regenerate video details & pictures";
         ProjectIntegrityRegenerateButton.Tag = narration ? "narration" : "video";
-        ProjectIntegrityRegenerateButton.IsEnabled = Model.Idle;
+        ProjectIntegrityRegenerateButton.IsEnabled = Model.Idle && (!narration || Model.CanNarrate);
         ProjectIntegrityBar.IsOpen = dismissedFileWarningFolder == null;
     }
 
@@ -2721,7 +2720,12 @@ public sealed partial class MainWindow : Window
         Model.RefreshConnectivity();
         if (!ready) return;
         RefreshAnalysisProviderFields();
-        UpdateApiKeyUi(); UpdateDesktopMenuStates(); UpdatePlaybackControls(); UpdateSummaryControls();
+        UpdateApiKeyUi();
+        UpdateBulkActionState();
+        UpdateProjectIntegrityUi();
+        UpdateDesktopMenuStates();
+        UpdatePlaybackControls();
+        UpdateSummaryControls();
     }
 
     private void UpdateEditorGenerationTooltip()

@@ -37,6 +37,17 @@ public static class OnlineRequirements
         "transcribe" or "generate-summary" or "generate-ad-cues" or "reanalyze-segment" or "reanalyze-transcript-segment";
     internal static bool PrivateYouTubeAnalysisCommand(string command) => VideoAICommand(command) ||
         command is "capture-frame" or "prepare-analysis-video" or "check-video-availability";
+    internal static OnlineService? NarrationService(string engine) => engine switch {
+        "gemini" => OnlineService.Gemini,
+        "openai" => OnlineService.OpenAI,
+        "sarvam" => OnlineService.Sarvam,
+        "elevenlabs" => OnlineService.ElevenLabs,
+        _ => null
+    };
+
+    internal static bool NarrationAvailable(string engine, Func<OnlineService, bool> canReach) =>
+        NarrationService(engine) is not { } service || canReach(service);
+
     internal static bool NarrationCommand(string command) => command is "synthesize-tts" or "synthesize-speech" or "preview-tts" or "synthesize-changed";
     internal static bool RequiresAIConnection(string command, bool usesGeminiNarration) =>
         NarrationCommand(command) ? usesGeminiNarration :
@@ -55,7 +66,7 @@ public static class OnlineRequirements
         if (NarrationCommand(command))
         {
             var provider = narrationProvider ?? SettingsStore.GetString(ProviderRouting.Speech(settings.Data, project)["ttsMode"], "windows-core");
-            return provider switch { "openai" => new[] { OnlineService.OpenAI }, "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
+            return NarrationService(provider) is { } service ? new[] { service } : Array.Empty<OnlineService>();
         }
         if (command is "import-youtube" or "youtube-playback") return new[] { OnlineService.YouTube };
         if (command == "download-voice") return new[] { OnlineService.Voices };

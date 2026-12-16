@@ -387,10 +387,10 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
                    'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',
                    'delete.Click += async (_, _) => await Delete()', 'check.ContextFlyout = ConnectionMenu()',
                    'site.ContextFlyout = ConnectionMenu()', 'remove.ContextFlyout = ConnectionMenu()')),
-        (mac_settings, ('guard studio.canSelectProvider(engine, task: "tts_audio")',
-                       '.disabled(!studio.canSelectProvider(option.0, task: "tts_audio"))')),
-        (windows_settings, ('mode.IsEnabled && CanSelectProvider(option.Id, "tts_audio")',
-                            'if (!CanSelectProvider(selected.Id, "tts_audio"))', 'SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
+        (mac_settings, ('guard studio.canSelectNarrationEngine(engine)',
+                       '.disabled(!studio.canSelectNarrationEngine(option.0))')),
+        (windows_settings, ('mode.IsEnabled && CanSelectNarrationEngine(option.Id)',
+                            'if (!CanSelectNarrationEngine(selected.Id))', 'SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
                             '() => _ = Preview(sample.Text)', '() => StopSample()')),
     ):
         for token in required:

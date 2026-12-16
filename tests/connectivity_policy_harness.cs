@@ -46,6 +46,18 @@ class Program {
     settings.Data["ttsMode"]="gemini";Check("synthesize-tts",OnlineService.Gemini);
     settings.Data["ttsMode"]="sarvam";Check("synthesize-tts",OnlineService.Sarvam);
     foreach(var provider in new[]{("gemini",OnlineService.Gemini),("sarvam",OnlineService.Sarvam),("elevenlabs",OnlineService.ElevenLabs),("openai",OnlineService.OpenAI)}) {
+        if (OnlineRequirements.NarrationService(provider.Item1) != provider.Item2)
+            throw new Exception("Narration connectivity mapped to the wrong provider.");
+        foreach (var state in new[] { ConnectionState.Checking, ConnectionState.Offline, ConnectionState.Unreachable,
+                     ConnectionState.Available, ConnectionState.Offline, ConnectionState.Available })
+        {
+            if (OnlineRequirements.NarrationAvailable(provider.Item1, s => s == provider.Item2 && state == ConnectionState.Available) !=
+                (state == ConnectionState.Available) || OnlineRequirements.NarrationAvailable(provider.Item1, s => s != provider.Item2))
+                throw new Exception("Incorrect online narration availability.");
+            foreach (var local in new[] { "windows-core", "sapi5", "piper" })
+                if (!OnlineRequirements.NarrationAvailable(local, _ => false))
+                    throw new Exception("Local narration must work offline.");
+        }
         var warning=new VoiceSelectionWarning();
         warning.NoteConnection(provider.Item2, ConnectionState.Offline);
         if (!warning.ShouldWarn(provider.Item2, ConnectionState.Offline))

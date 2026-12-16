@@ -1,6 +1,9 @@
 """Reject regressions on either desktop, including mutations of the owning source."""
 import importlib.util
 import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -51,12 +54,12 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.Loaded += FocusSource'),
             ('Mac/OpenAISettings.swift', '.selectionDisabled(!canSelect(option.0))'),
             ('Mac/OpenAISettings.swift', '.disabled(!enabled || !canSelect(item.0))'),
-            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectProvider("openai", task: "tts_audio"))'),
-            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectProvider("gemini", task: "tts_audio"))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectNarrationEngine("openai"))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))'),
             ('Mac/LanguageResults.swift', '!studio.canSelectProvider(provider.rawValue)'),
             ('Windows/Views/SettingsDialog.OpenAI.cs', 'row.IsEnabled = CanSelect?.Invoke(item) != false'),
             ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.SelectedItem = previous'),
-            ('Windows/Views/SettingsDialog.cs', 'if (!CanSelectProvider(selected.Id, "tts_audio"))'),
+            ('Windows/Views/SettingsDialog.cs', 'if (!CanSelectNarrationEngine(selected.Id))'),
             ('Windows/MainWindow.LanguageResults.cs', '!selected && CanChoose(provider)'),
             ('Windows/MainWindow.LanguageResults.cs', 'AddHistory(selectedSegmentHistory, result, row.Processing'),
         ):
@@ -284,6 +287,85 @@ class DesktopUILayoutParityTests(unittest.TestCase):
                       'AddSettingsRow(advanced, "API version", version, stackBelow: 320)',
                       'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
             self.mutated("Windows/Views/SettingsDialog.Gemini.cs", token, "", "Align Advanced labels and values")
+
+    def test_narration_connectivity_matrix_executes_native_policy(self):
+        # The build runs this suite. Compile the production policy on the host,
+        # using connection states as inputs without calling any provider.
+        with tempfile.TemporaryDirectory(prefix="narration-policy-") as name:
+            folder = Path(name)
+            if sys.platform == "darwin":
+                source = self.source["Mac/OnlineRequirements.swift"].split(
+                    "    static func narrationService(", 1)[1].split("    static let narrationCommands:", 1)[0]
+                entry = folder / "main.swift"
+                entry.write_text('''
+enum OnlineService { case gemini, openai, sarvam, elevenlabs }
+enum OnlineRequirements {
+    static func narrationService(''' + source + '''
+}
+for (engine, provider): (String, OnlineService) in [
+    ("gemini", .gemini), ("openai", .openai), ("sarvam", .sarvam), ("elevenlabs", .elevenlabs)
+] {
+    precondition(OnlineRequirements.narrationService(engine) == provider)
+    for online in [false, true, false, true] {
+        precondition(OnlineRequirements.narrationAvailable(engine, canReach: { online && $0 == provider }) == online)
+        precondition(!OnlineRequirements.narrationAvailable(engine, canReach: { $0 != provider }))
+        for local in ["system", "piper"] {
+            precondition(OnlineRequirements.narrationAvailable(local, canReach: { _ in false }))
+        }
+    }
+}
+''', encoding="utf-8")
+                binary = folder / "check"
+                subprocess.run(["xcrun", "swiftc", str(entry), "-o", str(binary)], check=True, timeout=60)
+                subprocess.run([str(binary)], check=True, timeout=15)
+            elif sys.platform == "win32":
+                source = self.source["Windows/Services/OnlineRequirements.cs"].split(
+                    "    internal static OnlineService? NarrationService(", 1)[1].split("    internal static bool NarrationCommand(", 1)[0]
+                (folder / "Program.cs").write_text('''
+using System;
+foreach (var (engine, provider) in new[] {
+    ("gemini", OnlineService.Gemini), ("openai", OnlineService.OpenAI),
+    ("sarvam", OnlineService.Sarvam), ("elevenlabs", OnlineService.ElevenLabs)
+}) {
+    if (OnlineRequirements.NarrationService(engine) != provider) throw new Exception(engine);
+    foreach (var online in new[] { false, true, false, true }) {
+        if (OnlineRequirements.NarrationAvailable(engine, s => online && s == provider) != online ||
+            OnlineRequirements.NarrationAvailable(engine, s => s != provider))
+            throw new Exception("Wrong availability for " + engine);
+        foreach (var local in new[] { "windows-core", "sapi5", "piper" })
+            if (!OnlineRequirements.NarrationAvailable(local, _ => false))
+                throw new Exception("Local engine unavailable: " + local);
+    }
+}
+enum OnlineService { Gemini, OpenAI, Sarvam, ElevenLabs }
+static class OnlineRequirements {
+    internal static OnlineService? NarrationService(''' + source + '\n}', encoding="utf-8")
+                major = subprocess.check_output(["dotnet", "--version"], text=True).strip().split(".")[0]
+                (folder / "Policy.csproj").write_text(
+                    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+                    f"<TargetFramework>net{major}.0</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup></Project>", encoding="utf-8")
+                (folder / "NuGet.Config").write_text(
+                    "<configuration><packageSources><clear /></packageSources></configuration>", encoding="utf-8")
+                subprocess.run(["dotnet", "run", "--project", str(folder / "Policy.csproj"),
+                                "-p:Platform=AnyCPU", "-p:PlatformTarget=AnyCPU", "-p:RuntimeIdentifier="],
+                               check=True, timeout=90)
+            else:
+                self.skipTest("The native policy compiler requires Mac or Windows.")
+
+    def test_online_narration_and_local_voice_gating_stay_consistent(self):
+        for path, token in (
+            ("Mac/OnlineRequirements.swift", 'case "elevenlabs": .elevenlabs'),
+            ("Mac/OnlineRequirements.swift", 'narrationService(engine).map(canReach) ?? true'),
+            ("Mac/KeyboardShortcuts.swift", 'case "segment-one-synthesize": return narrationReady'),
+            ("Mac/ContentView.swift", 'shortcutActions.narrationReady = studio.narrationReady'),
+            ("Windows/Services/OnlineRequirements.cs", '"sarvam" => OnlineService.Sarvam'),
+            ("Windows/Services/OnlineRequirements.cs", 'NarrationService(engine) is not { } service || canReach(service)'),
+            ("Windows/MainWindow.BulkActions.cs", 'Model.Idle && narrationReady'),
+            ("Windows/MainWindow.Menus.cs", '"segment-one-synthesize" => Model.CanNarrate'),
+        ):
+            self.mutated(path, token, "", "Preserve narration connectivity gating")
+        self.mutated("Windows/MainWindow.xaml.cs", "        UpdateProjectIntegrityUi();\n        UpdateDesktopMenuStates();",
+                     "        UpdateDesktopMenuStates();", "Refresh narration controls after connectivity changes")
 
     def test_passive_connectivity_changes_do_not_open_dialogs(self):
         for path, update, warning in (

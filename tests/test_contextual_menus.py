@@ -65,6 +65,8 @@ class ContextualMenus(unittest.TestCase):
 struct StudioProject {
     var sourceType: String? = "upload"
     var cloudVideo: String?, youtubeURL: String?, youtubeVideoID: String?
+    var videoAnalysisProvider: String?
+    var isYouTubeURLProject: Bool { sourceType == "youtube" }
     var requiresLocalYouTubePlayback = false
 }
 enum OnlineService { case openai }
@@ -87,7 +89,7 @@ struct Policy {
     let verifiedGeminiKey, openAIReady: Bool
     var geminiReady: Bool { verifiedGeminiKey }
     var settings = Choices()
-""" + function('OpenAISettings.swift', 'func canSelectProvider(') + '\n' + function('ProviderRouting.swift', 'func readyForAI(') + """
+""" + function('OpenAISettings.swift', 'func canSelectProvider(') + '\n' + function('ProviderRouting.swift', 'func openAIAvailable(') + '\n' + function('ProviderRouting.swift', 'func readyForAI(') + """
 }
 let local = StudioProject(), youtube = StudioProject(sourceType: "youtube")
 let routes = ["transcribe":"transcript", "reanalyze-transcript-segment":"transcript",
@@ -203,7 +205,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     precondition(copyScopes == [true, false])
     actions.available = false; actions.copyCurrentSection(); actions.run("copy-to")
     precondition(copyScopes == [true, false])
-    actions.activeSection = "descriptions"; actions.available = true
+    actions.activeSection = "descriptions"; actions.available = true; actions.narrationReady = true
     calls = []; actions.run("synthesize-tts"); precondition(calls == ["synthesize-tts"])
     actions.activeSection = "transcript"; actions.youtubeProject = true
     calls = []; actions.run("youtube-details"); precondition(calls == ["youtube-details"])
@@ -213,7 +215,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     precondition(actions.isCommandVisible("import-summary") && !actions.canRun("import-summary"))
     calls = []; actions.run("import-summary"); precondition(calls.isEmpty)
     let rowActions = ["segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-reanalyze", "segment-one-delete"]
-    actions.available = true; actions.youtubeProject = false; actions.ttsUsesGemini = false
+    actions.available = true; actions.youtubeProject = false; actions.narrationReady = true
     // A verified key for a different task must never enable this command.
     // Exercise the same dispatch path used by menus and shortcuts.
     actions.summaryEditing = false; actions.segmentEditMode = false
@@ -237,19 +239,13 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     }
     actions.hasApiKey = true; actions.aiCommands = []
     actions.activeSection = "descriptions"; actions.selectedSegmentCount = 1; actions.selectedSegmentKind = "descriptions"
-    for gemini in [false,true] {
-        actions.ttsUsesGemini = gemini; actions.ttsUsesSarvam = !gemini
-        for allowed in [false,true] {
-            actions.geminiNarrationReady = gemini ? allowed : !allowed
-            actions.sarvamReady = gemini ? !allowed : allowed
-            for command in ["synthesize-tts", "synthesize-changed", "segment-one-synthesize"] {
-                precondition(actions.canRun(command) == allowed)
-                calls = []; actions.run(command); precondition(calls == (allowed ? [command] : []))
-            }
+    for allowed in [false, true, false, true] {
+        actions.narrationReady = allowed
+        for command in ["synthesize-tts", "synthesize-changed", "segment-one-synthesize"] {
+            precondition(actions.canRun(command) == allowed)
+            calls = []; actions.run(command); precondition(calls == (allowed ? [command] : []))
         }
     }
-    actions.ttsUsesGemini = false; actions.ttsUsesSarvam = false
-    actions.geminiNarrationReady = false; actions.sarvamReady = false
     precondition(actions.canRun("synthesize-tts"), "Local voice must not require a cloud key")
     actions.aiCommands = nil
     actions.hasApiKey = true; actions.selectedSegmentHasAudio = true; actions.selectedSegmentAudioReady = true
@@ -274,7 +270,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
       }
     }
     actions.activeSection = "ad-transcript"; actions.segmentEditMode = true; actions.selectedSegmentCount = 1; actions.selectedSegmentKind = "descriptions"
-    actions.hasApiKey = false; actions.ttsUsesGemini = true; actions.selectedSegmentHasAudio = false; actions.selectedSegmentAudioReady = false
+    actions.hasApiKey = false; actions.narrationReady = false; actions.selectedSegmentHasAudio = false; actions.selectedSegmentAudioReady = false
     for command in ["segment-one-rewrite", "segment-one-synthesize", "segment-one-delete-audio", "segment-one-preview"] { precondition(!actions.canRun(command)) }
     actions.selectedSegmentPreviewing = true; actions.segmentPreviewPaused = false
     precondition(actions.canRun("segment-one-preview") && actions.canRun("segment-one-preview-stop"))

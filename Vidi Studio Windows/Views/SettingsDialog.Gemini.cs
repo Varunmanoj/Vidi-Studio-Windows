@@ -446,10 +446,10 @@ public sealed partial class SettingsDialog
             TextWrapping = TextWrapping.Wrap
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(version,"gemini-api-version");
-        AddGeminiRow(advanced, "API version", version);
+        AddSettingsRow(advanced, "API version", version, stackBelow: 320);
         var processing = new ComboBox
         {
-            Header = "Video processing",
+            MinWidth = 0,
             ItemsSource = new[] { "Agentic", "Static" },
             SelectedIndex = SettingsStore.GetString(draft["videoProcessing"], "agentic") == "static" ? 1 : 0
         };
@@ -458,9 +458,9 @@ public sealed partial class SettingsDialog
         {
             if (processing.SelectedIndex >= 0) draft["videoProcessing"] = processing.SelectedIndex == 0 ? "agentic" : "static";
         };
-        processing.Header = null; processing.Width = 280;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(processing,"gemini-video-processing");
-        AddGeminiRow(advanced,"Video processing",processing);
+        advanced.Children.Add(GeminiRowDivider());
+        AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320);
         void RefreshGeminiControls() => processing.IsEnabled = CanSelectProvider("gemini-developer");
         updateOpenAIKeyControls += RefreshGeminiControls;
         RefreshGeminiControls();
@@ -477,7 +477,7 @@ public sealed partial class SettingsDialog
         }
         processing.ContextFlyout = processingMenu;
         const string latestTitle = "Use latest available models";
-        var latest = new Button();
+        var latest = new Button { HorizontalAlignment = HorizontalAlignment.Center };
         IconButtonContent.Set(latest, latestTitle, Symbol.Refresh);
         AutomationProperties.SetName(latest, latestTitle);
         AutomationProperties.SetAutomationId(latest, "gemini-use-latest");
@@ -493,7 +493,13 @@ public sealed partial class SettingsDialog
         latest.Padding = new Thickness(12,6,12,6);
         advanced.Children.Add(GeminiRowDivider()); advanced.Children.Add(latest);
         var advancedRows = new StackPanel();
-        advancedRows.Children.Add(new Expander { Header = "Advanced", Content = advanced, HorizontalAlignment = HorizontalAlignment.Stretch });
+        advancedRows.Children.Add(new Expander
+        {
+            Header = "Advanced",
+            Content = advanced,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        });
         var advancedCard = GeminiSettingsCard(advancedRows);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(advancedCard,"gemini-section-advanced");
         panel.Children.Add(advancedCard);

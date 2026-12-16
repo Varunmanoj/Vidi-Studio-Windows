@@ -128,6 +128,32 @@ public sealed partial class SettingsDialog
         NavigateForSmokeTest(3);
         await Task.Delay(200);
         layout.UpdateLayout();
+        var advanced = SpeechItems<Expander>(currentSectionPanel!).Single(item => item.Header as string == "Advanced");
+        var expanded = advanced.IsExpanded;
+        try
+        {
+            advanced.IsExpanded = true;
+            await Task.Delay(300);
+            layout.UpdateLayout();
+            var content = (StackPanel)advanced.Content;
+            if (content.ActualWidth < advanced.ActualWidth - 96)
+                throw new InvalidOperationException("Advanced rows must use the available panel width.");
+            foreach (var id in new[] { "gemini-api-version", "gemini-video-processing" })
+            {
+                var field = SpeechItems<FrameworkElement>(content).Single(e => AutomationProperties.GetAutomationId(e) == id);
+                var row = (Grid)field.Parent;
+                var label = (TextBlock)row.Children[0];
+                if (id == "gemini-api-version" && field is not TextBlock)
+                    throw new InvalidOperationException("API version must remain read-only.");
+                var origin = field.TransformToVisual(row).TransformPoint(default);
+                var caption = label.TransformToVisual(row).TransformPoint(default);
+                if (field.ActualWidth < 1 || (row.ActualWidth >= 320 &&
+                    (Math.Abs(origin.Y + field.ActualHeight / 2 - caption.Y - label.ActualHeight / 2) > 2 ||
+                     Math.Abs(origin.X + field.ActualWidth - row.ActualWidth) > 2 || origin.X <= caption.X)))
+                    throw new InvalidOperationException($"Advanced row alignment failed for {id} at {row.ActualWidth}.");
+            }
+        }
+        finally { advanced.IsExpanded = expanded; }
         ComboBox Picker(string id) => SpeechItems<ComboBox>(currentSectionPanel!)
             .Single(field => AutomationProperties.GetAutomationId(field) == id);
         static void VerifyMenu(ComboBox field, int expected)

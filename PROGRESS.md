@@ -1,3 +1,14 @@
+## 2026-12-16 — 1.0.527 Advanced settings alignment
+
+Windows Settings → AI → Advanced now uses the full expander content width. API version remains read-only. Its value and the Video processing picker share a right edge across from their labels, with the manual model action centered underneath. Only rows narrower than 320 effective pixels stack. Mac layout, settings values and provider routing are unchanged.
+
+- Both desktop checkouts passed menu icon, menu parity and desktop UI parity checks, 116 menu and layout tests each and provider groups of 25 Mac and 24 Windows tests. Added checks for expander width, both rows and the read-only version. The Windows native suite now measures label and value alignment in the expanded panel.
+- Mac 1.0.527 (527) installed and launched through `script/build_and_run.sh --verify`. Share, Safari and Finder matched the app build, version and signing team LLVWNNUV26. Signing continuity, entitlements and registration checks passed. Spotlight and LaunchServices found only `/Applications/VidiStudio.app`. Xcode MCP reported no open workspace. The installed engine passed 20 compatibility and import checks.
+- The Mac accessibility comparison confirmed matching right edges in Light and Dark at both 980 × 740 and 800 × 570. Restored System appearance.
+- Windows 11 ARM64 installed Debug passed GallerySettingsOnly with NativeProviders in Light and Dark at normal and reduced widths. The separate DialogsOnly run passed. Windows passed 143 source tests and 20 installed-engine checks. ARM64 and x64 MSIX verification passed with existing build warnings. Only ARM64 ran natively.
+- Windows 1.0.527.0 Release had one installed executable, package and Start entry. At 2080 and 1664 physical pixels in Light and Dark, UI Automation measured identical label positions and zero vertical center differences. The picker automation bounds extended eight physical pixels beyond its border at 200% scaling. Inspection of all four panel captures confirmed aligned visible right edges. The version remained static and matched the saved value. Restored the original window size, System theme and idle pause.
+- The desktop guides and shared design notes cover the new layout. Local guide lint, build, navigation, search and responsive checks passed for both desktops across 17 chapters and eight AI sections each. No public Help, website, Store or main branch updates.
+
 ## 2026-12-16 — 1.0.526 read-only Gemini API version
 
 Settings → AI → Advanced shows the configured API version as static text on Mac and Windows. The previous Mac row looked like a label but still had an editable binding. Both controls now read the saved value without writing settings. Video processing and manual model selection are unchanged. Updated the shared design notes, desktop guides and parity checks on the OpenAI feature branches.

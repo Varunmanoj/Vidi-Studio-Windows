@@ -146,6 +146,10 @@ def validate(source):
             require(path, token, 'Keep versioned Gemini model names and task groups consistent')
         if "Gemini Flash — Latest" in source[path]:
             raise ValueError(path + ": Never relabel a numbered Gemini model as Latest")
+    for token in ('Content = advanced,', 'HorizontalContentAlignment = HorizontalAlignment.Stretch',
+                  'AddSettingsRow(advanced, "API version", version, stackBelow: 320)',
+                  'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
+        require("Windows/Views/SettingsDialog.Gemini.cs", token, "Align Advanced labels and values")
     for path, display, edit in (
         ("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)', '$studio.settings.apiVersion'),
         ("Windows/Views/SettingsDialog.Gemini.cs", 'var version = new TextBlock', 'draft["apiVersion"] ='),

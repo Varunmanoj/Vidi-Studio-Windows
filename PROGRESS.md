@@ -1,3 +1,13 @@
+## 2026-12-16 — 1.0.528 quiet offline launch
+
+Mac and Windows show passive connection changes in the existing status banner. Startup and restoring a saved narration choice leave the Internet Connection Required dialog closed. A deliberate speech engine selection or attempted online operation can still report a connection problem. Saved model checks continue to wait for connectivity. The desktop guides describe this behavior.
+
+- Both feature checkouts passed menu and layout parity and 118 native-policy and parity tests each. The regression tests cover loss of connection before a user action, dismissal during passive rechecks, and recovery.
+- Mac 1.0.528 (528) installed with `script/build_and_run.sh --verify`. App, Share, Safari and Finder versions, signing team LLVWNNUV26, entitlements and registration passed. Spotlight and LaunchServices reported a single installed copy. For the launch check, outbound access was blocked just for VidiStudio. Its banner appeared and its saved OpenAI Voices selection opened without a modal. VidiStudio was relaunched normally afterward. The installed engine passed 20 compatibility and import checks.
+- Windows 11 ARM64 installed Debug passed GallerySettingsOnly and DialogsOnly with NativeProviders. Windows source passed 144 tests and the installed engine passed 20 compatibility and import tests. ARM64 and x64 packages passed architecture and asset verification with the existing Windows SDK warnings. Only ARM64 ran natively.
+- Windows 1.0.528.0 Release launched with the VM adapter disconnected. The banner appeared, Narration opened and no connection modal appeared. Network connectivity and VM idle pause were restored. Confirmed a responsive app, one installed executable and one Start entry.
+- Website lint, production build, navigation, search and responsive layout checks passed for both desktop guides with 17 chapters and eight AI sections each. The guide remains unpublished on the feature branch.
+
 ## 2026-12-16 — 1.0.527 Advanced settings alignment
 
 Windows Settings → AI → Advanced now uses the full expander content width. API version remains read-only. Its value and the Video processing picker share a right edge across from their labels, with the manual model action centered underneath. Only rows narrower than 320 effective pixels stack. Mac layout, settings values and provider routing are unchanged.

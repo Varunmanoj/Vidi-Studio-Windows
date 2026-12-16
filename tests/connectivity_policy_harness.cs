@@ -47,6 +47,13 @@ class Program {
     settings.Data["ttsMode"]="sarvam";Check("synthesize-tts",OnlineService.Sarvam);
     foreach(var provider in new[]{("gemini",OnlineService.Gemini),("sarvam",OnlineService.Sarvam),("elevenlabs",OnlineService.ElevenLabs),("openai",OnlineService.OpenAI)}) {
         var warning=new VoiceSelectionWarning();
+        warning.NoteConnection(provider.Item2, ConnectionState.Offline);
+        if (!warning.ShouldWarn(provider.Item2, ConnectionState.Offline))
+            throw new Exception("Passive startup must leave the explicit warning available.");
+        warning.NoteConnection(provider.Item2, ConnectionState.Unreachable);
+        if (warning.ShouldWarn(provider.Item2, ConnectionState.Unreachable))
+            throw new Exception("Passive rechecks must preserve dismissal.");
+        warning.NoteConnection(provider.Item2, ConnectionState.Available);
         if(!warning.ShouldWarn(provider.Item2,ConnectionState.Offline)
             || warning.ShouldWarn(provider.Item2,ConnectionState.Offline)
             || warning.ShouldWarn(provider.Item2,ConnectionState.Checking)

@@ -310,19 +310,22 @@ public sealed partial class SettingsDialog : Window
             ConnectivityService.Shared.Check();
         } finally { voiceWarningOpen=false; }
     }
-    private Task WarnSelectedVoiceAsync() => SettingsStore.GetString(SpeechDraft["ttsMode"]) switch {
-        "openai" => ShowVoiceWarningAsync(OnlineService.OpenAI),
-        "gemini" => ShowVoiceWarningAsync(OnlineService.Gemini),
-        "sarvam" => ShowVoiceWarningAsync(OnlineService.Sarvam),
-        "elevenlabs" => ShowVoiceWarningAsync(OnlineService.ElevenLabs),
-        _ => ResetVoiceWarning()
+    private OnlineService? SelectedNarrationService => SettingsStore.GetString(SpeechDraft["ttsMode"]) switch {
+        "openai" => OnlineService.OpenAI,
+        "gemini" => OnlineService.Gemini,
+        "sarvam" => OnlineService.Sarvam,
+        "elevenlabs" => OnlineService.ElevenLabs,
+        _ => null
     };
+    private Task WarnSelectedVoiceAsync() => SelectedNarrationService is { } service
+        ? ShowVoiceWarningAsync(service) : ResetVoiceWarning();
     private Task ResetVoiceWarning() { voiceSelectionWarning.ShouldWarn(null,ConnectionState.Available); return Task.CompletedTask; }
     private void ConnectivityChanged(object? sender, EventArgs e)
     {
         if (SelectedSection == 3) updateOpenAIKeyControls?.Invoke();
         if (SelectedSection == 2 && SettingsStore.GetString(SpeechDraft["ttsMode"]) == "openai") UpdateSampleControls();
-        if(narrationBuilt && SelectedSection==2) _ = WarnSelectedVoiceAsync();
+        if (narrationBuilt && SelectedSection == 2 && SelectedNarrationService is { } service)
+            voiceSelectionWarning.NoteConnection(service, ConnectivityService.Shared.State(service));
         if (checkPlanButton != null) {
             checkPlanButton.IsEnabled = !checkingApiKey && (string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) || ConnectivityService.Shared.Available(OnlineService.Gemini));
             ToolTipService.SetToolTip(checkPlanButton, string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) ? "Enter a Gemini API key to check it." : ConnectivityService.Shared.Reason(OnlineService.Gemini) ?? "Check the entered API key");

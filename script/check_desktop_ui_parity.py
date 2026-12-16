@@ -150,6 +150,16 @@ def validate(source):
                   'AddSettingsRow(advanced, "API version", version, stackBelow: 320)',
                   'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
         require("Windows/Views/SettingsDialog.Gemini.cs", token, "Align Advanced labels and values")
+    for path, start, end, update, warning in (
+        ("Mac/SettingsView.swift", ".onChange(of: ConnectivityService.shared.state(", ".onChange(of: studio.voiceSettings.ttsMode)",
+         "noteVoiceConnection", "warnVoiceSelection"),
+        ("Windows/Views/SettingsDialog.cs", "private void ConnectivityChanged(", "private readonly object nativeSampleOwner",
+         "voiceSelectionWarning.NoteConnection", "WarnSelectedVoiceAsync"),
+    ):
+        require(path, start, "Keep passive connectivity changes quiet")
+        handler = source[path].split(start, 1)[1].split(end, 1)[0]
+        if update not in handler or warning in handler:
+            raise ValueError(path + ": Keep passive connectivity changes quiet")
     for path, display, edit in (
         ("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)', '$studio.settings.apiVersion'),
         ("Windows/Views/SettingsDialog.Gemini.cs", 'var version = new TextBlock', 'draft["apiVersion"] ='),

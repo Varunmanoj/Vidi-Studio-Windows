@@ -70,6 +70,11 @@ public static class OnlineRequirements
 internal sealed class VoiceSelectionWarning
 {
     private OnlineService? warnedService;
+    internal void NoteConnection(OnlineService service, ConnectionState state)
+    {
+        if (service == warnedService && state == ConnectionState.Available) warnedService = null;
+    }
+
     internal bool ShouldWarn(OnlineService? service, ConnectionState state)
     {
         if(service == null || state == ConnectionState.Available) { warnedService=null; return false; }

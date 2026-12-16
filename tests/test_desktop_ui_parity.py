@@ -285,6 +285,13 @@ class DesktopUILayoutParityTests(unittest.TestCase):
                       'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
             self.mutated("Windows/Views/SettingsDialog.Gemini.cs", token, "", "Align Advanced labels and values")
 
+    def test_passive_connectivity_changes_do_not_open_dialogs(self):
+        for path, update, warning in (
+            ("Mac/SettingsView.swift", "ConnectivityService.shared.noteVoiceConnection", "ConnectivityService.shared.warnVoiceSelection"),
+            ("Windows/Views/SettingsDialog.cs", "voiceSelectionWarning.NoteConnection", "WarnSelectedVoiceAsync"),
+        ):
+            self.mutated(path, update, warning, "Keep passive connectivity changes quiet")
+
     def test_gemini_api_version_is_display_only(self):
         self.mutated("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)',
                      'TextField("API version", text: $studio.settings.apiVersion)', "Keep Gemini API version read-only")

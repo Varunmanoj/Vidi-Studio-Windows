@@ -16,6 +16,7 @@ internal static class OpenAIKeyVerification
     private static readonly string Slot = "VerifiedOpenAIKey-" + Fingerprint(SettingsStore.ConfigPath);
     internal static string Key => CredentialStore.OpenAI.Read() ?? "";
     internal static Guid Revision { get; private set; } = Guid.NewGuid();
+    internal static Guid BeginCheck() => Revision = Guid.NewGuid();
     internal static bool Ready(JsonObject data) => SettingsStore.GetBool(data["openAIKeyValid"]) && Key.Length > 0 &&
         ApplicationData.Current.LocalSettings.Values[Slot] as string == Fingerprint(Key);
     internal static void Invalidate(JsonObject data)

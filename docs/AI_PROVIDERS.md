@@ -12,6 +12,10 @@ This guide covers the Mac and Windows desktop apps. The [Help chapter](https://v
 
 ## Connect providers and choose models
 
+Every time you launch VidiStudio on Mac or Windows, it refreshes the model list in the background for each saved Gemini or OpenAI key. If you start offline, the check waits until the provider is reachable. You can open projects and work while it runs. Opening Settings or another project does not repeat the check. Refreshing does not start analysis, switch your selected models or change saved results.
+
+To check again while the app is running, open **Settings → AI** and choose **Check API Key & Reload Models** for that provider. Use this after a change in account access or an incomplete check. If a provider rejects your key, update the key before using that provider again.
+
 From All Projects or the editor, open **Project → AI Processing**. Use **Command-Option-Shift** on Mac or **Ctrl-Alt-Shift** on Windows with the indicated letter.
 
 | Command | Letter | Result |

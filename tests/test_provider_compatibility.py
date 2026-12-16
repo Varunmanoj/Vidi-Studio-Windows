@@ -18,6 +18,21 @@ import provider_policy as policy
 
 
 class ProviderPolicyTests(unittest.TestCase):
+    def test_saved_provider_refresh_is_scoped_to_app_launch(self):
+        app = ROOT / 'Vidi Studio Windows'
+        launch = (app / 'Services/ProviderCatalogRefresh.cs').read_text()
+        self.assertEqual((app / 'App.xaml.cs').read_text().count('ProviderCatalogRefresh.Start('), 1)
+        self.assertIn('if (started) return;', launch)
+        self.assertIn('Schedule(OnlineService.Gemini, settings.Get("apiKey")', launch)
+        self.assertIn('Schedule(OnlineService.OpenAI, OpenAIKeyVerification.Key', launch)
+        self.assertIn('if (string.IsNullOrWhiteSpace(key)) return;', launch)
+        self.assertIn('network.Changed -= WhenOnline;', launch)
+        self.assertIn('if (!current() || result == null) return;', launch)
+        self.assertIn('gemini ? "check-api-key" : "check-openai-key"', launch)
+        settings = (app / 'Views/SettingsDialog.Gemini.cs').read_text()
+        self.assertIn('ApplyLaunchGeminiCatalog(false);', settings)
+        self.assertNotIn('_ = CheckApiKeyAndPlanAsync();', settings)
+
     def test_job_reads_one_settings_snapshot_and_releases_it_on_success_and_cancel(self):
         import vidistudio_engine as engine
         previous = os.environ.get('VIDISTUDIO_CONFIG')

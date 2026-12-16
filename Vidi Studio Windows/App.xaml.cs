@@ -148,7 +148,11 @@ public partial class App : Application
         if (folder != null) ProjectLibrary().Model.RefreshListedProjectIntegrity(folder);
         var window = new MainWindow(folder);
         Windows.Add(window);
-        if (Windows.Count == 1) _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
+        if (Windows.Count == 1)
+        {
+            ProviderCatalogRefresh.Start(window.Model.Settings);
+            _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
+        }
         System.ComponentModel.PropertyChangedEventHandler changed = (_, args) => { if (args.PropertyName == "Project") OpenProjectsChanged?.Invoke(); };
         window.Model.PropertyChanged += changed;
         window.Closed += (_, _) => { window.Model.PropertyChanged -= changed; Windows.Remove(window); OpenProjectsChanged?.Invoke(); };

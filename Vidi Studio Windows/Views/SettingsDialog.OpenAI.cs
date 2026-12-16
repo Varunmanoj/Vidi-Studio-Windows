@@ -349,6 +349,15 @@ public sealed partial class SettingsDialog
 #endif
 
     private Action? updateOpenAIKeyControls;
+    private Action<bool>? showLaunchOpenAI;
+    internal void ApplyLaunchOpenAICatalog(JsonObject data, bool invalid)
+    {
+        if (closed || checkingOpenAI) return;
+        foreach (var field in new[] { "openAIKeyValid", "openAIModelIDs", "openAIVideoModels" })
+            draft[field] = data[field]?.DeepClone();
+        showLaunchOpenAI?.Invoke(invalid);
+    }
+
     private bool checkingOpenAI;
     private void BuildOpenAI(StackPanel panel)
     {
@@ -441,7 +450,7 @@ public sealed partial class SettingsDialog
         {
             Update();
             if (!check.IsEnabled || !ApplyPreferences()) return;
-            var revision = OpenAIKeyVerification.Revision;
+            var revision = OpenAIKeyVerification.BeginCheck();
             var key = OpenAIKeyVerification.Key;
             checkingOpenAI = true;
             verdict.Text = "Checking OpenAI API key…";
@@ -514,6 +523,7 @@ public sealed partial class SettingsDialog
             Show();
             ApplyPreferences();
         };
+        showLaunchOpenAI = invalid => Show(invalid ? "The OpenAI API key was rejected." : null, invalid);
         updateOpenAIKeyControls = Update;
         Show();
     }

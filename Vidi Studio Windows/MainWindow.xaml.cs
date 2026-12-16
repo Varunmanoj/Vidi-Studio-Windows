@@ -2701,7 +2701,7 @@ public sealed partial class MainWindow : Window
                 if (developer && revision == DeveloperKeyVerification.Revision && key == Model.Settings.Get("apiKey") &&
                     events.Any(DeveloperKeyVerification.HasVerifiedCatalog))
                 {
-                    DeveloperKeyVerification.Accept(key, revision);
+                    DeveloperKeyVerification.Accept(key, revision, events.Last(DeveloperKeyVerification.HasVerifiedCatalog));
                     Model.ClearAiIssue();
                 }
                 else if (!developer && events.Any(item => item.Data.TryGetProperty("vertexModels", out _)))

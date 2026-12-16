@@ -490,7 +490,7 @@ public sealed partial class SettingsDialog
                 var savedPlan = SettingsStore.GetString(draft["apiPlan"], "free").ToLowerInvariant();
                 UpdatePlanDisplay(draft["apiKeyValid"] == null ? null : true, savedPlan, availableModels.Count);
             }
-            _ = CheckApiKeyAndPlanAsync();
+            ApplyLaunchGeminiCatalog(false);
         }
         else
         {
@@ -596,6 +596,61 @@ public sealed partial class SettingsDialog
         }
     }
 
+    internal void ApplyLaunchGeminiCatalog(bool invalid)
+    {
+        if (closed || checkingApiKey || checkPlanButton == null) return;
+        var key = SettingsStore.GetString(draft["apiKey"]).Trim();
+        if (key != model.Settings.Get("apiKey").Trim()) return;
+        if (invalid)
+        {
+            verifiedDeveloperCatalogRevision = null;
+            availableModels.Clear();
+            draft["apiKeyValid"] = false;
+            draft["apiPlan"] = "invalid";
+            UpdatePlanDisplay(false, "invalid", 0, "The Gemini API key was rejected.");
+        }
+        else if (DeveloperKeyVerification.Accepts(key) && DeveloperKeyVerification.Catalog is { } catalog)
+        {
+            ReadGeminiCatalog(catalog);
+            UpdatePlanDisplay(true, detectedPlan, availableModels.Count);
+        }
+        else return;
+        ApplyGeminiModelChoices();
+        updateOpenAIKeyControls?.Invoke();
+        updateGeminiFilesSettings?.Invoke();
+    }
+
+    private void ReadGeminiCatalog(EngineEvent found)
+    {
+        availableModels.Clear();
+        var hasPro = false;
+        if (found.Data.TryGetProperty("models", out var modelsElem) && modelsElem.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in modelsElem.EnumerateArray())
+            {
+                var id = item.GetProperty("name").GetString();
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    var rawName = item.GetProperty("displayName").GetString() ?? id;
+                    var capability = item.TryGetProperty("capability", out var kind) ? kind.GetString() : null;
+                    availableModels.Add(new GeminiModelOption(id, CleanModelName(id, rawName), capability));
+                    if (id.Contains("pro", StringComparison.OrdinalIgnoreCase)) hasPro = true;
+                }
+            }
+        }
+
+        if (found.Data.TryGetProperty("detectedPlan", out var dpElem))
+            detectedPlan = dpElem.GetString() ?? (hasPro ? "paid" : "free");
+        else if (found.Data.TryGetProperty("plan", out var pElem))
+            detectedPlan = pElem.GetString() ?? (hasPro ? "paid" : "free");
+        else
+            detectedPlan = hasPro ? "paid" : "free";
+
+        verifiedDeveloperCatalogRevision = apiKeyCheckRevision;
+        draft["apiKeyValid"] = true;
+        draft["apiPlan"] = detectedPlan;
+    }
+
     private async Task CheckApiKeyAndPlanAsync()
     {
         if (closed) return;
@@ -649,34 +704,8 @@ public sealed partial class SettingsDialog
 
             if (!DeveloperKeyVerification.HasVerifiedCatalog(found))
                 throw new InvalidDataException("Google did not return a verified model catalog.");
-            availableModels.Clear();
-            var hasPro = false;
-            if (found.Data.TryGetProperty("models", out var modelsElem) && modelsElem.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in modelsElem.EnumerateArray())
-                {
-                    var id = item.GetProperty("name").GetString();
-                    if (!string.IsNullOrWhiteSpace(id))
-                    {
-                        var rawName = item.GetProperty("displayName").GetString() ?? id;
-                        var capability = item.TryGetProperty("capability", out var kind) ? kind.GetString() : null;
-                        availableModels.Add(new GeminiModelOption(id, CleanModelName(id, rawName), capability));
-                        if (id.Contains("pro", StringComparison.OrdinalIgnoreCase)) hasPro = true;
-                    }
-                }
-            }
-
-            if (found.Data.TryGetProperty("detectedPlan", out var dpElem))
-                detectedPlan = dpElem.GetString() ?? (hasPro ? "paid" : "free");
-            else if (found.Data.TryGetProperty("plan", out var pElem))
-                detectedPlan = pElem.GetString() ?? (hasPro ? "paid" : "free");
-            else
-                detectedPlan = hasPro ? "paid" : "free";
-
-            verifiedDeveloperCatalogRevision = revision;
-            draft["apiKeyValid"] = true;
-            draft["apiPlan"] = detectedPlan;
-            DeveloperKeyVerification.Accept(enteredKey, keyRevision);
+            ReadGeminiCatalog(found);
+            DeveloperKeyVerification.Accept(enteredKey, keyRevision, found);
             model.ClearAiIssue();
 
             // Automatically select values based on the detected plan without requiring user to choose them

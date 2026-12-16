@@ -1,3 +1,13 @@
+## 2026-12-16 — 1.0.526 read-only Gemini API version
+
+Settings → AI → Advanced shows the configured API version as static text on Mac and Windows. The previous Mac row looked like a label but still had an editable binding. Both controls now read the saved value without writing settings. Video processing and manual model selection are unchanged. Updated the shared design notes, desktop guides and parity checks on the OpenAI feature branches.
+
+- Both checkouts passed icon, menu and UI parity checks, including 115 menu and layout tests each. The new mutation checks reject either editor and the Windows write-back. Provider and parity groups passed 25 Mac and 24 Windows checks.
+- Mac `script/build_and_run.sh --verify` installed and launched 1.0.526 (526). Share, Safari and Finder matched the app version, build and signing team LLVWNNUV26. Signature continuity, entitlements and registered extension checks passed. Spotlight and LaunchServices found only `/Applications/VidiStudio.app`. Xcode MCP reported no open workspace.
+- Mac accessibility showed the label and v1beta as aligned, non-writable static text at 980 × 740 and 800 × 570 in Light and Dark. The processing picker and manual model action remained available. Restored System appearance. The installed engine passed 20 import and compatibility tests.
+- Windows 11 ARM64 installed Debug passed GallerySettingsOnly and DialogsOnly separately with NativeProviders. ARM64 and x64 release packages passed architecture and asset checks with existing build warnings. Only ARM64 ran natively. The 1.0.526.0 release had one installed executable, registered package and Start entry. Windows UI Automation confirmed the API version label, non-editable v1beta text matching the saved setting and no keyboard stop at window widths 2080 and 1664 physical pixels in Light and Dark. Restored System appearance, window size and idle pause. Windows passed 142 source and 20 installed engine tests.
+- The local website guide passed lint, build, search and navigation checks in both desktop chapters and both tested layouts. No changes to main, public Help or Store releases.
+
 ## 2026-12-16 — 1.0.525 desktop provider and inspector parity
 
 Feature branch `codex/openai-integration`. The Mac app is 1.0.525 (525) and the Windows package is 1.0.525.0. Build 524 was an intermediate test build. No account or public release work is included.

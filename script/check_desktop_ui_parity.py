@@ -146,6 +146,13 @@ def validate(source):
             require(path, token, 'Keep versioned Gemini model names and task groups consistent')
         if "Gemini Flash — Latest" in source[path]:
             raise ValueError(path + ": Never relabel a numbered Gemini model as Latest")
+    for path, display, edit in (
+        ("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)', '$studio.settings.apiVersion'),
+        ("Windows/Views/SettingsDialog.Gemini.cs", 'var version = new TextBlock', 'draft["apiVersion"] ='),
+    ):
+        require(path, display, "Keep Gemini API version read-only")
+        if edit in source[path]:
+            raise ValueError(path + ": Keep Gemini API version read-only")
     for path, token in (
         ("Mac/StudioModel.swift", '!VertexModelPolicy.isRollingAlias($0.name)'),
         ("Mac/GeminiAPISettingsView.swift", 'current.isEmpty || VertexModelPolicy.isRollingAlias(current)'),

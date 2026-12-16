@@ -279,6 +279,14 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         self.mutated("Windows/Views/SettingsDialog.Gemini.cs", "private void SelectLatestModels()",
                      '// Gemini Flash — Latest', 'Never relabel')
 
+    def test_gemini_api_version_is_display_only(self):
+        self.mutated("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)',
+                     'TextField("API version", text: $studio.settings.apiVersion)', "Keep Gemini API version read-only")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", 'var version = new TextBlock',
+                     'var version = new TextBox', "Keep Gemini API version read-only")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", 'AddGeminiRow(advanced, "API version", version);',
+                     'draft["apiVersion"] = version.Text;', "Keep Gemini API version read-only")
+
     def test_latest_aliases_stay_out_of_gemini_menus(self):
         for path, token in (
             ("Mac/StudioModel.swift", '!VertexModelPolicy.isRollingAlias($0.name)'),

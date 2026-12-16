@@ -206,7 +206,7 @@ Gemini model pickers and their context menus include key-listed models with veri
 
 ## AI Settings, Project Settings and inspector
 
-Keep Default provider above the five task overrides in visual, keyboard and screen-reader order. Both Gemini headers name the provider and video source. A numbered model keeps its version across Settings, context menus, accessible names, the inspector and Overview. Omit rolling Latest aliases and their group from the choice lists. Keep earlier result labels intact. The Advanced section contains API version, Video processing and the explicit action to choose the latest eligible models. Automatic catalog checks preserve model choices.
+Keep Default provider above the five task overrides in visual, keyboard and screen-reader order. Both Gemini headers name the provider and video source. A numbered model keeps its version across Settings, context menus, accessible names, the inspector and Overview. Omit rolling Latest aliases and their group from the choice lists. Keep earlier result labels intact. The Advanced section contains a read-only API version row, Video processing and the explicit action to choose the latest eligible models. Automatic catalog checks preserve model choices.
 
 In Project Settings show Language and Saved Results first, then AI Processing, then original media details. The YouTube provider is read-only. Local choices follow the named default or pin one project. Update each visible inspector task in place when the selection changes. Preserve the selected segment, focus and recorded history. Use the same original-video metadata in both panels and keep playback and analysis-copy details separate. Missing probe information must not suppress exports or break older projects.
 

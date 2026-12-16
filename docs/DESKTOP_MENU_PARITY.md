@@ -365,6 +365,6 @@ Gemini model pickers and their context menus include key-listed models with veri
 
 ## Gemini Advanced and file actions
 
-Settings → AI → Advanced offers **Video processing** (Agentic or Static) and **Use latest available models**. Each has a matching context menu with the same key and catalog checks. The first edits video sampling. Only the second deliberately replaces eligible Gemini selections. API version uses native text editing commands.
+Settings → AI → Advanced offers **Video processing** (Agentic or Static) and **Use latest available models**. Each has a matching context menu with the same key and catalog checks. The first edits video sampling. Only the second deliberately replaces eligible Gemini selections. API version is read-only and has no editing commands.
 
 **Prepare Video for Analysis**, **Refresh Status** and **Read Frame Text** share the button action and provider guards in their context menus. Gemini file actions are scoped to eligible local projects. Frame reading follows the on-screen text task. Use the native context menu on the corresponding control. No new global shortcut is assigned.

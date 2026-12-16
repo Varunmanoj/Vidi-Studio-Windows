@@ -440,10 +440,13 @@ public sealed partial class SettingsDialog
 
         // Advanced group
         var advanced = new StackPanel { Spacing = 0 };
-        var version = new TextBox { Text = SettingsStore.GetString(draft["apiVersion"],"v1beta"), Width = 280 };
-        version.TextChanged += (_,_) => draft["apiVersion"] = version.Text;
+        var version = new TextBlock
+        {
+            Text = SettingsStore.GetString(draft["apiVersion"], "v1beta"),
+            TextWrapping = TextWrapping.Wrap
+        };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(version,"gemini-api-version");
-        AddGeminiRow(advanced,"API version",version,true);
+        AddGeminiRow(advanced, "API version", version);
         var processing = new ComboBox
         {
             Header = "Video processing",

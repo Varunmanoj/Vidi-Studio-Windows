@@ -356,3 +356,9 @@ The combined menu and UI checks verify the picker menu contracts, status layout 
 ### Provider labels and keyless imports
 
 Mac and Windows show a sparkle for Gemini and concentric circles for OpenAI beside the provider name. The default choice names the inherited provider in the picker and checked context menu. Analysis provider is read-only in the inspector and separate from Created with. YouTube creation and manual imports remain available without Gemini. AI generation, regeneration and re-analysis require Gemini from buttons, keyboard commands and menus. Finished-text narration follows its own voice setting.
+
+## OpenAI quality for local video
+
+On Mac and Windows, the Quality picker and its checked menu select Lower cost, Balanced, Higher quality or Custom. Only Custom places the six model rows, Reasoning and Output detail in the form, keyboard order, accessibility tree and context menus. Switching back to a preset leaves focus on Quality and applies its full configuration. The voice picker stays in Narration.
+
+Gemini model pickers and their context menus include key-listed models with verified task capabilities. Keep Flash and Flash-Lite grouped, narration separate, and the saved choice visible if it needs replacement. Both desktop apps use the same checks.

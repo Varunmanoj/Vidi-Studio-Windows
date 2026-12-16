@@ -4,6 +4,8 @@ Use the public HTTPS origin, disable redirects and environment proxy overrides,
 and surface reviewed error messages only. A process handles a single command.
 """
 import base64
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 import hashlib
 import json
 import os
@@ -12,6 +14,7 @@ import re
 import httpx
 
 import language_results
+from model_catalog import public_cards
 import network_activity
 import provider_policy as policy
 
@@ -88,6 +91,52 @@ def request(route, **kwargs):
     return payload
 
 
+VIDEO_TASKS = ('summary', 'audio_descriptions', 'local_video')
+
+
+def video_tasks(model, card):
+    """Read positive capability declarations only, never promotional prose."""
+    if not re.search(r'^Model ID: `' + re.escape(model) + r'`\s*$', card, re.M):
+        return ()
+    sections = {section.partition('\n')[0]: section.partition('\n')[2]
+                for section in re.split(r'^## ', card, flags=re.M)}
+    if ('- video_read' not in sections.get('Supported tools', '').splitlines()
+            or '- structured_outputs' not in sections.get('Supported features', '').splitlines()
+            or '| Responses | `v1/responses` | Supported |' not in sections.get('Endpoints', '')
+            or '- Reasoning token support' not in card.splitlines()):
+        return ()
+    # Timing also sends audio directly to Responses.
+    inputs = re.search(r'^- Input modalities: (.+)$', card, re.M)
+    if inputs and 'audio' in {item.strip() for item in inputs[1].split(',')}:
+        return VIDEO_TASKS
+    return ('summary', 'audio_descriptions')
+
+
+def discover_video_models(available):
+    """Only look up IDs from the public index. Never send a key or media to the docs site."""
+    with public_cards('https://developers.openai.com/api/docs/') as read_card:
+        index = read_card('models.md') or read_card('models.md')
+        published = re.findall(r'\]\(/api/docs/models/([a-z0-9][a-z0-9.-]{0,94})\.md\)', index)
+        candidates = [name for name in dict.fromkeys(published) if name in available]
+
+        def inspect(name):
+            return video_tasks(name, read_card('models/' + name + '.md'))
+
+        discovered = {}
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            for name, tasks in zip(candidates, pool.map(inspect, candidates)):
+                for task in tasks:
+                    discovered.setdefault(task, []).append(name)
+        return discovered
+
+
+@lru_cache(maxsize=8)
+def verified_video_tasks(model):
+    # A saved settings file alone cannot authorize a newly selected model.
+    options = discover_video_models({model})
+    return frozenset(task for task, names in options.items() if model in names)
+
+
 def available_models(*, reload=False):
     global _checked
     fingerprint = hashlib.sha256(key().encode()).digest()
@@ -97,9 +146,8 @@ def available_models(*, reload=False):
     items = request('models').get('data')
     if not isinstance(items, list):
         raise OpenAIError('service', 'OpenAI returned no model catalogue. Try again later.')
-    supported = {name for models in policy.CATALOG['models'].values() for name in models}
     available = frozenset(item['id'] for item in items if isinstance(item, dict)
-                          and isinstance(item.get('id'), str) and item['id'] in supported
+                          and isinstance(item.get('id'), str)
                           and not item.get('shutdown_date') and not item.get('deprecated'))
     _checked = fingerprint, available
     return available
@@ -107,20 +155,30 @@ def available_models(*, reload=False):
 
 def check_key(emit):
     try:
-        models = sorted(available_models(reload=True))
+        available = available_models(reload=True)
+        video_models = discover_video_models(available)
+        discovered = {task: [name for name in names if name not in policy.CATALOG['models'][task]]
+                      for task, names in video_models.items()}
+        supported = {name for names in policy.CATALOG['models'].values() for name in names}
+        models = sorted((available & supported) | {name for names in discovered.values() for name in names})
     except OpenAIError as exc:
         emit(str(exc), provider='openai', keyStatus=exc.status, validationMessage=str(exc),
              **({'keyValid': False} if exc.status == 'invalid' else {}))
         return
     message = ('OpenAI API key verified.' if models else 'Key verified. No supported OpenAI models are available.')
     emit(message, provider='openai', keyStatus='valid', keyValid=True, validationMessage=message,
-         openAIModelIDs=models)
+         openAIModelIDs=models, openAIVideoModels=discovered)
 
 
 def selected(cfg, task):
     if cfg.get('openAIKeyValid') is False:
         raise OpenAIError('unchecked', 'Check your OpenAI API key in Settings > AI.')
-    return policy.openai_model(cfg, task, available_models())
+    available = available_models()
+    choice = cfg.get('openAIModels', {}).get(task)
+    if (cfg.get('openAIProfile') == 'custom' and task in VIDEO_TASKS and choice in available
+            and choice not in policy.CATALOG['models'][task] and task in verified_video_tasks(choice)):
+        return choice
+    return policy.openai_model(cfg, task, available)
 
 
 def preflight(cfg, task):

@@ -243,12 +243,31 @@ public sealed partial class SettingsDialog
                     throw new InvalidOperationException("Unavailable provider changed the selected task.");
             }
         }
-        foreach (var task in ProviderRouting.Tasks.Select(t => t.Id).Append("local_video"))
+        var quality = Picker("openai-quality");
+        VerifyMenu(quality, 4);
+        if (quality.IsEnabled != openAI) throw new InvalidOperationException("Incorrect Quality availability.");
+        var customIds = ProviderRouting.Tasks.Select(t => t.Id).Append("local_video")
+            .Select(task => "openai-model-" + task).Append("openai-reasoning").Append("openai-detail").ToArray();
+        void VerifyQualityRows(StackPanel panel, bool custom)
         {
-            var modelPicker = Picker("openai-model-" + task);
-            if (!openAI && (modelPicker.IsEnabled || modelPicker.Items.Count == 0))
-                throw new InvalidOperationException("OpenAI models must stay visible and disabled without a key.");
+            var fields = SpeechItems<ComboBox>(panel).Where(field => customIds.Contains(AutomationProperties.GetAutomationId(field))).ToList();
+            if (fields.Count != (custom ? 8 : 0) || fields.Any(field => field.IsEnabled != openAI || field.Items.Count == 0 ||
+                field.ContextFlyout is not MenuFlyout menu || menu.Items.Count != field.Items.Count))
+                throw new InvalidOperationException("Only Custom should expose the six models, reasoning and output detail.");
         }
+        VerifyQualityRows(currentSectionPanel!, SettingsStore.GetString(draft["openAIProfile"]) == "custom");
+        var previousQuality = SettingsStore.GetString(draft["openAIProfile"]);
+        try
+        {
+            foreach (var profile in new[] { "lower", "balanced", "higher", "custom" })
+            {
+                draft["openAIProfile"] = profile;
+                var panel = new StackPanel();
+                BuildOpenAIModels(panel, openAI);
+                VerifyQualityRows(panel, profile == "custom");
+            }
+        }
+        finally { draft["openAIProfile"] = previousQuality; }
         if (!gemini && modelSelectorRows.Any(row => row.Selector.IsEnabled))
             throw new InvalidOperationException("Gemini model still selectable without verification.");
         var local = new Models.StudioProject { SourceType = "upload" };
@@ -438,6 +457,8 @@ public sealed partial class SettingsDialog
                 if (state == "valid" && result.Data.TryGetProperty("openAIModelIDs", out var available)
                     && JsonNode.Parse(available.GetRawText()) is JsonArray ids)
                 {
+                    draft["openAIVideoModels"] = result.Data.TryGetProperty("openAIVideoModels", out var videoModels)
+                        ? JsonNode.Parse(videoModels.GetRawText()) : null;
                     OpenAIKeyVerification.Accept(draft, revision, key, ids);
                     Show();
                 }
@@ -500,49 +521,36 @@ public sealed partial class SettingsDialog
     private static string Capitalized(string id) => id.Length == 0 ? "" : char.ToUpperInvariant(id[0]) + id[1..];
     private void BuildOpenAIModels(StackPanel panel, bool ready)
     {
-        if (draft["providerCatalog"] is not JsonObject catalog || catalog["presets"] is not JsonObject presets ||
-            draft["openAIModels"] is not JsonObject models) return;
+        if (draft["providerCatalog"] is not JsonObject catalog || catalog["presets"] is not JsonObject presets) return;
         var group = AddGeminiGroup(panel, "OpenAI · Local video");
         var available = ProviderRouting.Strings(draft["openAIModelIDs"]).ToHashSet();
         AIChoice[] profiles = [new("lower", "Lower cost"), new("balanced", "Balanced"),
             new("higher", "Higher quality"), new("custom", "Custom")];
-        var changing = false;
-        var selectors = new Dictionary<string, ComboBox>();
-        var preset = ProviderChoice(group, "Quality", "openai-quality", SettingsStore.GetString(draft["openAIProfile"]),
-            profiles.Where(p => !ready || p.Id == "custom" || available.Contains(SettingsStore.GetString(presets[p.Id]?["textModel"]))), id => {
-                if (changing) return;
-                draft["openAIProfile"] = id;
-                if (id == "custom") return;
-                changing = true;
-                try {
-                    foreach (var key in new[] { "screen_text", "text_rewrite", "openAIReasoning", "openAIDetail" })
-                    {
-                        var attribute = key == "openAIReasoning" ? "reasoning" : key == "openAIDetail" ? "detail" : "textModel";
-                        var value = SettingsStore.GetString(presets[id]?[attribute]);
-                        var field = selectors[key];
-                        field.SelectedItem = field.Items.OfType<AIChoice>().FirstOrDefault(item => item.Id == value);
-                        (key.StartsWith("openAI") ? draft : models)[key] = value;
-                    }
-                } finally { changing = false; }
-            }, ready);
-        void Custom(JsonObject data, string key, string id)
+        var profile = SettingsStore.GetString(draft["openAIProfile"], "balanced");
+        ProviderChoice(group, "Quality", "openai-quality", profile, profiles, id => {
+            draft["openAIProfile"] = id;
+            SettingsStore.ApplyOpenAIPreset(draft, id);
+            ShowCustomChoices(id);
+        }, ready, id => id == "custom" || available.Contains(SettingsStore.GetString(presets[id]?["models"]?["text_rewrite"])));
+        ShowCustomChoices(profile);
+
+        void ShowCustomChoices(string id)
         {
-            if (changing) return;
-            data[key] = id;
-            draft["openAIProfile"] = "custom";
-            preset.SelectedItem = preset.Items.OfType<AIChoice>().First(item => item.Id == "custom");
+            // Keep Quality in place so keyboard focus survives a profile change.
+            while (group.Children.Count > 1) group.Children.RemoveAt(group.Children.Count - 1);
+            if (id != "custom" || draft["openAIModels"] is not JsonObject models) return;
+            (string Id, string Label)[] stages = [("transcript", "Speech transcription"), ("local_video", "Transcript timing"),
+                .. ProviderRouting.Tasks.Skip(1)];
+            foreach (var (task, label) in stages)
+                ProviderChoice(group, label, "openai-model-" + task, SettingsStore.GetString(models[task]),
+                    (ready ? ProviderRouting.Choices(draft, task) : ProviderRouting.Strings(catalog["models"]?[task]))
+                        .Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))), value => models[task] = value, ready);
+            var levels = ProviderRouting.Strings(catalog["levels"]).Select(level => new AIChoice(level, Capitalized(level))).ToArray();
+            ProviderChoice(group, "Reasoning", "openai-reasoning",
+                SettingsStore.GetString(draft["openAIReasoning"]), levels, value => draft["openAIReasoning"] = value, ready);
+            ProviderChoice(group, "Output detail", "openai-detail",
+                SettingsStore.GetString(draft["openAIDetail"]), levels, value => draft["openAIDetail"] = value, ready);
         }
-        (string Id, string Label)[] stages = [("transcript", "Speech transcription"), ("local_video", "Transcript timing"),
-            .. ProviderRouting.Tasks.Skip(1)];
-        foreach (var (task, label) in stages)
-            selectors[task] = ProviderChoice(group, label, "openai-model-" + task, SettingsStore.GetString(models[task]),
-                (ready ? ProviderRouting.Choices(draft, task) : ProviderRouting.Strings(catalog["models"]?[task]))
-                    .Select(id => new AIChoice(id, Models.AIModelDisplay.Name(id))), id => Custom(models, task, id), ready);
-        var levels = ProviderRouting.Strings(catalog["levels"]).Select(id => new AIChoice(id, Capitalized(id))).ToArray();
-        selectors["openAIReasoning"] = ProviderChoice(group, "Reasoning", "openai-reasoning",
-            SettingsStore.GetString(draft["openAIReasoning"]), levels, id => Custom(draft, "openAIReasoning", id), ready);
-        selectors["openAIDetail"] = ProviderChoice(group, "Output detail", "openai-detail",
-            SettingsStore.GetString(draft["openAIDetail"]), levels, id => Custom(draft, "openAIDetail", id), ready);
     }
 
     // Keep the selected source a property of this Settings window. Changing it

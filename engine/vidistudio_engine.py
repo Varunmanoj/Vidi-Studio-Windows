@@ -9,6 +9,7 @@ import openai_adapter
 import openai_media
 import openai_voice
 import provider_policy
+import model_catalog
 import sarvam_tts
 import elevenlabs_tts
 import gemini_voices
@@ -107,7 +108,15 @@ def _read_config():
             # Only untouched built-in text advances; preserve each custom field.
             if value not in legacy.get(field,[]):
                 pair[field] = value
-    defaults['openAIModels'].update(saved.get('openAIModels', {}) or {})
+    # A named profile owns all six analysis tasks. Older settings can contain
+    # stale individual choices from a previous Custom selection.
+    preset = defaults['providerCatalog']['presets'].get(saved.get('openAIProfile'))
+    if preset:
+        defaults['openAIModels'] = preset['models'].copy()
+        saved['openAIReasoning'] = preset['reasoning']
+        saved['openAIDetail'] = preset['detail']
+    else:
+        defaults['openAIModels'].update(saved.get('openAIModels', {}) or {})
     protected = ('models', 'prompts', 'apiKey', 'openAIKey', 'openAIApiKey', 'openAIModels',
                  'providerCatalog', 'vertexModelPolicy')
     resolved = defaults | {k:v for k,v in saved.items() if k not in protected}
@@ -767,19 +776,24 @@ def list_models():
         # Use them for the existing plan indicator without exposing them as selectable.
         active_names = set()
         supported = {name for ids in provider_policy.DEFAULTS['vertexModelPolicy']['preferred'].values() for name in ids}
+        additional = {}
         for model in client.models.list():
             name = str(getattr(model, 'name', '') or '').removeprefix('models/')
             if getattr(model, 'shutdown_date', None) or getattr(model, 'deprecated', False):
                 continue
             active_names.add(name)
-            if name not in supported:
-                continue
             actions = [str(action) for action in (getattr(model, 'supported_actions', None) or [])]
-            available.append({
+            option = {
                 'name': name,
                 'displayName': str(getattr(model, 'display_name', '') or name),
                 'supportedActions': actions,
-            })
+            }
+            if name in supported:
+                available.append(option)
+            elif name.startswith('gemini-') and (not actions or 'generateContent' in actions or 'interactions' in actions):
+                additional[name] = option
+        for name, capability in model_catalog.discover_gemini_models(additional).items():
+            available.append(dict(additional[name], capability=capability))
         available.sort(key=lambda model: (model['displayName'].lower(), model['name']))
         if not available:
             raise ValueError('No compatible Gemini models are available for this API key.')

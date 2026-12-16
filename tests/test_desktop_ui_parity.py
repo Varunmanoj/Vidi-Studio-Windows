@@ -278,6 +278,20 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         ):
             self.mutated(path, token, '', 'Large local video imports must share the guarded OpenAI choice and analysis path')
 
+    def test_gemini_key_discovery_reaches_both_task_pickers(self):
+        for path, token in (
+            ('Mac/StudioModel.swift', '$0.capability == capability && !allowed.contains($0.name)'),
+            ('Windows/Views/SettingsDialog.Gemini.cs', 'option.Id == id && option.Capability == capability'),
+        ):
+            self.mutated(path, token, '', 'Gemini task menus must include compatible models discovered for the key')
+
+    def test_only_custom_exposes_openai_analysis_controls(self):
+        for path, guard in (
+            ('Mac/OpenAISettings.swift', 'if studio.settings.openAIProfile == "custom" {'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'if (id != "custom" || draft["openAIModels"] is not JsonObject models) return;'),
+        ):
+            self.mutated(path, guard, '', 'OpenAI model and level menus require Custom quality')
+
     def test_named_defaults_and_distinct_provider_icons(self):
         for path, token in (
             ("Mac/OpenAISettings.swift", "ProviderDisplay.inherited(studio.settings.localAIProvider)"),

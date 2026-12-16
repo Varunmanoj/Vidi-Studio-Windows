@@ -43,6 +43,60 @@ class ProviderPolicyTests(unittest.TestCase):
             else:
                 os.environ['VIDISTUDIO_CONFIG'] = previous
 
+    @unittest.skipUnless(os.environ.get('VIDISTUDIO_TEST_GEMINI_CATALOG') == '1', 'Live Gemini documentation check')
+    def test_live_gemini_catalog_keeps_eligible_flash_models_by_task(self):
+        from model_catalog import discover_gemini_models
+        requested = {'gemini-3.6-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite',
+                     'gemini-3.8-flash-tts', 'gemini-2.5-flash'}
+        self.assertEqual(discover_gemini_models(requested), {
+            'gemini-3.6-flash': 'multimodal', 'gemini-3.5-flash-lite': 'multimodal',
+            'gemini-3.8-flash-tts': 'narration'})
+        cfg = copy.deepcopy(policy.DEFAULTS)
+        cfg['models']['summary'] = 'gemini-3.5-flash-lite'
+        self.assertEqual(policy.gemini_model(cfg, 'summary'), 'gemini-3.5-flash-lite')
+        cfg['models']['tts_audio'] = 'gemini-3.5-flash-lite'
+        with self.assertRaises(ValueError):
+            policy.gemini_model(cfg, 'tts_audio')
+
+    @unittest.skipUnless(os.environ.get('VIDISTUDIO_TEST_OPENAI_CATALOG') == '1', 'Live OpenAI documentation check')
+    def test_live_video_catalog_requires_public_task_support(self):
+        # Read the public model cards directly. No project, credentials or inference.
+        known_video = policy.DEFAULTS['openAIModels']['summary']
+        speech = policy.DEFAULTS['openAIModels']['transcript']
+        result = openai_adapter.discover_video_models({known_video, speech})
+        self.assertEqual(set(result), set(openai_adapter.VIDEO_TASKS))
+        for models in result.values():
+            self.assertEqual(models, [known_video])
+        self.assertEqual(openai_adapter.discover_video_models({speech}), {})
+
+    def test_quality_profiles_replace_all_custom_analysis_choices(self):
+        import vidistudio_engine as engine
+        from unittest.mock import patch
+        custom = dict(policy.DEFAULTS['openAIModels'], screen_text='gpt-6.3-astra', text_rewrite='gpt-6.1-terra')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'settings.json'
+            with patch.dict(os.environ, VIDISTUDIO_CONFIG=str(path)):
+                for profile, text_model, reasoning, detail in [
+                    ('lower', 'gpt-6.1-terra', 'low', 'low'),
+                    ('balanced', 'gpt-6.2-sol', 'medium', 'low'),
+                    ('higher', 'gpt-6.3-astra', 'high', 'medium'),
+                    ('custom', None, 'low', 'high')
+                ]:
+                    with self.subTest(profile=profile):
+                        stored = custom if profile == 'custom' else dict.fromkeys(custom, 'stale')
+                        path.write_text(json.dumps(dict(openAIProfile=profile, openAIModels=stored,
+                            openAIReasoning='low', openAIDetail='high', openAISpeechModel='gpt-realtime-2.1')))
+                        settings = engine.config()
+                        expected = custom if profile == 'custom' else dict(
+                            transcript='gpt-transcribe', local_video='gpt-6.3-astra', summary='gpt-6.3-astra',
+                            audio_descriptions='gpt-6.3-astra', screen_text=text_model, text_rewrite=text_model)
+                        self.assertEqual(settings['openAIModels'], expected)
+                        self.assertEqual(settings['openAIReasoning'], reasoning)
+                        self.assertEqual(settings['openAIDetail'], detail)
+                        self.assertEqual(settings['openAISpeechModel'], 'gpt-realtime-2.1')
+                        for task, model in expected.items():
+                            self.assertIn(model, policy.CATALOG['models'][task])
+
     def test_defaults_overrides_and_project_boundary(self):
         local = dict(sourceType='upload', source='source/local.mp4')
         other_sources = [None, {}, dict(sourceType='youtube'), dict(sourceType='youtube', source='local.mp4',

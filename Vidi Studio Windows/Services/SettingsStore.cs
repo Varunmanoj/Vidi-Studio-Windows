@@ -22,6 +22,7 @@ public sealed class SettingsStore
             PromptDefaults.Upgrade(saved, Data);
             foreach (var key in new[] { "providerCatalog", "vertexModelPolicy", "openAIKey", "openAIApiKey" }) saved.Remove(key);
             Merge(Data, saved);
+            ApplyOpenAIPreset(Data, Get("openAIProfile"));
         }
         if (Get("videoProcessing") == "standard") Set("videoProcessing", "static");
         if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
@@ -48,6 +49,14 @@ public sealed class SettingsStore
         Data.Remove("apiKey");
         return true;
     }
+    internal static void ApplyOpenAIPreset(JsonObject settings, string profile)
+    {
+        if (settings["providerCatalog"]?["presets"]?[profile] is not JsonObject preset) return;
+        settings["openAIModels"] = preset["models"]!.DeepClone();
+        settings["openAIReasoning"] = GetString(preset["reasoning"]);
+        settings["openAIDetail"] = GetString(preset["detail"]);
+    }
+
     private static void Merge(JsonObject target, JsonObject source)
     {
         foreach (var item in source)
@@ -74,6 +83,7 @@ public sealed class SettingsStore
             PromptDefaults.Upgrade(saved, Data);
             foreach (var key in new[] { "providerCatalog", "vertexModelPolicy", "openAIKey", "openAIApiKey" }) saved.Remove(key);
             Merge(Data, saved);
+            ApplyOpenAIPreset(Data, Get("openAIProfile"));
         }
         if (Get("aiProvider") is "" or "vidi" or "vertex") Set("aiProvider", "developer");
         if (Get("ttsMode") is "" or "vidi" or "system") Set("ttsMode", "windows-core");

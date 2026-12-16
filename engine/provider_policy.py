@@ -1,5 +1,6 @@
 """Source-first routing and the current, bundled capability catalogue."""
 import json
+import model_catalog
 from pathlib import Path
 
 GEMINI = 'gemini-developer'
@@ -83,6 +84,10 @@ def gemini_model(cfg, stage):
     candidates = policy['preferred'][capability]
     if capability == 'transcription':
         candidates = candidates + policy['preferred']['multimodal']
+    if model and model not in candidates and model.startswith('gemini-'):
+        discovered = model_catalog.verified_gemini_capability(model)
+        if discovered == capability or (capability == 'transcription' and discovered == 'multimodal'):
+            return model
     if model not in candidates:
         label = {'multimodal': 'video', 'transcription': 'transcription', 'narration': 'narration'}[capability]
         raise ValueError(f'Choose a {label} model in Settings > AI. Select a current model such as {candidates[0]}.')

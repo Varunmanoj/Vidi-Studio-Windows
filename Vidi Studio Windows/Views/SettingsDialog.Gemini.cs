@@ -16,7 +16,7 @@ using Windows.UI;
 
 namespace Vidi_Studio_Windows.Views;
 
-internal sealed record GeminiModelOption(string Id, string Label)
+internal sealed record GeminiModelOption(string Id, string Label, string? Capability = null)
 {
     public override string ToString() => Label;
 }
@@ -659,7 +659,8 @@ public sealed partial class SettingsDialog
                     if (!string.IsNullOrWhiteSpace(id))
                     {
                         var rawName = item.GetProperty("displayName").GetString() ?? id;
-                        availableModels.Add(new GeminiModelOption(id, CleanModelName(id, rawName)));
+                        var capability = item.TryGetProperty("capability", out var kind) ? kind.GetString() : null;
+                        availableModels.Add(new GeminiModelOption(id, CleanModelName(id, rawName), capability));
                         if (id.Contains("pro", StringComparison.OrdinalIgnoreCase)) hasPro = true;
                     }
                 }
@@ -768,7 +769,9 @@ public sealed partial class SettingsDialog
     private bool SupportsModelStage(string stage, string id)
     {
         var policy = VertexPolicy.Value;
-        return policy.Preferred[policy.Stages.GetValueOrDefault(stage, "multimodal")].Contains(id);
+        var capability = policy.Stages.GetValueOrDefault(stage, "multimodal");
+        return policy.Preferred[capability].Contains(id)
+            || availableModels.Any(option => option.Id == id && option.Capability == capability);
     }
 
     private static readonly string[] DeveloperGroupTitles =
@@ -932,20 +935,23 @@ public sealed partial class SettingsDialog
                 var expected = capabilityStage == "transcript" ? "gemini-transcribe-1" :
                     capabilityStage == "tts_audio" ? "gemini-3.8-flash-lite-tts" : "gemini-3.8-flash";
                 var choices = selector.Items.OfType<GeminiModelOption>().ToList();
-                if (choices.Count != 1 || choices[0].Id != expected || (selector.SelectedItem as GeminiModelOption)?.Id != expected)
+                if (choices.Count != 1 || choices[0].Id != expected)
                     throw new InvalidOperationException("Unsuitable Gemini model offered for " + stage);
+                if (stage is "transcript" or "summary" &&
+                    (selector.SelectedItem != null || !selector.PlaceholderText.StartsWith("Replace ")))
+                    throw new InvalidOperationException("Reload must preserve an unavailable saved choice for " + stage);
             }
             SelectLatestModels();
             if (SettingsStore.GetString(draft["models"]?["transcript"]) != "gemini-transcribe-1")
                 throw new InvalidOperationException("Latest model selection bypassed transcription filtering.");
-            foreach (var id in new[] { "gemini-4-neon", "gemini-4-argon" })
+            foreach (var id in new[] { "gemini-4-neon", "gemini-4-carbon" })
                 availableModels.Add(new GeminiModelOption(id, CleanModelName(id, id)));
             ApplyGeminiModelChoices();
             var summary = modelSelectors["summary"];
             var groupItems = summary.Items.Cast<object>().SkipWhile(item =>
                 item is not ComboBoxItem { Content: TextBlock { Text: "Gemini 4" } }).Skip(1).TakeWhile(item => item is GeminiModelOption)
                 .Cast<GeminiModelOption>().Select(option => option.Id);
-            if (!groupItems.SequenceEqual(new[] { "gemini-4-argon", "gemini-4-neon" }) ||
+            if (!groupItems.SequenceEqual(new[] { "gemini-4-carbon", "gemini-4-neon" }) ||
                 modelSelectors["transcript"].Items.OfType<GeminiModelOption>().Any(option => option.Id.StartsWith("gemini-4-")) ||
                 summary.ContextFlyout is not MenuFlyout groupedMenu || !groupedMenu.Items.OfType<MenuFlyoutItem>().Any(item => item.Text == "Gemini 4"))
                 throw new InvalidOperationException("Developer Gemini 4 grouping or task filtering differs.");

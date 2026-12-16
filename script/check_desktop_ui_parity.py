@@ -107,6 +107,18 @@ def validate(source):
         for token in tokens:
             require(path, token, 'AI provider settings or segment history lost a required element: ' + token)
     for path, token in (
+        ('Mac/StudioModel.swift', '$0.capability == capability && !allowed.contains($0.name)'),
+        ('Windows/Views/SettingsDialog.Gemini.cs', 'option.Id == id && option.Capability == capability'),
+    ):
+        require(path, token, 'Gemini task menus must include compatible models discovered for the key')
+    for path, guard in (
+        ('Mac/OpenAISettings.swift', 'if studio.settings.openAIProfile == "custom" {'),
+        ('Windows/Views/SettingsDialog.OpenAI.cs', 'if (id != "custom" || draft["openAIModels"] is not JsonObject models) return;'),
+    ):
+        body = source[path].partition(guard)[2]
+        if not all(token in body for token in ('"openai-model-"', '"openai-reasoning"', '"openai-detail"')):
+            raise ValueError(path + ': OpenAI model and level menus require Custom quality')
+    for path, token in (
         ("Mac/OpenAISettings.swift", "ProviderDisplay.inherited(studio.settings.localAIProvider)"),
         ("Windows/Views/SettingsDialog.OpenAI.cs", "ProviderRouting.DefaultName(draft)"),
         ("Mac/LanguageResults.swift", 'ProviderInformationRow(label: "Analysis provider"'),

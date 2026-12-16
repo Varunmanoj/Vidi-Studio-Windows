@@ -25,8 +25,43 @@ Select a transcript or description row in Edit mode before opening history for t
 1. On Mac press **Command-Comma**. On Windows press **Ctrl-Comma**. Choose **AI**. You can leave Gemini selected everywhere.
 2. To use OpenAI, enter your existing [OpenAI project key](https://platform.openai.com/api-keys) in **Connect to OpenAI**. Choose **Check API Key & Reload Models**. For Gemini use **Connect to Gemini** and a Google AI Studio key. The green check beside each masked key has an accessible verification status. Changing the key clears the check. The trash button asks before removing a key.
 3. Under **Local video providers**, choose **Default provider**. Pick **Use default** or a provider for each task. For example, keep Gemini as the default and select OpenAI for **Transcription**. If a task uses a different service from its input, the service can receive the input text. Connect both providers before a mixed run.
-4. Under **OpenAI · Local video**, choose **Balanced**, **Lower cost** or **Higher quality**. Individual changes produce **Custom**. The available choices depend on your verified key. Video timing, summaries and audio descriptions require a video-capable model. Changing a text profile cannot replace that model with a text-only one.
+4. In **OpenAI · Local video**, select **Quality**. See **OpenAI quality presets for local video** below for the model and level choices.
 5. To set a voice, open **Narration → Video source**. Choose **Local video** or **YouTube video**, then set **Speech engine**, **Model** and **Voice**. For example, choose **OpenAI Voices**, select an available Realtime model and choose Marin. Enter **Sample text** and choose **Play Sample**, then **Stop Sample**. Repeat for the other source. Summary read-aloud stays local.
+
+## OpenAI quality presets for local video
+
+Under **Settings → AI → OpenAI · Local video → Quality**, choose **Lower cost**, **Balanced** (the default) or **Higher quality**. Each preset sets all six models and both levels automatically. Choose **Custom** to show the individual controls and their menus.
+
+| Task or setting | Lower cost | Balanced | Higher quality |
+|---|---|---|---|
+| Speech transcription | GPT Transcribe | GPT Transcribe | GPT Transcribe |
+| Transcript timing | GPT-6.3 Astra | GPT-6.3 Astra | GPT-6.3 Astra |
+| Video summaries | GPT-6.3 Astra | GPT-6.3 Astra | GPT-6.3 Astra |
+| Audio descriptions | GPT-6.3 Astra | GPT-6.3 Astra | GPT-6.3 Astra |
+| On-screen text | GPT-6.1 Terra | GPT-6.2 Sol | GPT-6.3 Astra |
+| Rewrites, translation and alignment | GPT-6.1 Terra | GPT-6.2 Sol | GPT-6.3 Astra |
+| Reasoning | Low | Medium | High |
+| Output detail | Low | Low | Medium |
+
+**Reasoning** controls how much effort the model can spend working out an answer. Low favors speed. Medium balances speed with analysis. High gives the model more room to connect events across scenes or decide which visual details matter. It can take longer and use more billable tokens. You see the resulting text and timing in the project. The model’s private reasoning stays hidden.
+
+**Output detail** guides how much the model writes. Low favors concise wording, Medium allows more context and High requests a fuller answer. For example, a summary might cover the main events at Low and include more about what led to each event at High. Longer answers can increase processing time and cost.
+
+**Transcript** uses GPT Transcribe to recognize speech first. Both settings apply when GPT-6.3 Astra places the words on the timeline, identifies speakers and checks for missed speech. Even at High detail, the transcript should contain only spoken words.
+
+**Audio descriptions** must still fit the pauses between lines of dialogue. A longer pause may allow a gesture or facial expression to be described. A brief pause may still get only a few words, even at High detail.
+
+**Custom** starts with the current choices. Choose a compatible model for each task, then set Reasoning and Output detail independently to Low, Medium or High. For example, High reasoning with Low detail asks for careful analysis and concise wording. Each list shows models supported by the verified key for that task. Some tasks have one compatible model.
+
+To refresh Gemini choices, open **Settings → AI → Connect to Gemini**. Choose **Check API Key & Plan** on the first check or **Check API Key & Reload Models** after verification. Open **Video summaries** or **Audio descriptions** under the Gemini local video or YouTube heading. The Flash and Flash-Lite groups appear when your key lists compatible models. For example, Gemini 3.6 Flash and Gemini 3.5 Flash-Lite can handle video. Flash-Lite TTS is for narration only. Changing a model affects future requests and leaves saved results and their model labels intact.
+
+To refresh Custom choices, go to **Settings → AI → Connect to OpenAI** and choose **Check API Key & Reload Models**. VidiStudio compares the models available to your key with OpenAI’s public model cards. Newly documented video models appear under **Video summaries** and **Audio descriptions** when they support the required tools and structured results. **Transcript timing** also requires audio input. Models marked for retirement are excluded. The named presets keep the choices in the table.
+
+VidiStudio checks the providers’ public documentation for newly listed models without sending keys or project content to the documentation sites. A new model may take time to appear if its capabilities are unpublished or it requires a different API. For Gemini, newly discovered models must have no announced shutdown date.
+
+If the documentation is unavailable or changes format, you can still use the built-in models available to your key. VidiStudio rechecks newly discovered models before use. If it cannot confirm compatibility, reload the list and retry or choose another supported model.
+
+**Applying a change** affects the next OpenAI generation or re-analysis. Choose Generate or Regenerate in the relevant tab to see a new result. Saved versions keep their original text and attribution. Choose the narration model and voice separately in Settings → Narration.
 
 ## When a provider is disabled
 

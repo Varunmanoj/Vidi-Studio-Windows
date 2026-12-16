@@ -257,17 +257,38 @@
     ],
     "presets": {
       "lower": {
-        "textModel": "gpt-6.1-terra",
+        "models": {
+          "transcript": "gpt-transcribe",
+          "local_video": "gpt-6.3-astra",
+          "summary": "gpt-6.3-astra",
+          "audio_descriptions": "gpt-6.3-astra",
+          "screen_text": "gpt-6.1-terra",
+          "text_rewrite": "gpt-6.1-terra"
+        },
         "reasoning": "low",
         "detail": "low"
       },
       "balanced": {
-        "textModel": "gpt-6.2-sol",
+        "models": {
+          "transcript": "gpt-transcribe",
+          "local_video": "gpt-6.3-astra",
+          "summary": "gpt-6.3-astra",
+          "audio_descriptions": "gpt-6.3-astra",
+          "screen_text": "gpt-6.2-sol",
+          "text_rewrite": "gpt-6.2-sol"
+        },
         "reasoning": "medium",
         "detail": "low"
       },
       "higher": {
-        "textModel": "gpt-6.3-astra",
+        "models": {
+          "transcript": "gpt-transcribe",
+          "local_video": "gpt-6.3-astra",
+          "summary": "gpt-6.3-astra",
+          "audio_descriptions": "gpt-6.3-astra",
+          "screen_text": "gpt-6.3-astra",
+          "text_rewrite": "gpt-6.3-astra"
+        },
         "reasoning": "high",
         "detail": "medium"
       }

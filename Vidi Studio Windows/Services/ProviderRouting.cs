@@ -24,6 +24,7 @@ internal static class OpenAIKeyVerification
         ApplicationData.Current.LocalSettings.Values.Remove(Slot);
         data["openAIKeyValid"] = false;
         data["openAIModelIDs"] = new JsonArray();
+        data.Remove("openAIVideoModels");
         App.RefreshAIAvailability();
     }
     internal static void Accept(JsonObject data, Guid revision, string key, JsonArray ids)
@@ -112,7 +113,9 @@ internal static class ProviderRouting
     internal static IEnumerable<string> Strings(JsonNode? values) =>
         (values as JsonArray ?? new JsonArray()).Select(value => SettingsStore.GetString(value)).Where(id => id.Length > 0);
     internal static IEnumerable<string> Choices(JsonObject data, string task) =>
-        Strings(data["providerCatalog"]?["models"]?[task]).Intersect(Strings(data["openAIModelIDs"]));
+        Strings(data["providerCatalog"]?["models"]?[task])
+            .Concat(Strings(data["openAIVideoModels"]?[task]))
+            .Intersect(Strings(data["openAIModelIDs"]));
     // A disabled saved choice stays in the project settings. Do not infer a
     // replacement provider from the other key or the current network status.
     internal static bool CanSelect(JsonObject data, string developerKey, string id, string? task = null)

@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.539 segment actions and OpenAI narration timing
+
+The audio-description context menu groups segment deletion and audio-only deletion under Delete. Edit Audio Description Segment offers Synthesize Audio or Resynthesize Audio with the same waveform icon and availability checks as the row action. The action saves valid edits before requesting audio for that segment. Import Segment Audio is the command name in the editor menus and website Help.
+
+The installed ARM64 Debug build passed the native DialogsOnly and ContextMenusOnly suites, including synthesis button labels and availability on edited drafts, the Delete submenu and its icons, and the renamed import. The dialog also generated audio from saved draft text with the local Windows voice. The verified ARM64 Release MSIX replaced the test package with a single Start entry and installed executable at 1.0.539.0. The 139 focused source, timing, menu and layout tests passed.
+
+The installed release engine generated 1.066 seconds of live OpenAI narration for a disposable 1.12-second segment. OpenAI applies a limited pitch-preserving tempo adjustment when needed. If the recording still exceeds the slot, OpenAI uses the same duration error as Gemini and local voices. The website Help was built and checked on the integration branch.
+
 ## 2026-12-17 — 1.0.536 spoken project sources
 
 The Open Project dropdown and its context menu, Project settings for, and both All Projects layouts give screen readers the project name and source. The visible label remains the project name. A YouTube project with a local playback attachment is still announced as YouTube video.

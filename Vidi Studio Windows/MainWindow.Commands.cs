@@ -531,13 +531,10 @@ public sealed partial class MainWindow
             var actions = moreActionsOnly
                 ? segment.IsDescription ? new[] { "segment-one-rewrite", "segment-one-synthesize", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-delete" }
                     : new[] { "segment-one-edit", "segment-one-reanalyze", "segment-one-delete" }
-                : new[] { "segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-reanalyze", "segment-one-delete" };
-            foreach (var id in actions)
+                : new[] { "segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-reanalyze", "segment-one-delete" };
+
+            MenuFlyoutItem CreateRowItem(string id)
             {
-                if (!RowCommandVisible(id, segment.IsDescription) || !SegmentBelongsToCurrentTab(segment) || id == "segment-one-preview-stop" && !ReferenceEquals(previewingSegment, segment)) continue;
-                if (moreActionsOnly ? id == "segment-one-delete-audio" || id == "segment-one-delete" && !segment.IsDescription
-                    : id is "segment-one-play" or "segment-one-preview" or "segment-one-synthesize" or "segment-one-delete-audio" or "segment-one-reanalyze" || id == "segment-one-delete" && !segment.IsDescription)
-                    menu.Items.Add(new MenuFlyoutSeparator());
                 var item = new MenuFlyoutItem { Text = SegmentCommandTitle(id, segment), Icon = DesktopCommandIcon(id, segment),
                     IsEnabled = CanRunRowCommand(id, segment), Tag = id };
                 item.Click += async (_, _) => {
@@ -545,7 +542,27 @@ public sealed partial class MainWindow
                     catch (OperationCanceledException) { }
                     catch (Exception ex) { await ShowError(ex); }
                 };
-                menu.Items.Add(item);
+                return item;
+            }
+
+            foreach (var id in actions)
+            {
+                if (!RowCommandVisible(id, segment.IsDescription) || !SegmentBelongsToCurrentTab(segment) || id == "segment-one-preview-stop" && !ReferenceEquals(previewingSegment, segment)) continue;
+                if (moreActionsOnly ? id == "segment-one-delete-audio" || id == "segment-one-delete" && !segment.IsDescription
+                    : id is "segment-one-play" or "segment-one-preview" or "segment-one-synthesize" or "segment-one-reanalyze" or "segment-one-delete")
+                    menu.Items.Add(new MenuFlyoutSeparator());
+                if (!moreActionsOnly && segment.IsDescription && id == "segment-one-delete")
+                {
+                    var deletion = new MenuFlyoutSubItem
+                    {
+                        Text = "Delete", Icon = DesktopCommandIcon(id, segment),
+                        IsEnabled = CanRunRowCommand(id, segment)
+                    };
+                    deletion.Items.Add(CreateRowItem("segment-one-delete"));
+                    deletion.Items.Add(CreateRowItem("segment-one-delete-audio"));
+                    menu.Items.Add(deletion);
+                }
+                else menu.Items.Add(CreateRowItem(id));
             }
         }
         else

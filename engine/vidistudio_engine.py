@@ -1735,7 +1735,8 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             elif cfg.get('ttsMode','system') == 'gemini':
                 gemini_speech(output, c['text'], p)
             elif cfg.get('ttsMode') == 'openai':
-                openai_voice.synthesize(output, c['text'], cfg, SimpleNamespace(**globals()))
+                openai_voice.synthesize(output, c['text'], cfg, SimpleNamespace(**globals()),
+                                        max_duration=c['end'] - c['start'])
             elif os.name == 'nt' or cfg.get('ttsMode') == 'piper':
                 local_speech(output, c['text'], cfg)
             elif sys.platform == 'darwin':
@@ -1798,7 +1799,7 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             textfile.unlink(missing_ok=True)
             if raw is not None: raw.unlink(missing_ok=True)
     if failures and not generated and cfg.get('ttsMode') == 'openai':
-        raise ValueError('OpenAI could not create usable narration. ' + failures[0]['reason'])
+        raise ValueError(failures[0]['reason'])
     if failures:
         emit(f'Narration finished. {len(failures)} of {attempted} description(s) need attention.',
              narrationFailures=failures, narrationGenerated=generated)

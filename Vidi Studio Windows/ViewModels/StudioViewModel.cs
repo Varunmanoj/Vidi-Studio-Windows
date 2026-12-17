@@ -1220,14 +1220,14 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         return stages;
     }
 
-    public async Task SaveSegmentsAsync(IEnumerable<Segment> transcript, IEnumerable<Segment> cues)
+    public async Task<bool> SaveSegmentsAsync(IEnumerable<Segment> transcript, IEnumerable<Segment> cues)
     {
         var temporary = Path.Combine(SettingsStore.DirectoryPath, Guid.NewGuid() + ".json");
         Directory.CreateDirectory(SettingsStore.DirectoryPath);
         try
         {
             await File.WriteAllTextAsync(temporary, System.Text.Json.JsonSerializer.Serialize(new { transcript, cues }, Json.Options));
-            await RunAsync("save-segments", new[] { "--input", temporary });
+            return (await RunAsync("save-segments", new[] { "--input", temporary })).Count > 0;
         }
         finally { File.Delete(temporary); }
     }

@@ -372,3 +372,7 @@ Settings → AI → Advanced offers **Video processing** (Agentic or Static) and
 The Settings language pickers have matching checked context menus. A new local-project language uses the effective generation providers, a new YouTube-project language uses Gemini, and the Project Language picker in AI Processing also includes the current language. Its checked context menu selects the language directly. Edit Result Languages in Saved Results has the same toggle in its context menu. View → Project Language continues to select among saved languages.
 
 In Settings → Projects, the empty card’s Open Project menu and its context menu list project names from All Projects. Selecting a project uses the guarded gallery open action. Show All Projects appears when the library list is empty.
+
+### Edit an Audio Description segment
+
+The row’s right-click menu groups Delete Segment… and Delete Segment Audio… under the trash-icon Delete submenu. Delete Segment Audio… uses the muted-speaker icon and keeps its existing availability and confirmation. Transcript rows have a direct Delete Segment… command. In the single-description editor, the waveform button and its context-menu action share the same Synthesize Audio or Resynthesize Audio label, validation and availability. Both use the existing per-segment narration command.

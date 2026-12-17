@@ -80,7 +80,7 @@ public static class MenuIcons
             "remove-original-audio" or "Remove Original Audio…" => "\uE74D",
             "Clear Local Playback Video Selection" => "\uE711",
             "Import original audio" or "Import AD audio" => "\uE767",
-            "Import narration audio…" => "\uE8D6",
+            "Import Segment Audio…" => "\uE8D6",
             "Sort segments" => "\uE8CB",
             "sort-segments" => "\uE8CB",
             "clear-segment-filter" => "\uE894",

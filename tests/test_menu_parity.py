@@ -382,6 +382,8 @@ class DesktopMenuParity(unittest.TestCase):
         mutations = [
             (mac.replace('SegmentActionsMenu(actions: [', 'SegmentActionsMenu(actions: [\n.init(title: "Copy and Translate…"),', 1), win, mac_language, win_language),
             (mac.replace('.contextMenu { segmentRowContextMenu(row) }', '.contextMenu { Button("Copy and Translate…") {} }'), win, mac_language, win_language),
+            (mac.replace('Menu("Delete", systemImage: "trash")', 'Menu("Delete", systemImage: "eraser")'), win, mac_language, win_language),
+            (mac, win.replace('deletion.Items.Add(CreateRowItem("segment-one-delete-audio"))', ''), mac_language, win_language),
             (mac, win.replace('Text = SegmentCommandTitle(id, segment)', 'Text = "Copy and Translate…"'), mac_language, win_language),
             (mac, win, mac_language.replace('Button(editorActions.currentSectionCopyTitle,', 'Button("Missing",'), win_language),
             (mac, win, mac_language, win_language.replace('Content = CurrentSectionCopyTitle', 'Content = "Missing"')),

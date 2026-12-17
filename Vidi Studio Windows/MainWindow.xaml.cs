@@ -1921,6 +1921,7 @@ public sealed partial class MainWindow : Window
         ToolTipService.SetToolTip(ocrButton, Model.CanUse("capture-frame") ? "Read text from the video frame at the segment start time and use it as the description" : "Check the selected provider in Settings > AI to read frame text");
         ocrPanel.Children.Add(ocrStatus);
         ocrPanel.Children.Add(ocrButton);
+        var readingFrame = false;
         ocrButton.Click += async (_, _) =>
         {
             if (!Model.CanUse("capture-frame"))
@@ -1928,6 +1929,7 @@ public sealed partial class MainWindow : Window
                 await ShowSettingsSectionAsync(3);
                 return;
             }
+            readingFrame = true;
             ocrButton.IsEnabled = false;
             ocrStatus.Visibility = Visibility.Visible;
             ocrStatus.Text = "Reading frame text…";
@@ -1953,6 +1955,7 @@ public sealed partial class MainWindow : Window
             }
             finally
             {
+                readingFrame = false;
                 ocrButton.IsEnabled = true;
             }
         };
@@ -1996,9 +1999,39 @@ public sealed partial class MainWindow : Window
         dialogLayout.RowDefinitions.Add(new RowDefinition());
         dialogLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         dialogLayout.Children.Add(scrollViewer);
-        Grid.SetRow(showIssue, 1);
-        dialogLayout.Children.Add(showIssue);
+        var editActions = new Grid { ColumnSpacing = 8 };
+        editActions.ColumnDefinitions.Add(new ColumnDefinition());
+        editActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(showIssue, 1);
+        editActions.Children.Add(showIssue);
+        Grid.SetRow(editActions, 1);
+        dialogLayout.Children.Add(editActions);
         var dialog = Dialog(title, dialogLayout, "Save Segment");
+        const string synthesisCommand = "segment-one-synthesize";
+        Button? synthesize = null;
+        MenuFlyoutItem? synthesizeMenuItem = null;
+        var synthesisRequested = false;
+        if (existing?.IsDescription == true)
+        {
+            var label = existing.HasAudioFile ? "Resynthesize Audio" : "Synthesize Audio";
+            synthesize = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+                    Children = { DesktopCommandIcon(synthesisCommand, existing), new TextBlock { Text = label } } }
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(synthesize, label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(synthesize, "segment-editor-synthesize-audio");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(synthesize, "Saves your edits and generates narration for this segment.");
+            var menu = Views.MenuAccessKeys.Create();
+            synthesizeMenuItem = new MenuFlyoutItem { Text = label, Icon = DesktopCommandIcon(synthesisCommand, existing) };
+            menu.Items.Add(synthesizeMenuItem);
+            AssignMenuAccessKeys(menu.Items);
+            synthesize.ContextFlyout = menu;
+            synthesize.Click += (_, _) => RequestSynthesis();
+            synthesizeMenuItem.Click += (_, _) => RequestSynthesis();
+            editActions.Children.Insert(0, synthesize);
+        }
         dialog.SecondaryButtonText = "Re-Analyze This Segment";
 
         string PreciseTimecode(double sec) => TimeSpan.FromSeconds(Math.Max(0, sec)).ToString(@"hh\:mm\:ss\.fff");
@@ -2081,6 +2114,33 @@ public sealed partial class MainWindow : Window
         var validationSound = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.SoundEffects };
         var previousErrors = new HashSet<string>();
         var lastValidationSound = DateTime.MinValue;
+        bool CanSynthesizeDraft() =>
+            existing?.IsDescription == true && Model.Project?.Id == p.Id && !readingFrame
+            && CanRunRowCommand(synthesisCommand, existing)
+            && !string.IsNullOrWhiteSpace(textBox.Text)
+            && ValidateTiming(startPicker.Value, endPicker.Value).Count == 0
+            && (!existing.AudioReady || existing.Text.Trim() != textBox.Text.Trim()
+                || Math.Abs(existing.Start - startPicker.Value) > 0.001
+                || Math.Abs(existing.End - endPicker.Value) > 0.001);
+
+        void RequestSynthesis()
+        {
+            if (!CanSynthesizeDraft()) return;
+            synthesisRequested = true;
+            dialog.Hide();
+        }
+
+        void UpdateSynthesisState()
+        {
+            if (synthesize != null)
+                synthesizeMenuItem!.IsEnabled = synthesize.IsEnabled = CanSynthesizeDraft();
+        }
+
+        void OnSynthesisAvailabilityChanged(object? sender, EventArgs e)
+        {
+            dialog.DispatcherQueue.TryEnqueue(UpdateSynthesisState);
+        }
+
         void UpdateDialogState()
         {
             var s = startPicker.Value;
@@ -2116,6 +2176,7 @@ public sealed partial class MainWindow : Window
             }
 
             dialog.IsSecondaryButtonEnabled = Model.Idle && double.IsFinite(s) && double.IsFinite(e) && s >= 0 && e > s && e <= maxDuration;
+            UpdateSynthesisState();
         }
 
         startPicker.ValueChanged += (_, _) => UpdateDialogState();
@@ -2123,6 +2184,12 @@ public sealed partial class MainWindow : Window
         textBox.TextChanged += (_, _) => UpdateDialogState();
         UpdateDialogState();
 
+        var ocrEnabledToken = ocrButton.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => UpdateSynthesisState());
+        if (synthesize != null)
+        {
+            ConnectivityService.Shared.Changed += OnSynthesisAvailabilityChanged;
+            Model.PropertyChanged += OnSynthesisAvailabilityChanged;
+        }
         ContentDialogResult result;
         try
         {
@@ -2192,10 +2259,20 @@ public sealed partial class MainWindow : Window
                 }
             } while (Model.Project?.Id == p.Id);
         }
-        finally { validationSound.Dispose(); }
+        finally
+        {
+            if (synthesize != null)
+            {
+                ConnectivityService.Shared.Changed -= OnSynthesisAvailabilityChanged;
+                Model.PropertyChanged -= OnSynthesisAvailabilityChanged;
+            }
+            ocrButton.UnregisterPropertyChangedCallback(Control.IsEnabledProperty, ocrEnabledToken);
+            validationSound.Dispose();
+        }
 
-        if (result == ContentDialogResult.None) return;
-        if (ValidateTiming(startPicker.Value, endPicker.Value).Count > 0) return;
+        if (result == ContentDialogResult.None && !synthesisRequested) return;
+        if (ValidateTiming(startPicker.Value, endPicker.Value).Count > 0 || Model.Project?.Id != p.Id || !Model.Idle) return;
+        if (synthesisRequested && !CanSynthesizeDraft()) return;
 
         if (result == ContentDialogResult.Secondary)
         {
@@ -2228,12 +2305,22 @@ public sealed partial class MainWindow : Window
         draft.Origin = selectedOrigin;
         draft.OriginOverride = true;
 
+        if (synthesisRequested && existing != null &&
+            draft.Start == existing.Start && draft.End == existing.End && draft.Text == existing.Text && draft.Origin == existing.Origin)
+        {
+            await RunSegmentRowCommandAsync(synthesisCommand, existing);
+            return;
+        }
+
         var transcript = p.Transcript.ToList();
         var cues = p.Cues.ToList();
         var target = isDescription ? cues : transcript;
         var index = target.FindIndex(c => c.Id == draft.Id);
         if (index >= 0) target[index] = draft; else target.Add(draft);
-        await Model.SaveSegmentsAsync(transcript.OrderBy(c => c.Start), cues.OrderBy(c => c.Start));
+        var saved = await Model.SaveSegmentsAsync(transcript.OrderBy(c => c.Start), cues.OrderBy(c => c.Start));
+        if (synthesisRequested && saved && Model.Project?.Id == p.Id &&
+            Segments.Items.OfType<Segment>().FirstOrDefault(item => item.IsDescription && item.Id == draft.Id) is { } savedCue)
+            await RunSegmentRowCommandAsync(synthesisCommand, savedCue);
     }
     private async void DeleteSegments_Click(object sender, RoutedEventArgs e)
     {

@@ -199,6 +199,19 @@ def validate(source):
     ):
         for token in tokens:
             require(path, token, "Preserve narration connectivity gating")
+    for path, markers in (
+        ("Mac/ContentView.swift", ('Button(synthesisTitle, systemImage: "waveform")',
+                                   '.contextMenu { synthesisButton() }',
+                                   'saveEditedRows([draft]) { saved in',
+                                   'synthesizeSegmentNarration(originalCue.id, in: saved)')),
+        ("Windows/MainWindow.xaml.cs", ('new MenuFlyoutItem { Text = label, Icon = DesktopCommandIcon(synthesisCommand, existing) }',
+                                        'synthesizeMenuItem.Click += (_, _) => RequestSynthesis();',
+                                        'synthesisRequested && saved',
+                                        'await RunSegmentRowCommandAsync(synthesisCommand, savedCue)')),
+    ):
+        for marker in markers:
+            require(path, marker, "The segment editor synthesis button and menu must share guarded narration after saving")
+
     for path, tokens in (
         ("Mac/ProviderRouting.swift", ('func showsGeminiVideoTools(', 'aiProvider != "vertex" && usesGeminiVideo(project)')),
         ("Mac/KeyboardShortcuts.swift", ('return showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction == true',)),

@@ -690,6 +690,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY") == "1")
             {
                 await VerifyDeletionChooserForSmokeTestAsync(report);
+                await VerifySegmentSynthesisDialogForSmokeTestAsync(report);
                 await VerifyCompanionDialogsForSmokeTestAsync(report);
                 await VerifyDuplicateProjectDialogForSmokeTestAsync(report);
                 await VerifyRegenerationConfirmationsForSmokeTestAsync();
@@ -3579,7 +3580,19 @@ public sealed partial class MainWindow
                 foreach (var row in section == 0 ? project.Transcript : project.Cues) {
                     var menu = SegmentMenu(row);
                     if (menu.Items.OfType<MenuFlyoutItem>().Any(item => item.Icon == null)) throw new InvalidOperationException("Row menu lacks icon.");
-                    foreach (var item in menu.Items.OfType<MenuFlyoutItem>().Where(item => item.Tag as string is "segment-one-delete" or "segment-one-delete-audio")) {
+                    if (row.IsDescription)
+                    {
+                        if (menu.Items.LastOrDefault() is not MenuFlyoutSubItem { Text: "Delete", Icon: FontIcon { Glyph: "\uE74D" } } deletion ||
+                            !deletion.Items.OfType<MenuFlyoutItem>().Select(item => item.Tag as string)
+                                .SequenceEqual(new[] { "segment-one-delete", "segment-one-delete-audio" }) ||
+                            deletion.Items.OfType<MenuFlyoutItem>().Last().IsEnabled != CanRunRowCommand("segment-one-delete-audio", row) ||
+                            menu.Items.OfType<MenuFlyoutItem>().Any(item => item.Tag as string is "segment-one-delete" or "segment-one-delete-audio"))
+                            throw new InvalidOperationException("The description row must expose both guarded delete actions in one trash submenu.");
+                    }
+                    else if (menu.Items.LastOrDefault() is not MenuFlyoutItem { Tag: "segment-one-delete" })
+                        throw new InvalidOperationException("The transcript row must retain its direct delete action.");
+                    var deleteItems = menu.Items.OfType<MenuFlyoutItem>().Concat(menu.Items.OfType<MenuFlyoutSubItem>().SelectMany(item => item.Items.OfType<MenuFlyoutItem>()));
+                    foreach (var item in deleteItems.Where(item => item.Tag as string is "segment-one-delete" or "segment-one-delete-audio")) {
                         var expectedGlyph = item.Tag as string == "segment-one-delete-audio" ? "\uE74F" : "\uE74D";
                         if (item.Icon is not FontIcon icon || icon.Glyph != expectedGlyph) throw new InvalidOperationException("Editor row delete icon is incorrect: " + item.Tag);
                     }
@@ -4687,7 +4700,8 @@ public sealed partial class MainWindow
             var layout = (Grid)active.Content;
             var controls = (StackPanel)((ScrollViewer)layout.Children[0]).Content;
             var timing = controls.Children.OfType<Views.SegmentTimingEditor>().Single();
-            var show = layout.Children.OfType<Button>().Single();
+            var show = DialogControls(layout).OfType<Button>().Single(button =>
+                Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(button) == "show-validation-issue");
             var texts = new[] { DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Transcript text"), DialogControls(controls).OfType<TextBox>().Single(box => box.Header as string == "Re-analysis hint") };
             timing.StartPicker.Value = Math.Max(0, cue.Start);
             timing.EndPicker.Value = Math.Min(project.Duration, cue.End);

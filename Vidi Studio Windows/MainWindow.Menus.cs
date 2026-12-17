@@ -869,7 +869,7 @@ public sealed partial class MainWindow
             "segment-one-preview" => segment != null && ReferenceEquals(previewingSegment, segment) ? (segmentPreviewPaused ? "Resume Narration" : "Pause Narration") : "Play Narration",
             "segment-one-preview-stop" => "Stop Narration",
             "segment-one-synthesize" => segment?.Audio != null ? "Regenerate Segment Narration" : "Synthesize This Segment",
-            "segment-one-rewrite" => "Rewrite to Fit", "segment-one-import-audio" => "Import Narration Audio…",
+            "segment-one-rewrite" => "Rewrite to Fit", "segment-one-import-audio" => "Import Segment Audio…",
             "segment-one-delete-audio" => "Delete Segment Audio…", "segment-one-reanalyze" => "Re-Analyze This Segment…",
             "segment-one-delete" => "Delete Segment…", _ => id
         };
@@ -1147,7 +1147,7 @@ public sealed partial class MainWindow
         if (id.StartsWith("segment-one-", StringComparison.Ordinal)) return Views.MenuIcons.Create(id switch {
             "segment-one-edit" => "Edit segment", "segment-one-play" => "Play from segment", "segment-one-skip" => "Skip to segment",
             "segment-one-preview" => "Preview narration", "segment-one-preview-stop" => "Pause", "segment-one-synthesize" => "Synthesize this segment", "segment-one-rewrite" => "Rewrite description to fit",
-            "segment-one-import-audio" => "Import narration audio…", "segment-one-delete-audio" => "Delete narration", "segment-one-reanalyze" => "Re-Analyze this segment",
+            "segment-one-import-audio" => "Import Segment Audio…", "segment-one-delete-audio" => "Delete narration", "segment-one-reanalyze" => "Re-Analyze this segment",
             _ => "Delete segment"
         });
 

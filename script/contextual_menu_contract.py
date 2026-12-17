@@ -128,6 +128,15 @@ def check_row_more_actions(mac_content, windows_commands, mac_language, windows_
     row_branch = windows_commands.split('\n        if (segment != null)\n        {', 1)[1].split('\n        else\n        {', 1)[0]
     if 'Copy' in row_branch or 'ShowCopyToAsync' in row_branch:
         raise ValueError('Windows individual row context and More Actions must omit copying')
+    for source, markers in (
+        (helper, ('Menu("Delete", systemImage: "trash")', 'segmentDeleteAction("segment-one-delete", icon: "trash", row: row)',
+                  'segmentDeleteAction("segment-one-delete-audio", icon: "speaker.slash", row: row)')),
+        (row_branch, ('if (!moreActionsOnly && segment.IsDescription && id == "segment-one-delete")',
+                      'var deletion = new MenuFlyoutSubItem', 'deletion.Items.Add(CreateRowItem("segment-one-delete"))',
+                      'deletion.Items.Add(CreateRowItem("segment-one-delete-audio"))')),
+    ):
+        if not all(marker in source for marker in markers):
+            raise ValueError('Description context menus must group both delete commands under Delete')
     if 'Button(editorActions.currentSectionCopyTitle,' not in mac_language or 'Content = CurrentSectionCopyTitle' not in windows_language:
         raise ValueError('Inspector must retain the current-section Copy and Translate action')
     if 'editorActions.copyCurrentSection()' not in mac_language or 'copyAll.Click += async (_, _) => await RunDesktopCommandAsync("copy-to", copyCurrentSectionOnly: true)' not in windows_language:
@@ -156,6 +165,8 @@ def check_single_segment_commands(mac, windows, content, commands):
     ]:
         for token in tokens:
             if token not in source: raise ValueError('Single-segment command guard missing: ' + token)
+    if 'case "segment-one-import-audio": return "Import Segment Audio…"' not in mac or '"segment-one-import-audio" => "Import Segment Audio…"' not in windows:
+        raise ValueError('Import Segment Audio must use the same name in both desktops')
     mac_edit = mac.split('CommandGroup(replacing: .pasteboard)', 1)[1].split('CommandGroup(replacing: .textEditing)', 1)[0]
     win_edit = windows.split('Menu("Edit",', 1)[1].split('Menu("View",', 1)[0]
     for action in ['edit', 'play', 'skip', 'synthesize', 'rewrite', 'import-audio', 'delete-audio', 'reanalyze']:

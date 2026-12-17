@@ -46,10 +46,22 @@ public static class SarvamSpeech
         if (profiles == null) { profiles = new(); speech["profiles"] = profiles; }
         if (profiles[model] is not JsonObject profile)
         {
-            profile = new JsonObject { ["language"] = "en-IN", ["voice"] = model == "bulbul:v2" ? "anushka" : model == "bulbul:v3" ? "shubh" : model == "bulbul:v4-flash" ? "shubh_enhi_ads" : "", ["pace"] = 1, ["temperature"] = .6, ["pitch"] = 0, ["loudness"] = 1, ["sampleRate"] = 22050, ["codec"] = "wav", ["preprocessing"] = false };
+            profile = new JsonObject { ["language"] = "en-IN",
+                ["voice"] = model == "bulbul:v2" ? "anushka" : model == "bulbul:v3" ? "shubh" : model == "bulbul:v4-flash" ? "shubh_enhi_ads" : "" };
+            RestoreTuning(profile);
             profiles[model] = profile;
         }
         return profile;
+    }
+    public static void RestoreTuning(JsonObject profile)
+    {
+        profile["pace"] = 1;
+        profile["temperature"] = .6;
+        profile["pitch"] = 0;
+        profile["loudness"] = 1;
+        profile["sampleRate"] = 22050;
+        profile["codec"] = "wav";
+        profile["preprocessing"] = false;
     }
     public static string Voice(JsonObject data) => SettingsStore.GetString(Profile(data)["voice"]) is { Length: > 0 } voice ? voice : "Default voice";
 }

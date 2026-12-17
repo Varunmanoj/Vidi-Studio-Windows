@@ -60,7 +60,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('var ttsMode = "system" {', source)
         self.assertIn('var narrationPlayback = "generated" {', source)
         self.assertIn('let migratedNarrationPlayback = settings.normalizeNarrationPlayback()', source)
-        self.assertIn('case "gemini": return "Gemini Voices"', source)
+        self.assertIn('case "gemini", "gemini-developer": return "Gemini Voices"', source)
         self.assertIn('case "system": return "Apple Voices"', source)
 
     def test_windows_switches_gemini_to_generated_playback(self):

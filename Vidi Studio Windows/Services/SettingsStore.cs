@@ -213,6 +213,7 @@ public sealed class SettingsStore
         "ttsMode", "narrationPlayback", "systemVoice", "sapi5Voice", "windowsCoreVoice", "piperVoice",
         "sapiHostPath", "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume",
         "geminiVoice", "geminiVoiceName", "openAISpeechModel", "openAIVoice", "summarySpeech",
+        "openAISpeechRate", "openAISpeechPitch", "openAISpeechVolume",
         "sarvamSpeech", "elevenlabsSpeech"
     ];
     internal bool YouTubeProject { get; set; }

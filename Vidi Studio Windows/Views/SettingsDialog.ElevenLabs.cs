@@ -32,6 +32,7 @@ public sealed partial class SettingsDialog
     private string? elevenPlaying;
     private readonly object elevenSampleOwner=new();
     private JsonObject ElevenProfile=>ElevenLabsSpeech.Profile(SpeechDraft);
+    private Button? elevenSampleButton;
     private static string ES(JsonNode? value,string fallback="")=>ElevenLabsSpeech.S(value,fallback);
     private JsonObject? ElevenModel=>elevenModels.OfType<JsonObject>().FirstOrDefault(m=>ES(m["id"])==ES(ElevenProfile["model"]));
     private void PrepareElevenLabs(StackPanel parent)
@@ -165,7 +166,22 @@ public sealed partial class SettingsDialog
             SpeechAdjustmentControl(elevenFields,title,field=="cloneStrength"?"elevenlabs-clone-strength":"elevenlabs-"+field,profile,field,field=="speed"?1:field=="similarity"?.75:field=="stability"?.5:0,field=="speed"?.7:0,field=="speed"?1.2:1,percentage:field is "stability" or "similarity" or "style" or "cloneStrength");
         }
         SpeechChoiceControl(elevenFields,"Audio quality","elevenlabs-format",ES(profile["format"],"mp3_44100_128"),elevenFormats.Select(n=>(ES(n?["id"]),ES(n?["name"]))),value=>profile["format"]=value);
-        SpeechAction(elevenFields,"Restore Voice Defaults","elevenlabs-controls-reset",()=>{foreach(var (key,value) in new[]{("stability",.5),("stabilityMode",.5),("similarity",.75),("style",0.0),("speed",1.0),("cloneStrength",0.0)})profile[key]=value;profile["speakerBoost"]=true;profile["format"]="mp3_44100_128";BuildElevenFields();});
+        elevenSampleButton = SpeechAction(elevenFields, "Play Sample", "elevenlabs-sample-play", () =>
+        {
+            if (ElevenSampleActive()) StopElevenSample();
+            else PlayElevenSample();
+        });
+        SetVoiceSampleMenu(elevenSampleButton, "elevenlabs-sample", CanPlayElevenSample, PlayElevenSample,
+            ElevenSampleActive, StopElevenSample);
+        var restoreDefaults = SpeechAction(elevenFields, "Restore Defaults", "elevenlabs-controls-reset", () =>
+        {
+            StopElevenDemo();
+            ElevenLabsSpeech.RestoreTuning(profile);
+            BuildElevenFields();
+        });
+        IconButtonContent.Set(restoreDefaults, "Restore Defaults", Symbol.Refresh);
+        SpeechActionsRow(elevenFields, "elevenlabs-sample-actions", elevenSampleButton, restoreDefaults);
+        UpdateElevenSampleButton();
     }
     private void RenderElevenMetadataFilters()
     {
@@ -214,8 +230,30 @@ public sealed partial class SettingsDialog
         var label=(active?"Stop demo of ":"Play demo of ")+ES(voice["name"])+(variant==null?"":", "+ElevenLanguage(ES(variant["locale"],ES(variant["language"]))));
         AutomationProperties.SetName(button,label);ToolTipService.SetToolTip(button,label);return button;
     }
+    private JsonObject? ElevenSampleVoice() => elevenVoices.OfType<JsonObject>().FirstOrDefault(voice =>
+        ES(voice["id"]) == ES(ElevenProfile["voice"]) &&
+        (ES(voice["preview"]).Length > 0 || (voice["variants"] as JsonArray ?? new()).Any(variant => ES(variant?["preview"]).Length > 0)));
+    private bool ElevenSampleActive() => elevenPlaying != null && elevenPlaying == ES(ElevenProfile["voice"]);
+    private bool CanPlayElevenSample() => ElevenSampleVoice() != null && !VoiceSampleSession.Busy;
+    private void PlayElevenSample()
+    {
+        if (CanPlayElevenSample() && ElevenSampleVoice() is { } voice) _ = PlayElevenDemo(voice);
+    }
+    private void StopElevenSample()
+    {
+        StopElevenDemo();
+        RenderElevenRows();
+    }
+    private void UpdateElevenSampleButton()
+    {
+        if (elevenSampleButton == null) return;
+        var active = ElevenSampleActive();
+        IconButtonContent.Set(elevenSampleButton, active ? "Stop Sample" : "Play Sample", active ? Symbol.Stop : Symbol.Play);
+        elevenSampleButton.IsEnabled = active || CanPlayElevenSample();
+    }
     private void RenderElevenRows()
     {
+        UpdateElevenSampleButton();
         elevenRows.Children.Clear();
         foreach(var voice in elevenVoices.OfType<JsonObject>()) {
             var id=ES(voice["id"]);var family=new StackPanel{Spacing=6};family.Children.Add(ScreenReaderHeading.Mark(new TextBlock{Text=ES(voice["name"]),FontSize=16}));

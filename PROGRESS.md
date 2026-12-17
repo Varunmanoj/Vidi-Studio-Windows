@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.542 narration controls and saved voices
+
+OpenAI uses native percentage sliders for Speech rate, Pitch and Speech volume. Preferences are independent for local and YouTube narration and apply to previews and new recordings. Description and AD Transcript rows show the saved provider and voice, or the configured voice for generation when audio is missing. Restore Defaults is beside Play Sample for each provider and the independent Summary voice. It resets the active source’s tuning. Gemini restores Kore.
+
+The installed ARM64 Debug package passed GallerySettingsOnly and recorded ProviderHistory in Light and Dark at ordinary and compact widths, with no simulated provider responses. The native reset check verified the sample-row placement, matching menu, all three OpenAI values, and the selected voice and other source’s settings. Tests also checked local Sarvam and ElevenLabs preferences without calling those services. Recorded history opened 20 prior-version projects without changing their manifests and verified the new voice labels on real OpenAI results. The 138 focused source tests and shared menu and layout gates passed.
+
+The inspected 1.0.542.0 ARM64 Release package replaced the test package with app data preserved, one Start entry and one installed executable. The installed release generated a real OpenAI preview and 0.874 seconds of tuned narration for a 1.12-second disposable segment, with the selected voice and settings recorded. The browser source version remains 1.0.349 and the VM idle setting was restored. The website Help passed its build, type checking and searchable browser navigation in Light and Dark.
+
 ## 2026-12-17 — 1.0.539 segment actions and OpenAI narration timing
 
 The audio-description context menu groups segment deletion and audio-only deletion under Delete. Edit Audio Description Segment offers Synthesize Audio or Resynthesize Audio with the same waveform icon and availability checks as the row action. The action saves valid edits before requesting audio for that segment. Import Segment Audio is the command name in the editor menus and website Help.

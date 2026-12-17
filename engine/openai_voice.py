@@ -46,7 +46,7 @@ def _read(connection, deadline):
     raise TimeoutError()
 
 
-def speak(text, model, voice):
+def speak(text, model, voice, speed=1.0):
     if not text.strip() or not _spoken(text) or len(text) > 4096:
         raise ValueError('Choose a shorter, nonempty narration segment.')
     if model not in provider_policy.CATALOG['models']['tts_audio'] or voice not in provider_policy.CATALOG['voices']:
@@ -54,7 +54,7 @@ def speak(text, model, voice):
     url = 'wss://api.openai.com/v1/realtime?model=' + model
     headers = {'Authorization': 'Bearer ' + openai_adapter.key()}
     session = dict(type='realtime', output_modalities=['audio'], instructions=INSTRUCTIONS,
-                   audio=dict(output=dict(format=dict(type='audio/pcm', rate=RATE), voice=voice)))
+                   audio=dict(output=dict(format=dict(type='audio/pcm', rate=RATE), voice=voice, speed=speed)))
     response = dict(conversation='none', output_modalities=['audio'],
                     input=[dict(type='message', role='user', content=[dict(type='input_text', text=text)])])
     audio, transcript = bytearray(), []
@@ -99,10 +99,12 @@ def speak(text, model, voice):
     return audio
 
 
-def encode_narration(source, output, core, max_duration=None):
+def encode_narration(source, output, core, max_duration=None, *, pitch=1.0, volume=1.0):
     command = [core.tool('ffmpeg'), '-y', '-v', 'error', '-i', source]
-    encoding = core.audio_encoding_args('mp3')
-    core.run([*command, *encoding, output])
+    encoding = core.audio_encoding_args('mp3') if output.suffix.lower() == '.mp3' else []
+    filters = core.speech_tone_filters(RATE, pitch, volume)
+    effects = ['-af', ','.join(filters)] if filters else []
+    core.run([*command, *effects, *encoding, output])
     if max_duration is None or max_duration <= 0:
         return
     actual = float(core.probe(output)['format'].get('duration', 0))
@@ -111,7 +113,7 @@ def encode_narration(source, output, core, max_duration=None):
         # Keep the entire recording and preserve pitch.
         target = max_duration - min(0.06, 0.1 * max_duration)
         tempo = min(MAX_NARRATION_TEMPO, actual / target)
-        core.run([*command, '-af', f'atempo={tempo:.5f}', *encoding, output])
+        core.run([*command, '-af', ','.join([*filters, f'atempo={tempo:.5f}']), *encoding, output])
 
 
 def synthesize(output, text, cfg, core, max_duration=None):
@@ -119,9 +121,11 @@ def synthesize(output, text, cfg, core, max_duration=None):
     voice = cfg['openAIVoice']
     language_results.note_ai_provider('openai', model, voice=voice)
     core.emit('Using OpenAI · ' + model, activeAIProcessingProvider='openai', activeAIProcessingModel=model)
-    audio = speak(text, model, voice)
+    speed, pitch, volume = provider_policy.openai_tuning(cfg)
+    audio = speak(text, model, voice, speed / 100)
     output.parent.mkdir(parents=True, exist_ok=True)
-    path = output.with_suffix('.raw.wav') if output.suffix.lower() != '.wav' else output
+    direct = output.suffix.lower() == '.wav' and pitch == volume == 100 and max_duration is None
+    path = output if direct else output.with_suffix('.raw.wav')
     try:
         with wave.open(str(path), 'wb') as clip:
             clip.setnchannels(1)
@@ -129,7 +133,7 @@ def synthesize(output, text, cfg, core, max_duration=None):
             clip.setframerate(RATE)
             clip.writeframes(audio)
         if path != output:
-            encode_narration(path, output, core, max_duration)
+            encode_narration(path, output, core, max_duration, pitch=pitch / 100, volume=volume / 100)
     finally:
         if path != output:
             path.unlink(missing_ok=True)

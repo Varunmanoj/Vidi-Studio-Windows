@@ -18,7 +18,20 @@ public sealed class Segment : INotifyPropertyChanged
     [JsonIgnore] public string NarrationProvider { get; set; } = "missing";
     [JsonIgnore] public string ProviderCaption => ProviderDisplay.Marked(ProviderLabel);
     [JsonIgnore] public string ProviderLabel => "Text · " + SegmentProvider.Title(TextProvider) +
-        (IsDescription ? "   Voice · " + SegmentProvider.Title(NarrationProvider) : "");
+        (!IsDescription ? "" : HasAudioFile
+            ? "\nVoice · " + SavedNarrationLabel
+            : "\nVoice for generation · " + configuredNarrationVoice);
+    [JsonIgnore] internal string? RecordedNarrationVoice { get; set; }
+    private string configuredNarrationVoice = "Unknown voice";
+
+    internal void SetConfiguredNarrationVoice(string label)
+    {
+        if (configuredNarrationVoice == label) return;
+        configuredNarrationVoice = label;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderLabel)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderCaption)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SegmentAnnouncement)));
+    }
     private bool isActive;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonIgnore] public bool IsActive
@@ -74,9 +87,11 @@ public sealed class Segment : INotifyPropertyChanged
             return raw.StartsWith("default:", StringComparison.OrdinalIgnoreCase) ? "System default" : raw;
         }
     }
-    [JsonIgnore] public string? NarrationVoiceSummary => string.IsNullOrEmpty(Audio)
-        ? null
-        : NarrationVoiceFormatting.CombinedLabel(ResolvedAudioVoice ?? "System default", ResolvedAudioEngine ?? "windows-core");
+    [JsonIgnore] public string SavedNarrationLabel =>
+        AudioOrigin == "imported" || NarrationProvider == "imported"
+            ? "Imported audio" + (string.IsNullOrEmpty(AudioSourceName) ? "" : " · " + AudioSourceName)
+            : NarrationVoiceFormatting.CombinedLabel(ResolvedAudioVoice ?? RecordedNarrationVoice ?? "Unknown voice",
+                ResolvedAudioEngine ?? NarrationProvider);
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
     [JsonIgnore] public string StartAnnouncement => "Start time: " + NarrationTimeFormat.SpokenTime(Start);
     [JsonIgnore] public string EndAnnouncement => "End time: " + NarrationTimeFormat.SpokenTime(End);
@@ -193,15 +208,11 @@ public sealed class Segment : INotifyPropertyChanged
     [JsonIgnore] public bool AudioReady => HasAudioFile && NarrationUpdateReasons.Count == 0;
     [JsonIgnore] public string AdPrefix => AdNumber > 0 ? $"AD {AdNumber} · " : "";
     [JsonIgnore] public string AudioStatusGlyph => IsNarrating ? "\uE767" : IsQueuedForNarration ? "\uE823" : AudioReady ? "\uE73E" : AudioNeedsRegeneration ? "\uE72C" : "\uE767";
-    [JsonIgnore] public string AudioStatus => IsNarrating
-        ? $"{AdPrefix}Generating narration audio…" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-        : IsQueuedForNarration
-            ? $"{AdPrefix}Queued for narration generation…"
-            : AudioReady
-                ? $"{AdPrefix}Synchronized audio generated" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-                : AudioNeedsRegeneration
-                    ? $"{AdPrefix}Narration needs updating" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-                    : $"{AdPrefix}Narration not generated";
+    [JsonIgnore] public string AudioStatus => AdPrefix + (IsNarrating
+        ? "Generating narration audio…"
+        : IsQueuedForNarration ? "Queued for narration generation…"
+        : AudioReady ? "Synchronized audio generated"
+        : AudioNeedsRegeneration ? "Narration needs updating" : "Synchronized audio not generated");
     [JsonIgnore] public string AudioStatusColor => IsNarrating ? "#0078D4" : AudioReady ? "#209447" : "#9B701B";
     [JsonIgnore] public bool AudioNeedsRegeneration => HasAudioFile && NarrationUpdateReasons.Count > 0;
     public override string ToString() => $"{Timing}  {(IsDescription ? "AD: " : "")}{Text}";
@@ -913,7 +924,7 @@ public static class NarrationVoiceFormatting
     {
         "elevenlabs" => "ElevenLabs Voices",
         "sarvam" => "Sarvam Voices",
-        "gemini" => "Gemini Voices",
+        "gemini" or "gemini-developer" => "Gemini Voices",
         "openai" => "OpenAI Voices",
         "system" => "Apple Voices",
         "windows-core" => "Windows OneCore",
@@ -956,8 +967,12 @@ public static class NarrationVoiceFormatting
         return trimmed;
     }
 
-    public static string CombinedLabel(string? voice, string? engine) =>
-        $"{VoiceDisplayName(voice)} ({EngineDisplayName(engine)})";
+    public static string CombinedLabel(string? voice, string? engine)
+    {
+        var name = VoiceDisplayName(voice);
+        if (engine == "openai") name = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name);
+        return $"{name} ({EngineDisplayName(engine)})";
+    }
 
     public static bool IsSystemDefaultVoice(string voice)
     {

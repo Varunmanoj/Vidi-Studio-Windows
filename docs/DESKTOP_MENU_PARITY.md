@@ -376,3 +376,7 @@ In Settings → Projects, the empty card’s Open Project menu and its context m
 ### Edit an Audio Description segment
 
 The row’s right-click menu groups Delete Segment… and Delete Segment Audio… under the trash-icon Delete submenu. Delete Segment Audio… uses the muted-speaker icon and keeps its existing availability and confirmation. Transcript rows have a direct Delete Segment… command. In the single-description editor, the waveform button and its context-menu action share the same Synthesize Audio or Resynthesize Audio label, validation and availability. Both use the existing per-segment narration command.
+
+OpenAI Speech rate, Pitch and Speech volume each use a native slider and a checked percentage context menu. Availability follows the OpenAI settings controls. The chosen value applies only to the current narration source profile.
+
+Restore Defaults sits beside Play Sample for the current narration provider and for the independent Summary voice. The button and its context menu share an action and refresh icon. The action applies to the current source and stops any active sample.

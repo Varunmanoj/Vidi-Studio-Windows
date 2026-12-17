@@ -275,8 +275,11 @@ def check_export_completion_sound(mac, windows):
                   'soundPreview.Dispose();'):
         if token not in windows: raise ValueError('Windows preview/menu state contract missing: ' + token)
 
-    for token in ('restore-speech-defaults-menu', 'restore-highlight-defaults-menu'):
-        if token not in mac or token not in windows: raise ValueError('Missing matching Narration restore menu: ' + token)
+    if 'restore-highlight-defaults-menu' not in mac or 'restore-highlight-defaults-menu' not in windows:
+        raise ValueError('Missing matching highlight restore menu')
+    if ('Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)' not in mac or
+            'SpeechAction(controls, "Restore Defaults", "restore-speech-defaults", RestoreSpeechDefaults)' not in windows):
+        raise ValueError('Narration requires the matching Restore Defaults action and menu')
 
 
 def check_summary_highlight_appearance(mac, model, readback, windows, voices):
@@ -328,7 +331,7 @@ def check_all_highlight_defaults(mac, model, windows):
 
 
 def check_sarvam_settings(mac, windows):
-    controls = ['sarvam-search-clear-icon','sarvam-style-filter','sarvam-voice-search','sarvam-voice-sort','sarvam-search-focus','sarvam-search-clear','sarvam-filters-reset','sarvam-key-check','sarvam-key-delete-icon','summary-controls-reset','sarvam-models-refresh','sarvam-model','sarvam-language','sarvam-voice','sarvam-pace','sarvam-temperature',
+    controls = ['sarvam-search-clear-icon','sarvam-style-filter','sarvam-voice-search','sarvam-voice-sort','sarvam-search-focus','sarvam-search-clear','sarvam-filters-reset','sarvam-key-check','sarvam-key-delete-icon','summary-controls-reset','sarvam-controls-reset','sarvam-models-refresh','sarvam-model','sarvam-language','sarvam-voice','sarvam-pace','sarvam-temperature',
                 'sarvam-pitch','sarvam-loudness','sarvam-preprocessing','sarvam-sample-rate','sarvam-codec',
                 'sarvam-key-edit','sarvam-key-delete','sarvam-key-dashboard','sarvam-sample-play','sarvam-sample-stop',
                 'summary-engine','summary-voice','summary-rate','summary-pitch','summary-volume','summary-manage-voices']
@@ -349,7 +352,7 @@ def check_elevenlabs_settings(mac, windows):
         if identifier not in mac or identifier not in windows: raise ValueError('Missing ElevenLabs paired control/menu: ' + identifier)
     for source, token in [(mac, '.contextMenu'),(windows,'ContextFlyout = menu')]:
         if token.replace(' ','') not in source.replace(' ',''): raise ValueError('ElevenLabs controls need context menus')
-    for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Sample unavailable']:
+    for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Play Sample','Stop Sample','Sample unavailable']:
         if title not in mac or title not in windows: raise ValueError('Missing ElevenLabs shared workflow: ' + title)
 
 def check_gemini_controls(settings, inspector, win_settings, win_inspector):
@@ -385,14 +388,22 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
             raise ValueError("Mac provider choice missing its menu: " + name)
         if not re.search(r'ProviderChoice\([^,]+, [^,]+, "' + name + '"', windows):
             raise ValueError("Windows provider choice missing its menu: " + name)
+    for name in ('openai-speech-rate', 'openai-speech-pitch', 'openai-speech-volume'):
+        if not re.search(r'tuningSlider\("[^"]+", id: "' + name + '"', mac):
+            raise ValueError("Mac OpenAI tuning slider missing: " + name)
+        if not re.search(r'AddOpenAISpeechSlider\(rows, "[^"]+", "' + name + '"', windows):
+            raise ValueError("Windows OpenAI tuning slider missing: " + name)
     for source, required in (
         (mac, ('Picker(title, selection: selection)', '.contextMenu {', 'Toggle(item.1, systemImage: symbol(item)',
                'value == item.0', 'guard enabled, canSelect(next)', 'if checked { selection.wrappedValue = item.0 }',
                '.disabled(!enabled || !canSelect(item.0))', '.selectionDisabled(!canSelect(option.0))',
                'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',
+               'return speechSlider(title, value: selection', 'if checked { selection.wrappedValue = Double(percent) / 100 }',
                'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
                'action: manage)', '.contextMenu { connectionMenu }')),
         (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled && Allowed(choice)',
+                   'slider.ContextFlyout = menu;', 'if (slider.IsEnabled) slider.Value = target;',
+                   'item.IsChecked = Math.Abs(slider.Value - target) < .001;',
                    'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice',
                    'verify.IsEnabled = check.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
                    'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',

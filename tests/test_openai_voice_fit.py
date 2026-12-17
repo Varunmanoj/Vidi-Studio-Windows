@@ -1,4 +1,6 @@
+import math
 import shutil
+import struct
 import subprocess
 import tempfile
 import unittest
@@ -7,6 +9,23 @@ from pathlib import Path
 from test_engine import engine
 
 import openai_voice
+import provider_policy
+
+
+class OpenAIVoiceTuningTests(unittest.TestCase):
+    def test_source_specific_tuning_and_legacy_signatures(self):
+        base = {"ttsMode": "openai", "openAIVoice": "marin", "openAISpeechModel": "gpt-realtime-2.1-mini"}
+        legacy = "openai|marin|gpt-realtime-2.1-mini"
+        self.assertEqual(engine.narration_signature(base), legacy)
+        local = base | {"openAISpeechRate": 120, "openAISpeechPitch": 110, "openAISpeechVolume": 50}
+        self.assertEqual(engine.narration_signature(local), legacy + "|120|110|50")
+        youtube = {"sourceType": "youtube"}
+        for overrides in ({"ttsMode": "openai"}, {"ttsMode": "openai", "openAISpeechRate": 80}):
+            cfg = provider_policy.speech_settings(local | {"youtubeNarration": overrides}, youtube)
+            self.assertEqual(provider_policy.openai_tuning(cfg), (overrides.get("openAISpeechRate", 100), 100, 100))
+        invalid = {"openAISpeechRate": 160, "openAISpeechPitch": "110", "openAISpeechVolume": True}
+        self.assertEqual(provider_policy.openai_tuning(invalid), (100, 100, 100))
+        self.assertEqual(engine.narration_signature(base | invalid), legacy)
 
 
 @unittest.skipUnless(shutil.which("ffmpeg") and shutil.which("ffprobe"), "Requires FFmpeg and FFprobe")
@@ -31,3 +50,29 @@ class OpenAIVoiceFitTests(unittest.TestCase):
                     else:
                         self.assertAlmostEqual(duration, 1.38, delta=0.075)
                     self.assertEqual(raw.read_bytes(), original)
+
+    def test_pitch_and_volume_keep_duration_and_compose_with_fit(self):
+        def pcm(path):
+            decoded = subprocess.check_output(
+                [engine.tool("ffmpeg"), "-v", "error", "-i", path,
+                 "-f", "s16le", "-ar", "24000", "-ac", "1", "-"])
+            return [sample for (sample,) in struct.iter_unpack("<h", decoded)][2400:-2400]
+
+        def tone_stats(path):
+            samples = pcm(path)
+            crossings = sum(a < 0 <= b for a, b in zip(samples, samples[1:]))
+            return crossings * 24000 / len(samples), math.sqrt(sum(x*x for x in samples) / len(samples))
+
+        with tempfile.TemporaryDirectory() as folder:
+            raw, tuned, fitted = (Path(folder) / name for name in ("source.wav", "preview.wav", "segment.mp3"))
+            subprocess.run([engine.tool("ffmpeg"), "-v", "error", "-f", "lavfi", "-i",
+                            "sine=frequency=480:sample_rate=24000:duration=1.38", raw], check=True)
+            original_pitch, original_rms = tone_stats(raw)
+            openai_voice.encode_narration(raw, tuned, engine, pitch=1.10, volume=0.50)
+            self.assertAlmostEqual(float(engine.probe(tuned)["format"]["duration"]), 1.38, delta=0.06)
+            openai_voice.encode_narration(raw, fitted, engine, 1.12, pitch=1.10, volume=0.50)
+            self.assertLessEqual(float(engine.probe(fitted)["format"]["duration"]), 1.12)
+            for path in (tuned, fitted):
+                pitch, rms = tone_stats(path)
+                self.assertAlmostEqual(pitch, original_pitch * 1.10, delta=6)
+                self.assertAlmostEqual(rms, original_rms * 0.50, delta=150)

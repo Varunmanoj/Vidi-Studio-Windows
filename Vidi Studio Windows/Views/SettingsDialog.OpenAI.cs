@@ -385,6 +385,15 @@ public sealed partial class SettingsDialog
         var priorMode = SettingsStore.GetString(SpeechDraft["ttsMode"], "windows-core");
         var priorVoice = SettingsStore.GetString(SpeechDraft["openAIVoice"], "marin");
         var priorYouTubeVoice = SettingsStore.GetString(draft["youtubeNarration"]?["openAIVoice"], "marin");
+        var tuning = new[]
+        {
+            (Id: "openai-speech-rate", Key: "openAISpeechRate", Choices: 11),
+            (Id: "openai-speech-pitch", Key: "openAISpeechPitch", Choices: 9),
+            (Id: "openai-speech-volume", Key: "openAISpeechVolume", Choices: 10)
+        };
+        var priorTuning = tuning.ToDictionary(item => item.Key, item => SpeechDraft[item.Key]?.DeepClone());
+        var youtubeTuning = tuning.ToDictionary(item => item.Key,
+            item => SettingsStore.GetDouble(draft["youtubeNarration"]?[item.Key], 100));
         try
         {
             if (Expected("openai", "tts_audio"))
@@ -407,21 +416,70 @@ public sealed partial class SettingsDialog
             string expectedVoice = available ? newVoice : priorVoice;
             if (SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice)
                 throw new InvalidOperationException("OpenAI voice changed unexpectedly.");
-            voices.StartBringIntoView();
-            await Task.Delay(250);
+            var expectedTuning = new Dictionary<string, double>();
+            var sliders = SpeechItems<Slider>(currentSectionPanel!).Where(field =>
+                tuning.Any(item => item.Id == AutomationProperties.GetAutomationId(field))).ToArray();
+            if (!sliders.Select(AutomationProperties.GetAutomationId).SequenceEqual(tuning.Select(item => item.Id)))
+                throw new InvalidOperationException("The OpenAI tuning sliders must follow the voice in reading order.");
+            foreach (var item in tuning)
+            {
+                var field = sliders.Single(slider => AutomationProperties.GetAutomationId(slider) == item.Id);
+                field.StartBringIntoView();
+                await Task.Delay(160);
+                if (field.ActualWidth < 1 || string.IsNullOrEmpty(AutomationProperties.GetName(field)) ||
+                    field.IsEnabled != available || field.ContextFlyout is not MenuFlyout menu ||
+                    menu.Items.Count != item.Choices || menu.Items.Any(entry => entry is not ToggleMenuFlyoutItem { Icon: not null }))
+                    throw new InvalidOperationException("Missing OpenAI slider, accessible name, availability or percentage menu.");
+                var next = Math.Abs(field.Value - field.Minimum) < .001 ? field.Maximum : field.Minimum;
+                if (available) field.Value = next;
+                var expected = (int)Math.Round(field.Value * 100);
+                expectedTuning[item.Key] = expected;
+                if (SettingsStore.GetDouble(SpeechDraft[item.Key], 100) != expected)
+                    throw new InvalidOperationException("The OpenAI slider did not persist its guarded value.");
+            }
+            var restore = SpeechItems<Button>(currentSectionPanel!).Single(button =>
+                AutomationProperties.GetAutomationId(button) == "restore-speech-defaults");
+            if (!ReferenceEquals(restore.Parent, samplePlayButton?.Parent) || restore.ContextFlyout is not MenuFlyout restoreMenu ||
+                restoreMenu.Items.OfType<MenuFlyoutItem>().SingleOrDefault() is not { Text: "Restore Defaults", Icon: not null })
+                throw new InvalidOperationException("Restore Defaults must be next to Play Sample and have its matching menu.");
+            foreach (var item in tuning) SpeechDraft[item.Key] = item.Key == "openAISpeechVolume" ? 50 : 110;
+            var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(restore);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(
+                Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+            await Task.Delay(120);
+            if (sliders.Any(slider => Math.Abs(slider.Value - 1) > .001) ||
+                tuning.Any(item => SettingsStore.GetDouble(SpeechDraft[item.Key], 0) != 100) ||
+                SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice)
+                throw new InvalidOperationException("Restore Defaults did not reset all three OpenAI controls while keeping the selected voice.");
+            foreach (var item in tuning) expectedTuning[item.Key] = 100;
+            var sarvam = new JsonObject { ["voice"] = "preserved", ["pace"] = 1.5, ["codec"] = "mp3" };
+            SarvamSpeech.RestoreTuning(sarvam);
+            var eleven = new JsonObject { ["voice"] = "preserved", ["speed"] = 1.2, ["speakerBoost"] = false };
+            ElevenLabsSpeech.RestoreTuning(eleven);
+            if (SettingsStore.GetString(sarvam["voice"]) != "preserved" || SettingsStore.GetDouble(sarvam["pace"]) != 1 ||
+                SettingsStore.GetString(sarvam["codec"]) != "wav" || SettingsStore.GetString(eleven["voice"]) != "preserved" ||
+                SettingsStore.GetDouble(eleven["speed"]) != 1 || !SettingsStore.GetBool(eleven["speakerBoost"]))
+                throw new InvalidOperationException("Online provider tuning defaults must preserve voice selection.");
             await snapshot("openai-voice");
             Select(Picker("narration-source"), "youtube");
             await Task.Delay(300);
-            if (!editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != priorYouTubeVoice)
+            if (!editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != priorYouTubeVoice ||
+                tuning.Any(item => SettingsStore.GetDouble(SpeechDraft[item.Key], 100) != youtubeTuning[item.Key]))
                 throw new InvalidOperationException("The local choice overwrote YouTube narration.");
             Select(Picker("narration-source"), "local");
             await Task.Delay(300);
-            if (editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice)
-                throw new InvalidOperationException("The local voice was not restored.");
+            if (editingYouTubeVoice || SettingsStore.GetString(SpeechDraft["openAIVoice"]) != expectedVoice ||
+                tuning.Any(item => SettingsStore.GetDouble(SpeechDraft[item.Key], 100) != expectedTuning[item.Key]))
+                throw new InvalidOperationException("The local voice and tuning were not restored.");
         }
         finally
         {
             draft["openAIVoice"] = priorVoice;
+            foreach (var (key, saved) in priorTuning)
+            {
+                if (saved is null) draft.Remove(key);
+                else draft[key] = saved;
+            }
             draft["ttsMode"] = priorMode;
             editingYouTubeVoice = originalSource == "youtube";
             renderSection?.Invoke(2);
@@ -716,6 +774,42 @@ public sealed partial class SettingsDialog
         ProviderChoice(rows, "Voice", "openai-voice", SettingsStore.GetString(prefs["openAIVoice"]),
             ProviderRouting.Strings(draft["providerCatalog"]?["voices"]).Select(id => new AIChoice(id, Capitalized(id))),
             value => Choose("openAIVoice", value), ready);
+
+        AddOpenAISpeechSlider(rows, "Speech rate", "openai-speech-rate", "openAISpeechRate", 50, 150, 10, ready);
+        AddOpenAISpeechSlider(rows, "Pitch", "openai-speech-pitch", "openAISpeechPitch", 80, 120, 5, ready);
+        AddOpenAISpeechSlider(rows, "Speech volume", "openai-speech-volume", "openAISpeechVolume", 10, 100, 10, ready);
+    }
+
+    private void AddOpenAISpeechSlider(StackPanel rows, string label, string id, string key,
+        int minimum, int maximum, int step, bool ready)
+    {
+        var preferences = SpeechDraft;
+        var value = SettingsStore.GetDouble(preferences[key], 100);
+        if (value < minimum || value > maximum || (value - minimum) % step != 0) value = 100;
+        var slider = BuildSpeechSlider(rows, label, value / 100, minimum / 100.0, maximum / 100.0, step / 100.0,
+            selected =>
+            {
+                if (!ready) return;
+                StopSample(false);
+                preferences[key] = (int)Math.Round(selected * 100);
+                UpdateSampleControls();
+            });
+        AutomationProperties.SetAutomationId(slider, id);
+        slider.IsEnabled = ready;
+        var menu = MenuAccessKeys.Create();
+        for (var percent = minimum; percent <= maximum; percent += step)
+        {
+            var target = percent / 100.0;
+            var item = new ToggleMenuFlyoutItem { Text = $"{percent}%", Tag = $"{id}-{percent}", Icon = MenuIcons.Create(label) };
+            item.Click += (_, _) => { if (slider.IsEnabled) slider.Value = target; };
+            menu.Opening += (_, _) =>
+            {
+                item.IsEnabled = slider.IsEnabled;
+                item.IsChecked = Math.Abs(slider.Value - target) < .001;
+            };
+            menu.Items.Add(item);
+        }
+        slider.ContextFlyout = menu;
     }
     private bool CanSampleOnline(string? engine) => engine switch {
         "openai" => !model.Busy && ProviderRouting.Available(draft, "tts_audio", SpeechDraft) &&

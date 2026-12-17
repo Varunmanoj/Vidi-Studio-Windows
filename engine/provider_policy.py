@@ -16,8 +16,14 @@ ALIASES = {
 }
 DEFAULTS = json.loads(Path(__file__).with_name('ai-defaults.json').read_text(encoding='utf-8'))
 CATALOG = DEFAULTS['providerCatalog']
+OPENAI_TUNING = {
+    'openAISpeechRate': range(50, 151, 10),
+    'openAISpeechPitch': range(80, 121, 5),
+    'openAISpeechVolume': range(10, 101, 10),
+}
 SPEECH_FIELDS = frozenset((
     'ttsMode', 'geminiVoice', 'geminiVoiceName', 'openAISpeechModel', 'openAIVoice',
+    *OPENAI_TUNING,
     'systemVoice', 'piperVoice', 'systemSpeechRate', 'systemSpeechPitch', 'systemSpeechVolume',
     'elevenlabsSpeech', 'sarvamSpeech', 'windowsVoice', 'windowsSpeech', 'piperSpeech',
     'systemSpeechVoice', 'windowsVoiceId', 'windowsVoiceName', 'piperVoiceName',
@@ -57,7 +63,16 @@ def speech_settings(cfg, project):
     # OpenAI narration is opt-in by source, including for older configurations.
     if cfg.get('ttsMode') == OPENAI and not overrides.get('ttsMode'):
         raise ValueError('Choose a YouTube narration voice in Settings > Narration.')
-    return cfg | {k: v for k, v in overrides.items() if k in SPEECH_FIELDS}
+    return (cfg | {key: overrides.get(key) for key in OPENAI_TUNING}
+            | {k: v for k, v in overrides.items() if k in SPEECH_FIELDS})
+
+
+def openai_tuning(cfg):
+    values = []
+    for key, options in OPENAI_TUNING.items():
+        value = cfg.get(key)
+        values.append(int(value) if type(value) in (int, float) and value in options else 100)
+    return tuple(values)
 
 
 def openai_model(cfg, task, available):

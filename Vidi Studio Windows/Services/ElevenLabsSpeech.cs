@@ -11,10 +11,23 @@ namespace Vidi_Studio_Windows.Services;
 
 internal static class ElevenLabsSpeech
 {
+    internal static void RestoreTuning(JsonObject profile)
+    {
+        profile["stability"] = .5;
+        profile["stabilityMode"] = .5;
+        profile["similarity"] = .75;
+        profile["style"] = 0;
+        profile["speed"] = 1;
+        profile["cloneStrength"] = 0;
+        profile["speakerBoost"] = true;
+        profile["format"] = "mp3_44100_128";
+    }
+
     internal static JsonObject Profile(JsonObject data)
     {
         if(data["elevenlabsSpeech"] is not JsonObject profile) {
-            profile=new JsonObject { ["model"]="",["voice"]="",["voiceName"]="",["language"]="auto",["format"]="mp3_44100_128",["controls"]=new JsonArray(),["stability"]=.5,["stabilityMode"]=.5,["similarity"]=.75,["style"]=0,["speed"]=1,["cloneStrength"]=0,["speakerBoost"]=true };
+            profile=new JsonObject { ["model"]="",["voice"]="",["voiceName"]="",["language"]="auto",["controls"]=new JsonArray() };
+            RestoreTuning(profile);
             data["elevenlabsSpeech"]=profile;
         }
         return profile;

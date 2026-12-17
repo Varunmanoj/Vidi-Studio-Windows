@@ -22,6 +22,7 @@ public sealed partial class SettingsDialog
     private Button? refreshVoiceList;
     private TextBox? narrationSampleText;
     private Action? updateGeminiBrowserSamples;
+    private Action? renderGeminiBrowserChoices;
 
     private void BuildGeminiVoiceControls(StackPanel parent)
     {
@@ -108,11 +109,15 @@ public sealed partial class SettingsDialog
         searchMenu.Opening += (_, _) => clear.IsEnabled = search.Text.Length > 0;
         searchMenu.Items.Add(focus); searchMenu.Items.Add(clear); search.ContextFlyout = searchMenu;
         Action updateSamples = () => { foreach (var update in rowActions) update(); };
-        panel.Loaded += (_, _) => { updateGeminiBrowserSamples = updateSamples; Render(); };
+        panel.Loaded += (_, _) => { updateGeminiBrowserSamples = updateSamples; renderGeminiBrowserChoices = Render; Render(); };
         panel.Unloaded += (_, _) =>
         {
             activeSearch?.Cancel();
-            if (updateGeminiBrowserSamples == updateSamples) updateGeminiBrowserSamples = null;
+            if (updateGeminiBrowserSamples == updateSamples)
+            {
+                updateGeminiBrowserSamples = null;
+                renderGeminiBrowserChoices = null;
+            }
         };
         RebuildFilters(); Render();
 

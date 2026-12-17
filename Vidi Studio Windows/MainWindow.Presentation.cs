@@ -718,6 +718,8 @@ public sealed partial class MainWindow
         var index = Section.SelectedIndex;
         UpdateEditorWindowTitle();
         foreach (var segment in p.Transcript.Concat(p.Cues)) segment.ShowKind = index == 3;
+        var configuredVoice = Model.CurrentNarrationSummary();
+        foreach (var segment in p.Cues) segment.SetConfiguredNarrationVoice(configuredVoice);
         // Reset the source so row templates see the combined-view labels.
         var name = index switch { 0 => "Transcript", 1 => "Summary", 2 => "Audio Descriptions", 4 => "Narration", 3 => "AD Transcript", _ => "AD Transcript" };
         var existing = index switch { 0 => p.Transcript.Count > 0, 1 => p.Summary.Length > 0, 2 => p.Cues.Count > 0, _ => false };

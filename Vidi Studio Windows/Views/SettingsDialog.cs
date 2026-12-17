@@ -703,8 +703,30 @@ public sealed partial class SettingsDialog : Window
     private readonly Dictionary<string, Slider> speechSliders = new();
     private void RestoreSpeechDefaults()
     {
-        foreach (var key in new[] { "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume" })
-        { draft[key] = 1.0; if (speechSliders.TryGetValue(key, out var slider)) slider.Value = 1.0; }
+        StopSample(false);
+        var preferences = SpeechDraft;
+        switch (SettingsStore.GetString(preferences["ttsMode"]))
+        {
+            case "openai":
+                foreach (var key in new[] { "openAISpeechRate", "openAISpeechPitch", "openAISpeechVolume" })
+                    preferences[key] = 100;
+                if (openAIVoiceRows != null)
+                    foreach (var slider in SpeechItems<Slider>(openAIVoiceRows)) slider.Value = 1;
+                break;
+            case "gemini":
+                GeminiVoices.Select(preferences, new Voice("Kore", "Kore", "", ""));
+                UpdateGeminiVoiceControls("gemini");
+                renderGeminiBrowserChoices?.Invoke();
+                break;
+            default:
+                foreach (var key in new[] { "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume" })
+                {
+                    preferences[key] = 1.0;
+                    if (speechSliders.TryGetValue(key, out var slider)) slider.Value = 1.0;
+                }
+                break;
+        }
+        UpdateSampleControls();
     }
     private static StackPanel AddNarrationGroup(StackPanel host, string title)
     {
@@ -720,19 +742,27 @@ public sealed partial class SettingsDialog : Window
     }
     private void AddSpeechSlider(StackPanel panel, string label, string key, double fallback, double minimum, double maximum)
     {
+        speechSliders[key] = BuildSpeechSlider(panel, label, SettingsStore.GetDouble(SpeechDraft[key], fallback),
+            minimum, maximum, .05, value => SpeechDraft[key] = value);
+    }
+
+    private Slider BuildSpeechSlider(StackPanel panel, string label, double current, double minimum, double maximum,
+        double step, Action<double> changed)
+    {
         var group = new Grid { ColumnSpacing = 12, Width = 280 };
         group.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         group.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var value = new TextBlock { Text = $"{SettingsStore.GetDouble(SpeechDraft[key], fallback):P0}", MinWidth = 52,
+        current = Math.Clamp(current, minimum, maximum);
+        var value = new TextBlock { Text = $"{current:P0}", MinWidth = 52,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        var slider = new Slider { Minimum = minimum, Maximum = maximum, MinWidth = 0,
-            Value = Math.Clamp(SettingsStore.GetDouble(SpeechDraft[key], fallback), minimum, maximum),
-            StepFrequency = .05, SmallChange = .05, LargeChange = .25, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(value, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var slider = new Slider { Minimum = minimum, Maximum = maximum, MinWidth = 0, Value = current,
+            StepFrequency = step, SmallChange = step, LargeChange = step * 5, HorizontalAlignment = HorizontalAlignment.Stretch };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, _) => { SpeechDraft[key] = slider.Value; value.Text = $"{slider.Value:P0}"; };
-        speechSliders[key] = slider;
+        slider.ValueChanged += (_, _) => { changed(slider.Value); value.Text = $"{slider.Value:P0}"; };
         group.Children.Add(slider); Grid.SetColumn(value, 1); group.Children.Add(value);
         AddSettingsRow(panel, label, group);
+        return slider;
     }
     private bool narrationBuilt, restoringSpeechEngine;
     private void UpdateNarrationEngineOptions()
@@ -902,14 +932,6 @@ public sealed partial class SettingsDialog : Window
         AddSpeechSlider(speechGroup, "Speech rate", "systemSpeechRate", 1, .5, 2);
         AddSpeechSlider(speechGroup, "Pitch", "systemSpeechPitch", 1, .5, 2);
         AddSpeechSlider(speechGroup, "Speech volume", "systemSpeechVolume", 1, 0, 1);
-        var restoreSpeech = new Button();
-        IconButtonContent.Set(restoreSpeech, "Restore Defaults", Symbol.Refresh);
-        restoreSpeech.Click += (_, _) => RestoreSpeechDefaults();
-        var restoreMenu = Vidi_Studio_Windows.Views.MenuAccessKeys.Create();
-        var restoreItem = new MenuFlyoutItem { Text = "Restore Defaults", Tag = "restore-speech-defaults-menu", Icon = new FontIcon { Glyph = "\uE7A7" } };
-        restoreItem.Click += (_, _) => RestoreSpeechDefaults();
-        restoreMenu.Items.Add(restoreItem); restoreSpeech.ContextFlyout = restoreMenu;
-        speechGroup.Children.Add(restoreSpeech);
         panel.Children.Add(localSpeechControls);
         var voiceGroup = AddNarrationGroup(panel, "Voices");
         nativeVoiceGroup = voiceGroup;
@@ -930,7 +952,7 @@ public sealed partial class SettingsDialog : Window
         }};
         var sampleSection = new StackPanel(); var sampleRows = CompactGroup(sampleSection,"Voice sample");
         CompactRow(sampleRows,"Sample text",sample,true); nativeSample=sampleSection; panel.Children.Add(sampleSection);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var controls = new CompactActionsPanel();
         samplePlayButton = new Button();
         samplePlayButton.Click += async (_, _) =>
         {
@@ -939,6 +961,8 @@ public sealed partial class SettingsDialog : Window
         };
         ConfigurePiperSampleMenu(sample);
         controls.Children.Add(samplePlayButton);
+        var restoreSpeech = SpeechAction(controls, "Restore Defaults", "restore-speech-defaults", RestoreSpeechDefaults);
+        IconButtonContent.Set(restoreSpeech, "Restore Defaults", Symbol.Refresh);
         sampleStopButton = new Button { Content = "Stop Sample", Visibility = Visibility.Collapsed };
         sampleStopButton.Click += (_, _) => StopSample();
         IconButtonContent.Set(sampleStopButton,"Stop Sample",Symbol.Stop);

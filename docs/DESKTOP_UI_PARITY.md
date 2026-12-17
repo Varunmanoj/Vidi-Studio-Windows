@@ -223,3 +223,7 @@ The selected Settings page uses the same icon as its sidebar entry. The icon sit
 ### Synthesize narration while editing one description
 
 The single-description editor puts the waveform action at the lower left, outside the scrolling form. Mac places it beside the footer’s Cancel and Save Segment controls. Windows places it immediately above the native dialog buttons. Show Synthesize Audio when a recording is missing and Resynthesize Audio when one exists. Disable the action for up-to-date audio, invalid edits or an unavailable narration engine. Text or timing edits can make synthesis available. A provenance-only change does not mark audio out of date. The action saves valid pending edits before requesting narration for that segment. Cancel closes the editor without applying the draft. The button and its context-menu item use the same route and accessible label. The action is for existing Audio Description segments.
+
+OpenAI narration places Speech rate, Pitch and Speech volume sliders after Voice and before samples, with the same percentages and accessible reading order on both desktops. In Descriptions and AD Transcript, the line below the text provider reports the saved voice and provider or the source-specific voice for generation.
+
+Play Sample and Restore Defaults share a narration action row, including for the independent Summary voice. The pair stays horizontal when both labels fit. The reset updates the active voice controls immediately and preserves the other source’s choices.

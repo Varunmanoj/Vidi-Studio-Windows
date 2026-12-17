@@ -201,6 +201,7 @@ public sealed partial class LanguageResult
         foreach (var row in rows)
         {
             row.TextProvider = Contributor(row, "text");
+            row.RecordedNarrationVoice = Step(row, "narration")?.Voice ?? EarlierFact(row, "narration")?.Voice;
             row.NarrationProvider = string.IsNullOrWhiteSpace(row.Audio) || !File.Exists(project.Resolve(row.Audio))
                 ? "missing" : Contributor(row, "narration");
         }

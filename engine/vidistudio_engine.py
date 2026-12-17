@@ -1491,7 +1491,9 @@ def narration_voice(cfg):
 
 def narration_signature(cfg, project=None):
     if cfg.get('ttsMode') == 'openai':
-        return f"openai|{narration_voice(cfg)}|{cfg['openAISpeechModel']}"
+        signature = f"openai|{narration_voice(cfg)}|{cfg['openAISpeechModel']}"
+        tuning = provider_policy.openai_tuning(cfg)
+        return signature if tuning == (100, 100, 100) else signature + '|' + '|'.join(map(str, tuning))
     if cfg.get('ttsMode') == 'elevenlabs': return elevenlabs_tts.signature(cfg)
     if cfg.get('ttsMode') == 'sarvam': return sarvam_tts.signature(cfg)
     if cfg.get('ttsMode', 'system') == 'gemini':
@@ -1635,17 +1637,21 @@ def piper_speech(raw, text, cfg):
         raise ValueError('This text has no words to read aloud.')
 
 
-def finish_system_speech(raw, output, cfg):
-    _, pitch, volume = speech_controls(cfg)
-    stream = next((item for item in probe(raw).get('streams', []) if item.get('codec_type') == 'audio'), {})
-    if not stream:
-        raise ValueError('The selected voice produced no audio for this text.')
-    sample_rate = int(stream.get('sample_rate') or 24000)
+def speech_tone_filters(sample_rate, pitch, volume):
     filters = []
     if abs(pitch - 1.0) > .0001:
         filters += [f'asetrate={sample_rate}*{pitch:.4f}', f'atempo={1.0 / pitch:.4f}', f'aresample={sample_rate}']
     if abs(volume - 1.0) > .0001:
         filters.append(f'volume={volume:.4f}')
+    return filters
+
+
+def finish_system_speech(raw, output, cfg):
+    _, pitch, volume = speech_controls(cfg)
+    stream = next((item for item in probe(raw).get('streams', []) if item.get('codec_type') == 'audio'), {})
+    if not stream:
+        raise ValueError('The selected voice produced no audio for this text.')
+    filters = speech_tone_filters(int(stream.get('sample_rate') or 24000), pitch, volume)
     args = [tool('ffmpeg'), '-y', '-v', 'error', '-i', raw]
     if filters: args += ['-af', ','.join(filters)]
     if str(output).lower().endswith('.mp3'):

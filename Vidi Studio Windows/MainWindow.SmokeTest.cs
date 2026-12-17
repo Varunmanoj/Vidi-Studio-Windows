@@ -2511,6 +2511,14 @@ public sealed partial class MainWindow
             project.Cues.Count == 0 || !project.Cues.Any(row => row.NarrationProvider == "openai") ||
             !project.SavedResults.Any(result => result.Kind == "summary" && result.Processing?.Text != null))
             throw new InvalidOperationException("Saved OpenAI transcript, summary, descriptions or narration missing.");
+        var recordedVoice = project.Cues.First(row => row.NarrationProvider == "openai" && row.HasAudioFile);
+        var label = recordedVoice.SavedNarrationLabel;
+        if (!recordedVoice.ProviderLabel.Contains("Voice · " + label) || !label.Contains("(OpenAI Voices)") ||
+            !recordedVoice.SegmentAnnouncement.Contains(label))
+            throw new InvalidOperationException("The description row and its accessible name must identify the saved OpenAI narrator.");
+        if (project.Cues.FirstOrDefault(row => !row.HasAudioFile) is { } incomplete &&
+            !incomplete.ProviderLabel.Contains("Voice for generation · " + Model.CurrentNarrationSummary()))
+            throw new InvalidOperationException("A segment without audio must identify the source's current narrator.");
         static string[] Values(StackPanel panel) => panel.Children.OfType<Grid>()
             .SelectMany(row => row.Children.OfType<TextBlock>()).Select(label => label.Text).ToArray();
         static bool IsModelID(string label) => label.Contains("gpt-") || label.Contains("gemini-");

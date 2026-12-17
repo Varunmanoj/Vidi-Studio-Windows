@@ -128,7 +128,7 @@ public sealed partial class SettingsDialog
         controls.Children.Add(slider); Grid.SetColumn(number,1); number.VerticalAlignment = VerticalAlignment.Center; controls.Children.Add(number);
         AddSettingsRow(panel,title,controls,true);
     }
-    private Button SpeechAction(StackPanel panel, string label, string id, Action action, bool enabled = true)
+    private Button SpeechAction(Panel panel, string label, string id, Action action, bool enabled = true)
     {
         var button = new Button { Content = label, IsEnabled = enabled };
         AutomationProperties.SetAutomationId(button, id);
@@ -232,9 +232,15 @@ public sealed partial class SettingsDialog
         SetVoiceSampleMenu(sarvamPlayControl,"sarvam-sample",() => CanPlaySarvamSample,() => { if (sampleVoice != null) _ = PlaySarvamDemoAsync(sampleVoice,language,demoStatus); },() => sarvamDemoActive,StopSarvamDemo);
         sarvamStopControl = SpeechAction(personalChoices,"Stop Sample","sarvam-sample-stop",StopSarvamDemo,false);
         sarvamStopControl.Visibility = Visibility.Collapsed;
+        var restore = SpeechAction(personalChoices, "Restore Defaults", "sarvam-controls-reset", () =>
+        {
+            SarvamSpeech.RestoreTuning(profile);
+            BuildSarvamSettings();
+        });
+        IconButtonContent.Set(restore, "Restore Defaults", Symbol.Refresh);
         personalChoices.Children.Add(demoStatus);
         SpeechActionsRow(sarvamControls,"sarvam-key-actions", sarvamCheckKeyButton!, SpeechItems<Button>(sarvamControls).Single(b => AutomationProperties.GetAutomationId(b) == "sarvam-key-dashboard"));
-        SpeechActionsRow(personalChoices,"sarvam-sample-actions",sarvamPlayControl!,sarvamStopControl!,sarvamPreparingRing,demoStatus);
+        SpeechActionsRow(personalChoices,"sarvam-sample-actions",sarvamPlayControl!,restore,sarvamStopControl!,sarvamPreparingRing,demoStatus);
         AutomationProperties.SetName(sarvamPreparingRing,"Preparing Sarvam sample");
         UpdateSarvamSampleControls();
     }
@@ -353,7 +359,6 @@ public sealed partial class SettingsDialog
         SpeechAdjustmentControl(summaryVoiceControls,"Speech rate","summary-rate",profile,"rate",1,.5,2);
         SpeechAdjustmentControl(summaryVoiceControls,"Pitch","summary-pitch",profile,"pitch",1,.5,2);
         SpeechAdjustmentControl(summaryVoiceControls,"Speech volume","summary-volume",profile,"volume",1,0,1);
-        SpeechAction(summaryVoiceControls,"Restore Defaults","summary-controls-reset",() => { profile["rate"] = 1; profile["pitch"] = 1; profile["volume"] = 1; BuildSummarySpeechSettings(); });
         summaryVoiceControls.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = "Voices", FontSize = 16 }));
         var holder = new StackPanel { Spacing = 8 }; summaryVoiceControls.Children.Add(holder);
         _ = PopulateSummaryVoicesAsync(holder,profile,engine);
@@ -406,6 +411,14 @@ public sealed partial class SettingsDialog
             SetVoiceSampleMenu(summarySamplePlayButton,"summary-sample",() => !VoiceSampleSession.Busy && (engine != "piper" || PiperService.IsVoiceDownloaded(SettingsStore.GetString(profile["piperVoice"]))),() => _ = PlaySummaryVoiceSampleAsync(profile,engine),() => summarySampleCancellation != null,StopSummaryVoiceSample);
             summarySampleStopButton = SpeechAction(holder,"Stop Sample","summary-sample-stop",StopSummaryVoiceSample,false);
             summarySampleStopButton.Visibility = Visibility.Collapsed;
+            var restore = SpeechAction(holder, "Restore Defaults", "summary-controls-reset", () =>
+            {
+                profile["rate"] = 1;
+                profile["pitch"] = 1;
+                profile["volume"] = 1;
+                BuildSummarySpeechSettings();
+            });
+            IconButtonContent.Set(restore, "Restore Defaults", Symbol.Refresh);
             summarySampleStatus = new TextBlock(); holder.Children.Add(summarySampleStatus);
             SpeechAction(holder,"Refresh Voices","summary-voices-refresh",async () => await PopulateSummaryVoicesAsync(holder,profile,engine));
             if (engine != "piper") {
@@ -413,7 +426,7 @@ public sealed partial class SettingsDialog
                 SpeechAction(holder,"Open Windows Voice Settings","summary-system-voices",async () => await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:speech")));
             }
             Render();
-            SpeechActionsRow(holder,"summary-sample-actions",summarySamplePlayButton!,summarySampleStopButton!,summaryPreparingRing,SpeechItems<Button>(holder).Single(b => AutomationProperties.GetAutomationId(b) == "summary-voices-refresh"));
+            SpeechActionsRow(holder,"summary-sample-actions",summarySamplePlayButton!,restore,summarySampleStopButton!,summaryPreparingRing,SpeechItems<Button>(holder).Single(b => AutomationProperties.GetAutomationId(b) == "summary-voices-refresh"));
             if (engine != "piper") SpeechActionsRow(holder,"summary-system-actions",SpeechItems<Button>(holder).Single(b => AutomationProperties.GetAutomationId(b) == "summary-voice-default"),SpeechItems<Button>(holder).Single(b => AutomationProperties.GetAutomationId(b) == "summary-system-voices"));
         }
         catch (OperationCanceledException) { }

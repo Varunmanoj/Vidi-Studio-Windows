@@ -24,8 +24,9 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         for path, marker in (
             ('Mac/OpenAISettings.swift', 'defaultLanguagePicker(forYouTube: false)'),
             ('Windows/Views/SettingsDialog.OpenAI.cs', 'refreshLanguages = BuildOutputLanguages(providers);'),
-            ('Mac/ProjectSourcesSettingsView.swift', 'generationOptions: appSettings.generationLanguages(project: project)'),
-            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'body.Children.Add(editor.ProjectLanguageSettingsPanel('),
+            ('Mac/ProjectSourcesSettingsView.swift', 'projectLanguagePicker(project)'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'editor.AddProjectLanguageSetting(providers, project, ReloadProject)'),
+            ('Windows/MainWindow.ProjectSettings.cs', 'AttachLanguageChoices(picker)'),
         ):
             with self.subTest(path=path):
                 modified = self.source.copy()

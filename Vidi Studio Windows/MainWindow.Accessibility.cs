@@ -132,7 +132,9 @@ public sealed partial class MainWindow
         {
             var settingsPanel = BuildLanguageResultsPanel(project, settingsContext: true, editingSettings: editing);
             if (settingsPanel.Children.OfType<Button>().Any(button => button.Content as string == "Keep All Sections in Sync") ||
-                settingsPanel.Children.OfType<ComboBox>().Any(picker => picker.Header?.ToString()?.EndsWith(" Generation Language") == true))
+                settingsPanel.Children.OfType<ComboBox>().Any(picker =>
+                    picker.Header?.ToString()?.EndsWith("Project Language") == true ||
+                    picker.Header?.ToString()?.EndsWith(" Generation Language") == true))
                 throw new InvalidOperationException("Project Settings must share the same single language.");
         }
         ShowGallery_Click(this, new RoutedEventArgs());

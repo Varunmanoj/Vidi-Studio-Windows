@@ -1,3 +1,10 @@
+## 2026-12-17 — 1.0.531 direct Project Language setting
+
+Project Settings puts Project Language directly below Video analysis provider in AI Processing and makes it editable on open. The same provider-dependent choices appear in the dropdown and context menu. The current language remains available, and Saved Results has its own language label editing controls.
+
+- The paired layout and menu gates passed. The Windows ARM64 native project suite checked the adjacent provider and language rows, the provider-dependent choices, and immediate persistence in disposable local and YouTube projects. Each fixture was returned to its original language.
+- The release-mode ARM64 MSIX passed architecture, speech host, engine and media asset inspection and replaced the test build with its application data preserved. The shared guide changes passed type checking and local browser validation on the feature branch.
+
 ## 2026-12-17 — 1.0.530 provider tools and project languages
 
 The local inspector, Project menu and player menus show Gemini preparation, upload status, and smaller-copy creation or regeneration when a local video task uses Gemini. The command handler applies the same guard. Existing copies remain usable for playback.

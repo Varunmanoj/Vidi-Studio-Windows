@@ -283,7 +283,7 @@ public sealed partial class MainWindow
             {
                 var projectSettings = new Views.SettingsDialog(Model, this, 1, Model.Project);
                 var showingSettings = projectSettings.ShowAsync();
-                try { await Task.Delay(450); projectSettings.VerifyProjectVideoProvider(youtube); }
+                try { await Task.Delay(450); await projectSettings.VerifyProjectVideoProviderAsync(youtube, Model.Project!.Folder); }
                 finally { projectSettings.Close(); await showingSettings; }
             }
             await CheckProjectSettings(false);

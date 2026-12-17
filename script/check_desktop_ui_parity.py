@@ -7,7 +7,7 @@ from pathlib import Path
 MAC_FILES = ('ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -137,8 +137,8 @@ def validate(source):
     for path, markers in (
         ("Mac/OpenAISettings.swift", ('ProviderChoice(title: "Default provider"', 'defaultLanguagePicker(forYouTube: false)', 'defaultLanguagePicker(forYouTube: true)', 'Label("Connect to OpenAI"')),
         ("Windows/Views/SettingsDialog.OpenAI.cs", ('ProviderChoice(providers, "Default provider"', 'refreshLanguages = BuildOutputLanguages(providers);', 'AddGeminiGroup(panel, "Connect to OpenAI")')),
-        ("Mac/ProjectSourcesSettingsView.swift", ('ProviderChoice(title: "Video analysis provider"', 'LanguageResultControls(studio:', 'generationOptions: appSettings.generationLanguages(project: project)')),
-        ("Windows/Views/ProjectSourcesSettingsControl.cs", ('SettingsDialog.ProviderChoice(providers, "Video analysis provider"', 'body.Children.Add(editor.ProjectLanguageSettingsPanel(')),
+        ("Mac/ProjectSourcesSettingsView.swift", ('ProviderChoice(title: "Video analysis provider"', 'projectLanguagePicker(project)', 'LanguageResultControls(studio:')),
+        ("Windows/Views/ProjectSourcesSettingsControl.cs", ('SettingsDialog.ProviderChoice(providers, "Video analysis provider"', 'editor.AddProjectLanguageSetting(providers, project, ReloadProject)', 'Header = "AI Processing", Content = providers', 'body.Children.Add(editor.ProjectLanguageSettingsPanel(')),
     ):
         positions = []
         for marker in markers:
@@ -146,8 +146,20 @@ def validate(source):
             positions.append(source[path].index(marker))
         if positions != sorted(positions):
             raise ValueError(path + ": Provider choices must appear before language choices")
-    require("Windows/MainWindow.LanguageResults.cs", "ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project)",
-            "Project Settings must use the effective video providers")
+    mac_settings = source["Mac/ProjectSourcesSettingsView.swift"]
+    if not any('ProviderChoice(title: "Video analysis provider"' in section and "projectLanguagePicker(project)" in section
+               for section in swift_blocks(mac_settings, "Section")):
+        raise ValueError("Provider-aware settings must group the Mac provider and project language")
+    if 'if (editorMatches) editor.AddProjectLanguageSetting(providers, project, ReloadProject);' not in source["Windows/Views/ProjectSourcesSettingsControl.cs"]:
+        raise ValueError("Provider-aware settings must show the Windows project language without Edit Result Languages")
+    for path, tokens in (
+        ("Mac/ProjectSourcesSettingsView.swift", ('appSettings.generationLanguages(project: project)',
+            'OutputLanguagePicker(title: "Project Language"', '"select-language"', 'showsChoicesMenu: true')),
+        ("Windows/MainWindow.ProjectSettings.cs", ('ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project)',
+            'const string title = "Project Language";', 'RunLanguageActionAsync("select-language"', 'AttachLanguageChoices(picker)')),
+    ):
+        for token in tokens:
+            require(path, token, "Provider-aware settings must allow direct language selection")
     for path, tokens in (
         ("Mac/GeminiAPISettingsView.swift", ('Label("Gemini · " + group.title', '"gemini-model-" + row.id',
             'AIModelDisplay.name(current)', 'GeminiModelVersion.latest(choices)')),

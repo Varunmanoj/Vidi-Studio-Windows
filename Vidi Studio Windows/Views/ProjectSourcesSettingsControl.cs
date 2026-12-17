@@ -127,45 +127,45 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                 languageEditor = editor;
                 if (observing) languageEditor.Model.PropertyChanged += LanguageEditorChanged;
             }
-            if (project.IsYouTube || (ProviderRouting.Local(project) && !project.IntegrityPlaceholder))
+            // The editor can be opening or closing while this project-scoped window is visible.
+            var editorMatches = string.Equals(editor.Model.Project?.Folder, folder, StringComparison.OrdinalIgnoreCase);
+            void ReloadProject() { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }
+            var providers = new StackPanel { Spacing = 8 };
+            if (project.IsYouTube)
             {
-                var providers = new StackPanel { Spacing = 8 };
-                if (project.IsYouTube)
+                var value = new TextBlock { Text = "Gemini", TextWrapping = TextWrapping.Wrap, ContextFlyout = null };
+                AutomationProperties.SetAutomationId(value, "youtube-video-provider");
+                var fixedProvider = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+                fixedProvider.Children.Add(MenuIcons.Create("Gemini"));
+                fixedProvider.Children.Add(value);
+                SettingsDialog.CompactRow(providers, "Video analysis provider", fixedProvider, true);
+                AutomationProperties.SetName(value, "Video analysis provider, Gemini");
+            }
+            else if (ProviderRouting.Local(project) && !project.IntegrityPlaceholder)
+            {
+                SettingsDialog.AIChoice[] choices = [new("default", ProviderRouting.DefaultName(editor.Model.Settings.Data)), new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
+                SettingsDialog.ProviderChoice(providers, "Video analysis provider", "project-video-provider",
+                    project.VideoAnalysisProvider ?? "default", choices, async id =>
+                    {
+                        if (scoped.Busy || editor.Model.Busy || scoped.Project?.Folder != folder || id == (project.VideoAnalysisProvider ?? "default")) return;
+                        try { await scoped.RunAsync("set-video-provider", new[] { "--project-provider", id }); }
+                        finally { ReloadProject(); }
+                    }, canSelect: id => id == "default" || ProviderRouting.CanSelect(editor.Model.Settings.Data, editor.Model.Settings.Get("apiKey"), id));
+            }
+            if (editorMatches) editor.AddProjectLanguageSetting(providers, project, ReloadProject);
+            if (ProviderRouting.Local(project) && !project.IntegrityPlaceholder && project.VideoAnalysisProvider is (null or "default"))
+                foreach (var (task, title) in ProviderRouting.Tasks.Take(3))
                 {
-                    var value = new TextBlock { Text = "Gemini", TextWrapping = TextWrapping.Wrap, ContextFlyout = null };
-                    AutomationProperties.SetAutomationId(value, "youtube-video-provider");
-                    var fixedProvider = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-                    fixedProvider.Children.Add(MenuIcons.Create("Gemini"));
-                    fixedProvider.Children.Add(value);
-                    SettingsDialog.CompactRow(providers, "Video analysis provider", fixedProvider, true);
-                    AutomationProperties.SetName(value, "Video analysis provider, Gemini");
+                    var name = ProviderRouting.AnalysisLabel(editor.Model.Settings.Data, project, task);
+                    if (name.EndsWith(" (task override)", StringComparison.Ordinal))
+                        Row(providers, title, ProviderDisplay.Marked(name), name);
                 }
-                else
-                {
-                    SettingsDialog.AIChoice[] choices = [new("default", ProviderRouting.DefaultName(editor.Model.Settings.Data)), new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
-                    SettingsDialog.ProviderChoice(providers, "Video analysis provider", "project-video-provider",
-                        project.VideoAnalysisProvider ?? "default", choices, async id =>
-                        {
-                            if (scoped.Busy || editor.Model.Busy || scoped.Project?.Folder != folder || id == (project.VideoAnalysisProvider ?? "default")) return;
-                            try { await scoped.RunAsync("set-video-provider", new[] { "--project-provider", id }); }
-                            finally { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }
-                        }, canSelect: id => id == "default" || ProviderRouting.CanSelect(editor.Model.Settings.Data, editor.Model.Settings.Get("apiKey"), id));
-                    if (project.VideoAnalysisProvider is null or "default")
-                        foreach (var (task, title) in ProviderRouting.Tasks.Take(3))
-                        {
-                            var name = ProviderRouting.AnalysisLabel(editor.Model.Settings.Data, project, task);
-                            if (name.EndsWith(" (task override)", StringComparison.Ordinal))
-                                Row(providers, title, ProviderDisplay.Marked(name), name);
-                        }
-                }
+            if (providers.Children.Count > 0)
                 body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "AI Processing", Content = providers,
                     IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
-            }
-            // The editor can be opening or closing while this project-scoped window is visible.
-            if (string.Equals(editor.Model.Project?.Folder, folder, StringComparison.OrdinalIgnoreCase))
+            if (editorMatches)
                 body.Children.Add(editor.ProjectLanguageSettingsPanel(editingLanguages,
-                    enabled => { editingLanguages = enabled; Rebuild(); },
-                    () => { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }));
+                    enabled => { editingLanguages = enabled; Rebuild(); }, ReloadProject));
             var details = new StackPanel { Spacing = 8 };
             var info = new ProjectVideoInformation(project);
             Row(details, "Name", project.Name);

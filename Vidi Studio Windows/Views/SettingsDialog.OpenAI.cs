@@ -94,7 +94,7 @@ public sealed partial class SettingsDialog
     }
 
 #if DEBUG
-    internal void VerifyProjectVideoProvider(bool youtube)
+    internal async Task VerifyProjectVideoProviderAsync(bool youtube, string folder)
     {
         static IEnumerable<FrameworkElement> Controls(DependencyObject node)
         {
@@ -107,14 +107,43 @@ public sealed partial class SettingsDialog
         var picker = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "project-video-provider");
         var text = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "youtube-video-provider");
         var language = controls.OfType<ComboBox>().Single(control => AutomationProperties.GetAutomationId(control) == "settings-project-language");
-        if ((picker ?? text) is not FrameworkElement provider ||
+        var processing = controls.OfType<Expander>().Single(group => Equals(group.Header, "AI Processing"));
+        var rows = ((StackPanel)processing.Content).Children.OfType<Grid>().ToArray();
+        if ((picker ?? text) is not FrameworkElement provider || rows.Length < 2 ||
+            !Controls(rows[0]).Contains(provider) || !Controls(rows[1]).Contains(language) ||
+            !processing.IsExpanded || !language.IsEnabled || language.ContextFlyout is not MenuFlyout ||
+            AutomationProperties.GetName(language) != "Project Language" ||
             provider.TransformToVisual(layout).TransformPoint(new()).Y >= language.TransformToVisual(layout).TransformPoint(new()).Y)
-            throw new InvalidOperationException("Project Settings must put the provider above the language.");
+            throw new InvalidOperationException("Project Language must be enabled directly below the provider in AI Processing.");
+        var project = Models.StudioProject.Load(folder);
+        var expected = Models.OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(model.Settings.Data, project))
+            .Select(option => option.Id).Append(project.SelectedLanguage).ToHashSet();
+        if (!expected.SetEquals(language.Items.Cast<Models.OutputLanguage>().Select(option => option.Id)))
+            throw new InvalidOperationException("The direct language picker must use the provider's choices plus the current language.");
+        async Task SelectAsync(string code)
+        {
+            layout.UpdateLayout();
+            var languagePicker = Controls(currentSectionPanel!).OfType<ComboBox>().Single(control =>
+                AutomationProperties.GetAutomationId(control) == "settings-project-language");
+            languagePicker.SelectedItem = languagePicker.Items.Cast<Models.OutputLanguage>().Single(option => option.Id == code);
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                if (!model.Busy && Models.StudioProject.Load(folder).SelectedLanguage == code) return;
+                await Task.Delay(25);
+            }
+            throw new InvalidOperationException("The direct Project Language picker did not save the choice.");
+        }
+        async Task ExerciseSelectionAsync()
+        {
+            await SelectAsync(project.SelectedLanguage == "en" ? "auto" : "en");
+            await SelectAsync(project.SelectedLanguage);
+        }
         if (youtube)
         {
             if (picker != null || text is not TextBlock { Text: "Gemini", ContextFlyout: null } ||
                 text.ActualWidth < 1 || text.ActualHeight < 1 || AutomationProperties.GetName(text) != "Video analysis provider, Gemini")
                 throw new InvalidOperationException($"YouTube provider error. Picker {picker != null}, text {(text as TextBlock)?.Text}, dimensions {text?.ActualWidth} x {text?.ActualHeight}, menu {text?.ContextFlyout?.GetType().Name}, label {(text == null ? "absent" : AutomationProperties.GetName(text))}.");
+            await ExerciseSelectionAsync();
             return;
         }
         if (text != null || picker is not ProviderComboBox field)
@@ -125,6 +154,7 @@ public sealed partial class SettingsDialog
             field.ContextFlyout is not MenuFlyout menu || menu.Items.Count != 3 ||
             menu.Items.Any(item => item is not ToggleMenuFlyoutItem { Icon: not null }))
             throw new InvalidOperationException("Project provider did not inherit settings or expose its three choices.");
+        await ExerciseSelectionAsync();
     }
 
     // Use the actual settings, native controls, and keyboard paths. Requires no API call.

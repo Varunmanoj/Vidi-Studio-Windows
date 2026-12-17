@@ -296,41 +296,39 @@ public sealed partial class MainWindow
             settingsChanged?.Invoke();
         }
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "Language and Saved Results", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var generationChoices = editing && settingsContext
-            ? OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project)).Select(language => language.Id).ToHashSet()
-            : null;
-        var choices = OutputLanguage.Options
-            .Where(v => editing
-                ? generationChoices == null || generationChoices.Contains(v.Id) || v.Id == project.SelectedLanguage
-                : project.AvailableViewingLanguages.Contains(v.Id))
-            .Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
-        if (!editing && !choices.Any(v => v.Id == project.SelectedLanguage)) choices.Insert(0, new OutputLanguage("unavailable", "No saved content selected"));
-        var language = new ComboBox { Header = editing ? "Edit Project Language" : "View Project Language", ItemsSource = choices, DisplayMemberPath = "Title", SelectedItem = choices.FirstOrDefault(v => v.Id == project.SelectedLanguage) ?? choices.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(language, editing ? "Edit Project Language" : "View Project Language");
-        if (settingsContext)
+        panel.Children.Add(new TextBlock { Text = settingsContext ? "Saved Results" : "Language and Saved Results", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (!settingsContext)
         {
-            AutomationProperties.SetAutomationId(language, "settings-project-language");
-            Views.SettingsDialog.AttachLanguageChoices(language);
-        }
-        Register(language, false);
-        language.SelectionChanged += async (_, _) => {
-            if (language.SelectedItem is OutputLanguage value && value.Id != "unavailable" && value.Id != project.SelectedLanguage) {
-                StopSegmentPreview(); narrationPlayer.Pause(); readback.Stop();
-                await Run("select-language", new[] { "--language", value.Id });
-            }
-        };
-        if (!editing && project.AvailableViewingLanguages.Count == 0) language.IsEnabled = false;
-        panel.Children.Add(language);
-        if (!settingsContext) {
+            var choices = OutputLanguage.Options.Where(v => editing || project.AvailableViewingLanguages.Contains(v.Id))
+                .Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
+            if (!editing && !choices.Any(v => v.Id == project.SelectedLanguage))
+                choices.Insert(0, new OutputLanguage("unavailable", "No saved content selected"));
+            var language = new ComboBox { Header = editing ? "Edit Project Language" : "View Project Language", ItemsSource = choices, DisplayMemberPath = "Title", SelectedItem = choices.FirstOrDefault(v => v.Id == project.SelectedLanguage) ?? choices.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(language, editing ? "Edit Project Language" : "View Project Language");
+            Register(language, false);
+            language.SelectionChanged += async (_, _) => {
+                if (language.SelectedItem is OutputLanguage value && value.Id != "unavailable" && value.Id != project.SelectedLanguage)
+                    await Run("select-language", new[] { "--language", value.Id });
+            };
+            if (!editing && project.AvailableViewingLanguages.Count == 0) language.IsEnabled = false;
+            panel.Children.Add(language);
             var copyAll = new Button { Content = CurrentSectionCopyTitle, IsEnabled = CanCopyLanguageResults };
             ToolTipService.SetToolTip(copyAll, copyAll.Content);
             copyAll.Click += async (_, _) => await RunDesktopCommandAsync("copy-to", copyCurrentSectionOnly: true); panel.Children.Add(copyAll);
         }
         if (settingsContext) {
-            var edit = new Button { Content = editing ? "Finish Editing Languages" : "Edit Languages", IsEnabled = !Model.Busy && !HasUnsavedLanguageSummary };
+            var edit = new Button { Content = editing ? "Finish Editing Result Languages" : "Edit Result Languages", IsEnabled = !Model.Busy && !HasUnsavedLanguageSummary };
             ToolTipService.SetToolTip(edit, edit.Content);
-            edit.Click += (_, _) => setSettingsEditing?.Invoke(!editing); panel.Children.Add(edit);
+            void ToggleEditing() { if (edit.IsEnabled) setSettingsEditing?.Invoke(!editing); }
+            edit.Click += (_, _) => ToggleEditing();
+            var menu = Views.MenuAccessKeys.Create();
+            var option = new MenuFlyoutItem { Text = (string)edit.Content,
+                Icon = Views.MenuIcons.Create("Project Language") };
+            option.Click += (_, _) => ToggleEditing();
+            menu.Opening += (_, _) => option.IsEnabled = edit.IsEnabled;
+            menu.Items.Add(option);
+            edit.ContextFlyout = menu;
+            panel.Children.Add(edit);
         } else if (Section.SelectedIndex is 0 or 1 or 2 or 3) {
             var edit = new Button { Content = DesktopCommandTitle("segment-edit-mode"), Tag = "segment-edit-mode" };
             edit.Click += async (_, _) => await RunDesktopCommandAsync("segment-edit-mode");

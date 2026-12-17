@@ -20,6 +20,19 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_provider_precedes_generation_languages_in_both_settings_windows(self):
+        for path, marker in (
+            ('Mac/OpenAISettings.swift', 'defaultLanguagePicker(forYouTube: false)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'refreshLanguages = BuildOutputLanguages(providers);'),
+            ('Mac/ProjectSourcesSettingsView.swift', 'generationOptions: appSettings.generationLanguages(project: project)'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'body.Children.Add(editor.ProjectLanguageSettingsPanel('),
+        ):
+            with self.subTest(path=path):
+                modified = self.source.copy()
+                modified[path] = modified[path].replace(marker, 'removed')
+                with self.assertRaisesRegex(ValueError, 'Provider-aware settings'):
+                    contract.validate(modified)
+
     def test_provider_verification_and_current_segment_history(self):
         for path, token in (
             ('Mac/OpenAISettings.swift', 'APIKeyStatusIcon(symbol: statusSymbol'),
@@ -366,6 +379,17 @@ static class OnlineRequirements {
             self.mutated(path, token, "", "Preserve narration connectivity gating")
         self.mutated("Windows/MainWindow.xaml.cs", "        UpdateProjectIntegrityUi();\n        UpdateDesktopMenuStates();",
                      "        UpdateDesktopMenuStates();", "Refresh narration controls after connectivity changes")
+
+    def test_gemini_project_tools_follow_effective_video_routing(self):
+        for path, token in (
+            ("Mac/KeyboardShortcuts.swift", "showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction"),
+            ("Mac/ContentView.swift", "shortcutActions.showsGeminiVideoTools = studio.settings.showsGeminiVideoTools(project)"),
+            ("Mac/StudioModel.swift", "target.map({ settings.showsGeminiVideoTools($0) }) != true"),
+            ("Windows/MainWindow.Presentation.cs", "ProviderRouting.ShowsGeminiVideoTools(Model.Settings.Data, project) && project.CanManageAnalysisCopy"),
+            ("Windows/MainWindow.Presentation.cs", "PrepareAnalysisButton.IsEnabled = RefreshAnalysisButton.IsEnabled = false;"),
+            ("Windows/ViewModels/StudioViewModel.cs", '"check-video-availability") && !ShowsGeminiVideoTools'),
+        ):
+            self.mutated(path, token, "", "Gemini project tools follow effective video routing")
 
     def test_passive_connectivity_changes_do_not_open_dialogs(self):
         for path, update, warning in (

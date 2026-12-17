@@ -984,8 +984,8 @@ public sealed partial class MainWindow
         }
     }
 
-    private static bool ShowAnalysisCopyAction(StudioProject project) =>
-        project.CanManageAnalysisCopy && (project.AnalysisCopy == null || OriginalExceedsAnalysisCopyLimit(project));
+    private bool ShowAnalysisCopyAction(StudioProject project) =>
+        ProviderRouting.ShowsGeminiVideoTools(Model.Settings.Data, project) && project.CanManageAnalysisCopy && (project.AnalysisCopy == null || OriginalExceedsAnalysisCopyLimit(project));
 
     private static bool OriginalExceedsAnalysisCopyLimit(StudioProject project)
     {
@@ -1043,12 +1043,11 @@ public sealed partial class MainWindow
         UpdateAudioSourcePanel();
         ProjectDetails.Children.Clear(); VideoDetails.Children.Clear(); YouTubeInspectorDetails.Children.Clear(); InspectorExports.Children.Clear();
         YouTubeDetailsSection.Visibility = p.IsYouTube ? Visibility.Visible : Visibility.Collapsed;
-        AICopySection.Visibility = p.CanManageAnalysisCopy ? Visibility.Visible : Visibility.Collapsed;
         AICopyDetails.Children.Clear();
         originalVideoInformationButton = analysisCopyInformationButton = null;
         if (p.AnalysisCopy is { } copy)
         {
-            AddProjectVideoFileRow(AICopyDetails, p, copy.Path, isCopy: true, label: "AI analysis file", value: copy.Path);
+            AddProjectVideoFileRow(AICopyDetails, p, copy.Path, isCopy: true, label: "Smaller video file", value: copy.Path);
             AddInfo(AICopyDetails, "AI copy size", FormatInspectorFileSize(copy.Size));
             AddInfo(AICopyDetails, "AI copy resolution", $"{copy.Width} × {copy.Height}");
             AddInfo(AICopyDetails, "AI copy duration", NarrationTimeFormat.ProjectDuration(copy.Duration), NarrationTimeFormat.SpokenProjectDuration(copy.Duration));
@@ -1183,10 +1182,14 @@ public sealed partial class MainWindow
     private void UpdateAvailability()
     {
         if (Model.Project is not { } p) return;
-        bool vertex = Model.Settings.Get("aiProvider") == "vertex";
-        var usesFiles = !vertex && !p.IsYouTube && ProviderRouting.UsesGeminiVideo(Model.Settings.Data, p);
-        GeminiAvailabilitySection.Visibility = usesFiles ? Visibility.Visible : Visibility.Collapsed;
-        if (!usesFiles) return;
+        AICopySection.Visibility = p.AnalysisCopy != null || ShowAnalysisCopyAction(p) ? Visibility.Visible : Visibility.Collapsed;
+        GeminiAvailabilitySection.Visibility = Model.ShowsGeminiVideoTools ? Visibility.Visible : Visibility.Collapsed;
+        if (!Model.ShowsGeminiVideoTools)
+        {
+            PrepareAnalysisButton.Visibility = RefreshAnalysisButton.Visibility = Visibility.Collapsed;
+            PrepareAnalysisButton.IsEnabled = RefreshAnalysisButton.IsEnabled = false;
+            return;
+        }
         JsonElement state = default;
         var saved = p.Extra?.TryGetValue("geminiVideo", out state) == true && state.ValueKind == JsonValueKind.Object;
         var status = saved && state.TryGetProperty("state", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() : null;

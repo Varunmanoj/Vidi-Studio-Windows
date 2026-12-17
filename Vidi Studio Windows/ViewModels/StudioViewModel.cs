@@ -160,9 +160,9 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         "sarvam" => !string.IsNullOrWhiteSpace(Settings.Get("sarvamApiKey")) && Settings.Get("sarvamKeyStatus") != "invalid" && ConnectivityService.Shared.Available(OnlineService.Sarvam),
         _ => true
     });
-    internal bool CanUseGeminiFiles => Project is { IsYouTube: false } &&
-        ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any() &&
-        ProviderRouting.UsesGeminiVideo(Settings.Data, Project);
+    internal bool ShowsGeminiVideoTools => Project is { } project && ProviderRouting.ShowsGeminiVideoTools(Settings.Data, project);
+    internal bool CanUseGeminiFiles => ShowsGeminiVideoTools &&
+        ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any();
     public bool CanUseTextAI => CanUseAIForProject(Project, "rewrite-cue");
     public bool CanUseAI => CanUseAIForProject(Project, "analyze");
     public bool CanUse(string command) => command is "prepare-analysis-video" or "check-video-availability"
@@ -786,6 +786,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     {
         if (Busy || regenerationPromptOpen) return new();
         if (needsProject && Project == null) { Status = "Open a project first."; return new(); }
+        if (command is ("regenerate-ai-copy" or "prepare-analysis-video" or "check-video-availability") && !ShowsGeminiVideoTools)
+            return new();
         if (needsProject && Project is { } requestedProject && StudioProject.GenerationResultKind(command) != null)
         {
             var arguments = extra?.ToArray() ?? Array.Empty<string>();

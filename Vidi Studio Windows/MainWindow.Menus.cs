@@ -979,7 +979,7 @@ public sealed partial class MainWindow
             case "reveal-ai-copy-file": return p.AnalysisCopy is { } copy && ProjectVideoFile(p, copy.Path, isCopy: true) != null;
             case "play-original-video": return Model.Idle && p.AnalysisCopy != null && p.HasLocalSource;
             case "play-smaller-ai-copy": return Model.Idle && p.HasAnalysisCopyFile;
-            case "regenerate-ai-copy": return Model.Idle && p.CanManageAnalysisCopy && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;
+            case "regenerate-ai-copy": return Model.Idle && ShowAnalysisCopyAction(p) && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;
             case "use-youtube-player": case "use-local-video-player": return p.CanChooseYouTubePlayer && CanChangeYouTubePlayback(p);
             case "choose-playback-video": return CanChooseYouTubePlaybackVideo(p);
             case "remove-playback-video": return p.YouTubePlaybackVideo != null && CanChangeYouTubePlayback(p);

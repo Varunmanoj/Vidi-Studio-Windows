@@ -1,3 +1,14 @@
+## 2026-12-17 — 1.0.530 provider tools and project languages
+
+The local inspector, Project menu and player menus show Gemini preparation, upload status, and smaller-copy creation or regeneration when a local video task uses Gemini. The command handler applies the same guard. Existing copies remain usable for playback.
+
+AI Settings and Project Settings show the video provider before the language controls. New local and YouTube projects have separate language defaults. The local picker uses the languages common to its three video tasks, including task overrides. YouTube uses Gemini. A provider change preserves the project’s current language and saved results.
+
+- The paired Windows checkout passed 180 tests for language defaults, saved project compatibility, desktop menus, layout and processing guards. The native Windows ARM64 build passed the shared version and layout gates.
+- On the installed ARM64 candidate, the native Settings suite verified provider and language order, menu access, source isolation, light and dark appearance, and compact layouts. The local and YouTube project settings, Gemini-only actions, and retained smaller-copy playback passed the native project suite. The provider-history suite opened 20 earlier projects without changing their manifests and verified saved attribution across all five editor tabs.
+- Both ARM64 and x64 release MSIX files passed package inspection. The ARM64 release-mode app replaced the test build, opened from its single Start entry, and passed 20 installed-engine compatibility and import checks. Native execution was on ARM64.
+- The related website guide was verified locally on the feature branch.
+
 ## 2026-12-16 — 1.0.529 narration availability when offline
 
 Narration now uses the effective engine and that provider's live connection. All, changed, selected and single-segment operations share the availability check. On Windows, connectivity changes also refresh selected-segment and missing-file repair controls immediately. The Narration picker and its context menu keep unavailable online engines visible and disabled. The saved choice is preserved. Local engines and saved audio remain usable offline.

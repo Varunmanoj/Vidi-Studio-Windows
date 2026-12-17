@@ -297,10 +297,22 @@ public sealed partial class MainWindow
         }
         var panel = new StackPanel { Spacing = 8 };
         panel.Children.Add(new TextBlock { Text = "Language and Saved Results", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var choices = OutputLanguage.Options.Where(v => editing || project.AvailableViewingLanguages.Contains(v.Id)).Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
+        var generationChoices = editing && settingsContext
+            ? OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project)).Select(language => language.Id).ToHashSet()
+            : null;
+        var choices = OutputLanguage.Options
+            .Where(v => editing
+                ? generationChoices == null || generationChoices.Contains(v.Id) || v.Id == project.SelectedLanguage
+                : project.AvailableViewingLanguages.Contains(v.Id))
+            .Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
         if (!editing && !choices.Any(v => v.Id == project.SelectedLanguage)) choices.Insert(0, new OutputLanguage("unavailable", "No saved content selected"));
         var language = new ComboBox { Header = editing ? "Edit Project Language" : "View Project Language", ItemsSource = choices, DisplayMemberPath = "Title", SelectedItem = choices.FirstOrDefault(v => v.Id == project.SelectedLanguage) ?? choices.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(language, editing ? "Edit Project Language" : "View Project Language");
+        if (settingsContext)
+        {
+            AutomationProperties.SetAutomationId(language, "settings-project-language");
+            Views.SettingsDialog.AttachLanguageChoices(language);
+        }
         Register(language, false);
         language.SelectionChanged += async (_, _) => {
             if (language.SelectedItem is OutputLanguage value && value.Id != "unavailable" && value.Id != project.SelectedLanguage) {

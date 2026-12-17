@@ -1,3 +1,4 @@
+using Vidi_Studio_Windows.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -94,7 +95,7 @@ public sealed partial class SettingsDialog
     {
         layout.UpdateLayout();
         var cards = SpeechItems<Border>(currentSectionPanel!).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("gemini-section-",StringComparison.Ordinal)).ToArray();
-        var expected = new[] { "language", "connect-to-openai", "local-video-providers" }
+        var expected = new[] { "ai-processing", "connect-to-openai" }
             .Concat(new[] { "openai-·-local-video" })
             .Concat(new[] { "connect-to-gemini", "gemini-files",
             "account-plan", "local-video", "youtube-video", "advanced" }).Select(id => "gemini-section-" + id);
@@ -118,7 +119,8 @@ public sealed partial class SettingsDialog
                 throw new InvalidOperationException("Gemini task and menu names must keep the actual model version.");
         }
         var language = SpeechItems<ComboBox>(currentSectionPanel!).Single(c => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(c) == "gemini-output-language");
-        foreach (var field in modelSelectorRows.Select(r => r.Selector).Append(language)) {
+        var youtubeLanguage = SpeechItems<ComboBox>(currentSectionPanel!).Single(c => AutomationProperties.GetAutomationId(c) == "youtube-output-language");
+        foreach (var field in modelSelectorRows.Select(r => r.Selector).Append(language).Append(youtubeLanguage)) {
             if (field.Header != null || field.Parent is not Grid row) throw new InvalidOperationException("Gemini labels must share aligned rows with their fields.");
             var label = row.Children.OfType<TextBlock>().First();
             var l = label.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point());
@@ -202,22 +204,75 @@ public sealed partial class SettingsDialog
         }
     }
 
-    private void BuildOutputLanguages(StackPanel panel)
+    internal static void AttachLanguageChoices(ComboBox field)
     {
-        var group = AddGeminiGroup(panel, "Language");
-        var legacy = draft["outputLanguages"] as JsonObject;
-        var existing = new[] { "transcript", "summary", "audio_descriptions" }.Select(k => SettingsStore.GetString(legacy?[k], "auto")).Distinct().ToList();
-        var selected = SettingsStore.GetString(draft["defaultOutputLanguage"], existing.Count == 1 ? existing[0] : "auto");
-        var field = new ComboBox { Header = "Default Language for New Projects", DisplayMemberPath = "Title", ItemsSource = Vidi_Studio_Windows.Models.OutputLanguage.Options };
-        field.SelectedItem = Vidi_Studio_Windows.Models.OutputLanguage.Options.FirstOrDefault(v => v.Id == selected);
-        field.SelectionChanged += (_, _) => {
-            if (field.SelectedItem is Vidi_Studio_Windows.Models.OutputLanguage choice) {
-                draft["defaultOutputLanguage"] = choice.Id;
+        var menu = MenuAccessKeys.Create();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var language in field.Items.OfType<OutputLanguage>())
+            {
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = language.Title, Icon = MenuIcons.Create("Project Language"),
+                    IsChecked = Equals(field.SelectedItem, language), IsEnabled = field.IsEnabled
+                };
+                item.Click += (_, _) =>
+                {
+                    if (field.IsEnabled && field.Items.Contains(language)) field.SelectedItem = language;
+                };
+                menu.Items.Add(item);
             }
         };
-        field.Header = null; field.Width = 280;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(field,"gemini-output-language");
-        AddGeminiRow(group,"Default Language for New Projects",field);
+        field.ContextFlyout = menu;
+    }
+
+    private Action BuildOutputLanguages(StackPanel group)
+    {
+        string StoredLocalLanguage()
+        {
+            var legacy = draft["outputLanguages"] as JsonObject;
+            var existing = ProviderRouting.ForCommand("analyze").Select(task => SettingsStore.GetString(legacy?[task], "auto"))
+                .Distinct().ToArray();
+            return SettingsStore.GetString(draft["defaultOutputLanguage"], existing.Length == 1 ? existing[0] : "auto");
+        }
+        bool updating = false;
+        ComboBox BuildPicker(string title, string id, Action<string> apply)
+        {
+            var field = new ComboBox { DisplayMemberPath = "Title", Width = 280 };
+            AutomationProperties.SetAutomationId(field, id);
+            AutomationProperties.SetName(field, title);
+            field.SelectionChanged += (_, _) =>
+            {
+                if (!updating && field.SelectedItem is OutputLanguage choice) apply(choice.Id);
+            };
+            AttachLanguageChoices(field);
+            AddGeminiRow(group, title, field);
+            return field;
+        }
+        var local = BuildPicker("Default Language for New Local Projects", "gemini-output-language", id =>
+        {
+            draft["defaultYouTubeOutputLanguage"] ??= JsonValue.Create(StoredLocalLanguage());
+            draft["defaultOutputLanguage"] = id;
+        });
+        var youtube = BuildPicker("Default Language for New YouTube Projects", "youtube-output-language",
+            id => draft["defaultYouTubeOutputLanguage"] = id);
+        void Refresh()
+        {
+            updating = true;
+            try
+            {
+                var localChoices = OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(draft));
+                local.ItemsSource = localChoices;
+                local.SelectedItem = localChoices.FirstOrDefault(language => language.Id == StoredLocalLanguage()) ?? localChoices[0];
+                youtube.ItemsSource = OutputLanguage.Options;
+                var youtubeLanguage = SettingsStore.GetString(draft["defaultYouTubeOutputLanguage"], StoredLocalLanguage());
+                youtube.SelectedItem = OutputLanguage.Options.FirstOrDefault(language => language.Id == youtubeLanguage) ?? OutputLanguage.Options[0];
+            }
+            finally { updating = false; }
+        }
+        Refresh();
+        return Refresh;
     }
 
     private void BuildGemini(StackPanel panel, bool vertexVerified = false, string vertexMessage = "")
@@ -234,7 +289,6 @@ public sealed partial class SettingsDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(titleCard,"gemini-title-card");
         panel.Children.Add(titleCard);
 
-        BuildOutputLanguages(panel);
         BuildOpenAI(panel);
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 

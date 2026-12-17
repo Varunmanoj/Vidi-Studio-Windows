@@ -365,6 +365,7 @@
     "summary": "auto",
     "audio_descriptions": "auto"
   },
+  "openAIOutputLanguageCodes": ["ar", "bg", "bn", "ca", "cs", "de", "el", "en", "es", "fa", "fr", "gu", "he", "hi", "hr", "id", "it", "ja", "ko", "lv", "mr", "ms", "ne", "nl", "pl", "pt", "ro", "ru", "sk", "sr", "sv", "sw", "ta", "te", "th", "tr", "uk", "ur", "vi", "yo", "zh-Hans", "zh-Hant"],
   "outputLanguageOptions": {
     "af": "Afrikaans",
     "sq": "Albanian",

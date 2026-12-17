@@ -3409,7 +3409,7 @@ def write_video_project(args, root, info, video, duration, *, reducing):
         info['format']['filename'] = source
         p['analysisCopy'] = encode_analysis_copy(root, p)
         emit('Saving smaller AI copy', progress=0.97)
-    language_results.migrate(p, language_results.default_language(config()))
+    language_results.migrate(p, language_results.default_language(config(), p))
     atomic_json(root/'metadata/probe.json',info); save(root,p)
     if not reducing and not getattr(args, 'openai_original', False): emit('Project imported',project=str(root))
     with project_lock(root):

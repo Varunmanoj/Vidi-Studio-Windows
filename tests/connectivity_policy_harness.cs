@@ -21,6 +21,35 @@ class Program {
     if (!ProviderRouting.CanSelect(disconnected, "", "windows-core", "tts_audio")
         || !ProviderRouting.CanSelect(disconnected, "", "piper", "tts_audio"))
         throw new Exception("No API key is required for local narration");
+    var localTools = new StudioProject { SourceType = "local" };
+    var toolsSettings = new JsonObject();
+    if (!ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("A legacy project must inherit Gemini.");
+    toolsSettings["localAIProvider"] = "openai";
+    toolsSettings["localProviderOverrides"] = new JsonObject { ["screen_text"] = "gemini-developer" };
+    if (ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("The on-screen text override must not expose Gemini video preparation.");
+    toolsSettings["localProviderOverrides"]!["summary"] = "gemini-developer";
+    if (!ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("A Gemini summary override still uses Gemini video preparation.");
+    localTools.VideoAnalysisProvider = "openai";
+    if (ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("A pinned OpenAI project must hide Gemini preparation.");
+    localTools.VideoAnalysisProvider = "gemini-developer";
+    if (!ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("A pinned Gemini project must expose Gemini preparation.");
+    if (!ProviderRouting.UsesOpenAIForOutputLanguage(toolsSettings) ||
+        ProviderRouting.UsesOpenAIForOutputLanguage(toolsSettings, localTools))
+        throw new Exception("The OpenAI app default must narrow new local choices, while a pinned Gemini project uses the Gemini catalog.");
+    toolsSettings["localAIProvider"] = "gemini-developer";
+    toolsSettings["localProviderOverrides"]!["summary"] = "openai";
+    if (!ProviderRouting.UsesOpenAIForOutputLanguage(toolsSettings))
+        throw new Exception("A mixed video pipeline must use common languages.");
+    localTools.SourceType = "youtube";
+    if (ProviderRouting.UsesOpenAIForOutputLanguage(toolsSettings, localTools))
+        throw new Exception("YouTube language options must follow Gemini.");
+    if (ProviderRouting.ShowsGeminiVideoTools(toolsSettings, localTools))
+        throw new Exception("YouTube does not use local preparation.");
     var configured = new[] { AiConnection.Developer, AiConnection.GoogleSignIn, AiConnection.Express };
     bool Ready(AiConnection candidate, AiConnection active) => OnlineRequirements.Usable(candidate, active, true, false);
     if (Array.Exists(configured, c => Ready(c, AiConnection.GoogleSignIn))) throw new Exception("Disabled Vertex must block all fallback credentials");

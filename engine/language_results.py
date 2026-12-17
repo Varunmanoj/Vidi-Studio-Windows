@@ -13,6 +13,7 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import output_languages
+import provider_policy
 import import_assets
 import processing_history
 
@@ -153,12 +154,22 @@ def language(code):
     return code
 
 
-def default_language(cfg):
-    if cfg.get('defaultOutputLanguage') is not None:
-        return language(cfg['defaultOutputLanguage'])
-    choices = cfg.get('outputLanguages') or {}
-    values = {choices.get(k, 'auto') for k in ('transcript', 'summary', 'audio_descriptions')}
-    return language(next(iter(values))) if len(values) == 1 else 'auto'
+def default_language(cfg, project=None):
+    project = project or {}
+    youtube = project.get('sourceType') == 'youtube' or project.get('youtubeURL') or project.get('youtubeVideoID')
+    code = cfg.get('defaultYouTubeOutputLanguage') if youtube else None
+    if code is None:
+        code = cfg.get('defaultOutputLanguage')
+    if code is None:
+        choices = cfg.get('outputLanguages') or {}
+        values = {choices.get(k, 'auto') for k in ('transcript', 'summary', 'audio_descriptions')}
+        code = next(iter(values)) if len(values) == 1 else 'auto'
+    if code not in output_languages.options():
+        return 'auto'
+    if any(provider_policy.provider(cfg, task, project) == provider_policy.OPENAI
+           for task in ('transcript', 'summary', 'audio_descriptions')):
+        return code if code in output_languages.openai_codes() else 'auto'
+    return code
 
 
 def payload(p, kind):

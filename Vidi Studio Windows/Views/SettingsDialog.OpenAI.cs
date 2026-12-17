@@ -106,6 +106,10 @@ public sealed partial class SettingsDialog
         var controls = Controls(currentSectionPanel!).ToArray();
         var picker = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "project-video-provider");
         var text = controls.SingleOrDefault(control => AutomationProperties.GetAutomationId(control) == "youtube-video-provider");
+        var language = controls.OfType<ComboBox>().Single(control => AutomationProperties.GetAutomationId(control) == "settings-project-language");
+        if ((picker ?? text) is not FrameworkElement provider ||
+            provider.TransformToVisual(layout).TransformPoint(new()).Y >= language.TransformToVisual(layout).TransformPoint(new()).Y)
+            throw new InvalidOperationException("Project Settings must put the provider above the language.");
         if (youtube)
         {
             if (picker != null || text is not TextBlock { Text: "Gemini", ContextFlyout: null } ||
@@ -208,6 +212,17 @@ public sealed partial class SettingsDialog
         if (providerPicker.TransformToVisual(layout).TransformPoint(new()).Y >=
             Picker("local-provider-transcript").TransformToVisual(layout).TransformPoint(new()).Y)
             throw new InvalidOperationException("Provider controls are rendered out of order.");
+        var localLanguage = Picker("gemini-output-language");
+        var youtubeLanguage = Picker("youtube-output-language");
+        if (Picker("local-provider-text_rewrite").TransformToVisual(layout).TransformPoint(new()).Y >=
+            localLanguage.TransformToVisual(layout).TransformPoint(new()).Y ||
+            localLanguage.TransformToVisual(layout).TransformPoint(new()).Y >= youtubeLanguage.TransformToVisual(layout).TransformPoint(new()).Y)
+            throw new InvalidOperationException("The default language rows must follow the provider controls.");
+        if (!localLanguage.Items.Cast<Models.OutputLanguage>().SequenceEqual(
+                Models.OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(draft))) ||
+            !youtubeLanguage.Items.Cast<Models.OutputLanguage>().SequenceEqual(Models.OutputLanguage.Options) ||
+            localLanguage.ContextFlyout is not MenuFlyout || youtubeLanguage.ContextFlyout is not MenuFlyout)
+            throw new InvalidOperationException("The local and YouTube language pickers must use their own catalog and context menu.");
         foreach (var (id, _) in ProviderRouting.Tasks)
         {
             var taskPicker = Picker("local-provider-" + id);
@@ -398,6 +413,33 @@ public sealed partial class SettingsDialog
     private bool checkingOpenAI;
     private void BuildOpenAI(StackPanel panel)
     {
+        var providers = AddGeminiGroup(panel, "AI Processing");
+        AIChoice[] names = [new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
+        var providerFields = new List<ProviderComboBox>();
+        void RefreshProviders() { foreach (var picker in providerFields) picker.RefreshChoices(); }
+        Action refreshLanguages = () => { };
+        draft["localProviderOverrides"] ??= new JsonObject();
+        var overrides = draft["localProviderOverrides"]!.AsObject();
+        var taskRows = new StackPanel();
+        providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
+            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
+            id => { draft["localAIProvider"] = id; BuildTaskChoices(); RefreshProviders(); refreshLanguages(); }, canSelect: id => CanSelectProvider(id)));
+        providers.Children.Add(GeminiRowDivider());
+        providers.Children.Add(taskRows);
+        void BuildTaskChoices()
+        {
+            taskRows.Children.Clear();
+            providerFields.RemoveRange(1, providerFields.Count - 1);
+            foreach (var (task, label) in ProviderRouting.Tasks)
+                providerFields.Add(ProviderChoice(taskRows, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
+                    names.Prepend(new AIChoice("default", ProviderRouting.DefaultName(draft))), id => {
+                        if (id == "default") overrides.Remove(task); else overrides[task] = id;
+                        refreshLanguages();
+                    }, canSelect: id => CanSelectProvider(id, task)));
+        }
+        BuildTaskChoices();
+        refreshLanguages = BuildOutputLanguages(providers);
+
         var group = AddGeminiGroup(panel, "Connect to OpenAI");
         var keyRow = new Grid { ColumnSpacing = 8 };
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -434,30 +476,6 @@ public sealed partial class SettingsDialog
         SpeechActionsRow(group, "openai-key-actions", check, site);
         var failure = new TextBlock { Visibility = Visibility.Collapsed, TextWrapping = TextWrapping.Wrap };
         group.Children.Add(failure);
-
-        var providers = AddGeminiGroup(panel, "Local video providers");
-        AIChoice[] names = [new("gemini-developer", "Gemini"), new("openai", "OpenAI")];
-        var providerFields = new List<ProviderComboBox>();
-        void RefreshProviders() { foreach (var picker in providerFields) picker.RefreshChoices(); }
-        draft["localProviderOverrides"] ??= new JsonObject();
-        var overrides = draft["localProviderOverrides"]!.AsObject();
-        var taskRows = new StackPanel();
-        providerFields.Add(ProviderChoice(providers, "Default provider", "local-ai-provider",
-            SettingsStore.GetString(draft["localAIProvider"], "gemini-developer"), names,
-            id => { draft["localAIProvider"] = id; BuildTaskChoices(); RefreshProviders(); }, canSelect: id => CanSelectProvider(id)));
-        providers.Children.Add(GeminiRowDivider());
-        providers.Children.Add(taskRows);
-        void BuildTaskChoices()
-        {
-            taskRows.Children.Clear();
-            providerFields.RemoveRange(1, providerFields.Count - 1);
-            foreach (var (task, label) in ProviderRouting.Tasks)
-                providerFields.Add(ProviderChoice(taskRows, label, "local-provider-" + task, SettingsStore.GetString(overrides[task], "default"),
-                    names.Prepend(new AIChoice("default", ProviderRouting.DefaultName(draft))), id => {
-                        if (id == "default") overrides.Remove(task); else overrides[task] = id;
-                    }, canSelect: id => CanSelectProvider(id, task)));
-        }
-        BuildTaskChoices();
 
         var models = new StackPanel { Spacing = 12 };
         panel.Children.Add(models);

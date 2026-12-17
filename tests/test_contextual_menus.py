@@ -80,10 +80,11 @@ enum OnlineRequirements {
 }
 struct Choices {
     var localAIProvider = "gemini-developer"
+    var aiProvider = "developer"
     var localProviderOverrides: [String:String] = [:]
     var openAIModels: [String:String] = [:]
     func openAIChoices(_ task: String) -> [String] { openAIModels[task].map { [$0] } ?? [] }
-""" + function('OpenAISettings.swift', 'func localProvider(') + '\n' + function('ProviderRouting.swift', 'func provider(') + """
+""" + function('OpenAISettings.swift', 'func localProvider(') + '\n' + function('ProviderRouting.swift', 'func provider(') + '\n' + function('ProviderRouting.swift', 'func showsGeminiVideoTools(') + '\n' + function('ProviderRouting.swift', 'func usesGeminiVideo(') + """
 }
 struct Policy {
     let verifiedGeminiKey, openAIReady: Bool
@@ -92,6 +93,20 @@ struct Policy {
 """ + function('OpenAISettings.swift', 'func canSelectProvider(') + '\n' + function('ProviderRouting.swift', 'func openAIAvailable(') + '\n' + function('ProviderRouting.swift', 'func readyForAI(') + """
 }
 let local = StudioProject(), youtube = StudioProject(sourceType: "youtube")
+var inherited = Choices(), pinned = local
+precondition(inherited.showsGeminiVideoTools(local))
+inherited.localAIProvider = "openai"
+precondition(!inherited.showsGeminiVideoTools(local))
+inherited.localProviderOverrides["screen_text"] = "gemini-developer"
+precondition(!inherited.showsGeminiVideoTools(local))
+inherited.localProviderOverrides["summary"] = "gemini-developer"
+precondition(inherited.showsGeminiVideoTools(local))
+pinned.videoAnalysisProvider = "openai"
+precondition(!inherited.showsGeminiVideoTools(pinned))
+pinned.videoAnalysisProvider = "gemini-developer"
+inherited.localProviderOverrides = [:]
+precondition(inherited.showsGeminiVideoTools(pinned))
+precondition(!inherited.showsGeminiVideoTools(youtube))
 let routes = ["transcribe":"transcript", "reanalyze-transcript-segment":"transcript",
               "generate-summary":"summary", "generate-ad-cues":"audio_descriptions",
               "reanalyze-segment":"audio_descriptions", "capture-frame":"screen_text",
@@ -294,6 +309,19 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     actions.run("segment-one-edit"); precondition(calls.last == "latest:segment-one-edit")
     actions.selectedSegmentCount = 2
     precondition(menuChanges.count == 1, "A real selection change must still invalidate menu availability")
+    var oversized = StudioProject()
+    oversized.showsAnalysisCopyAction = true
+    oversized.originalExceedsAnalysisCopyLimit = true
+    actions.resultProject = oversized
+    actions.handler = { calls.append($0) }
+    for usesGemini in [false, true, false] {
+        actions.showsGeminiVideoTools = usesGemini
+        calls = []
+        precondition(actions.isCommandVisible("regenerate-ai-copy") == usesGemini)
+        precondition(actions.canRun("regenerate-ai-copy") == usesGemini)
+        actions.run("regenerate-ai-copy")
+        precondition(calls == (usesGemini ? ["regenerate-ai-copy"] : []))
+    }
     print("PASS: all tabs, both source types, hidden dispatch rejection, active dispatch and busy guards")
 } }
 """

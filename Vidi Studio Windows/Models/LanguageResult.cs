@@ -169,20 +169,28 @@ public sealed class ExportResultProvenance
 
 public sealed record OutputLanguage(string Id, string Title)
 {
-    public static IReadOnlyList<OutputLanguage> Options { get; } = Load();
+    private static readonly (IReadOnlyList<OutputLanguage> Options, HashSet<string> OpenAICodes) Catalog = Load();
+    public static IReadOnlyList<OutputLanguage> Options => Catalog.Options;
+    internal static IReadOnlyList<OutputLanguage> GenerationOptions(bool requiresOpenAI) => requiresOpenAI
+        ? Options.Where(language => language.Id == "auto" || Catalog.OpenAICodes.Contains(language.Id)).ToArray()
+        : Options;
     public static string Label(string code) => Options.FirstOrDefault(v => v.Id == code)?.Title ?? code;
     public static IReadOnlyList<OutputLanguage> ProjectFilterOptions(IEnumerable<StudioProject> projects) => projects
         .SelectMany(project => project.ProjectFilterLanguageCodes).Distinct()
         .Select(code => new OutputLanguage(code, Label(code)))
         .OrderBy(language => language.Title, StringComparer.CurrentCultureIgnoreCase).ToList();
-    private static IReadOnlyList<OutputLanguage> Load()
+    private static (IReadOnlyList<OutputLanguage>, HashSet<string>) Load()
     {
         var result = new List<OutputLanguage> { new("auto", "Auto") };
+        var openAICodes = new HashSet<string>(StringComparer.Ordinal);
         var path = Path.Combine(AppContext.BaseDirectory, "engine", "ai-defaults.json");
-        if (!File.Exists(path)) return result;
+        if (!File.Exists(path)) return (result, openAICodes);
         using var doc = JsonDocument.Parse(File.ReadAllText(path));
         if (doc.RootElement.TryGetProperty("outputLanguageOptions", out var values))
             result.AddRange(values.EnumerateObject().Select(v => new OutputLanguage(v.Name, v.Value.GetString() ?? v.Name)).OrderBy(v => v.Title, StringComparer.CurrentCultureIgnoreCase));
-        return result;
+        if (doc.RootElement.TryGetProperty("openAIOutputLanguageCodes", out var codes))
+            foreach (var code in codes.EnumerateArray())
+                if (code.GetString() is { } id) openAICodes.Add(id);
+        return (result, openAICodes);
     }
 }

@@ -28,17 +28,26 @@ Select a transcript or description row in Edit mode before opening history for t
 
 1. On Mac press **Command-Comma**. On Windows press **Ctrl-Comma**. Choose **AI**. You can leave Gemini selected everywhere.
 2. To use OpenAI, enter your existing [OpenAI project key](https://platform.openai.com/api-keys) in **Connect to OpenAI**. Choose **Check API Key & Reload Models**. For Gemini use **Connect to Gemini** and a Google AI Studio key. The green check beside each masked key has an accessible verification status. Changing the key clears the check. The trash button asks before removing a key.
-3. Under **Local video providers**, choose **Default provider**. Pick **Use default** or a provider for each task. For example, keep Gemini as the default and select OpenAI for **Transcription**. If a task uses a different service from its input, the service can receive the input text. Connect both providers before a mixed run.
+3. Under **AI Processing**, choose **Default provider**. Pick **Use default** or a provider for each task. For example, keep Gemini as the default and select OpenAI for **Transcription**. If a task uses a different service from its input, the service can receive the input text. Connect both providers before a mixed run.
 4. In **OpenAI · Local video**, select **Quality**. See **OpenAI quality presets for local video** below for the model and level choices.
 5. To set a voice, open **Narration → Video source**. Choose **Local video** or **YouTube video**, then set **Speech engine**, **Model** and **Voice**. For example, choose **OpenAI Voices**, select an available Realtime model and choose Marin. Enter **Sample text** and choose **Play Sample**, then **Stop Sample**. Repeat for the other source. Summary read-aloud stays local.
 
 ## Compare Gemini model choices on Mac and Windows
 
-1. Open **Settings → AI**. Under **Local video providers**, check **Default provider** first and then the five task choices. These preferences belong to this computer.
+1. Open **Settings → AI**. Under **AI Processing**, check **Default provider** first and then the five task choices. These preferences belong to this computer.
 2. Under **Gemini · Local video** or **Gemini · YouTube video**, open the same task on each computer. The groups separate speech transcription, video, on-screen text, rewrites and narration. YouTube also has separate choices for imported audio. The popup and its context menu use the same labels.
 3. Compare version numbers. **Gemini 3.8 Flash** and **Gemini 3.5 Flash-Lite** are examples of numbered choices. The menus omit rolling aliases such as **Gemini Pro Latest**. If an older setting uses an alias, choose a named model when you see **Choose a model**. Saved results keep their original attribution. Each list depends on the verified key, task compatibility and the provider’s catalog. Use **Check API Key & Reload Models** to retry a check.
 4. To deliberately change all eligible Gemini model selections, expand **Advanced** and choose **Use latest available models**. The app selects the highest numeric version available for each task, including YouTube and narration. Ties use the model identifier in alphabetical order. Review the choices before generating because costs may change. This leaves provider defaults, OpenAI presets, saved projects and their recorded models intact.
 5. **Advanced** also contains **API version** and **Video processing**. Read the current API version on the right and use the Video processing picker directly below it. API version is read-only. Choose **Agentic** for model-directed sampling or **Static** for fixed sampling. Use the context menus on the processing control and latest-model button for the same actions.
+
+## Choose a project language
+
+1. In **Settings → AI → AI Processing**, choose the default provider and any task overrides. Then choose **Default Language for New Local Projects**. The picker follows the providers selected for transcription, summaries, and audio descriptions. A mixed setup offers the languages shared by both providers.
+2. Choose **Default Language for New YouTube Projects** separately. It uses the Gemini list. Until you set a separate YouTube default, it starts with your previous default language.
+3. For a single project, open **Open Project Settings…**, check **Video analysis provider** under **AI Processing**, then choose **Edit Languages** under **Language and Saved Results**. Switch to another language or choose **Auto** to follow the source. The project’s current language remains selectable after a provider change, and saved content remains accessible in **View Project Language**.
+4. If a saved global default falls outside the current local choices, new projects begin in **Auto**. Choose a supported language in Settings or pin the project to the provider you want. Imports and saved result labels still use the project’s language.
+
+Vidi Studio uses a curated OpenAI list for named output choices. OpenAI’s model reference describes multilingual support without providing a complete output-language catalog. The curated list draws on public multilingual model examples and evaluations. Gemini keeps its documented text output list. [OpenAI models](https://developers.openai.com/api/docs/models), [OpenAI multilingual model examples](https://openai.com/index/hello-gpt-4o/), [Gemini text languages](https://docs.cloud.google.com/gemini/platform/models/google-models#language_support)
 
 ## OpenAI quality presets for local video
 
@@ -114,7 +123,7 @@ Settings and the inspector show readable names such as **Gemini 3.5 Transcribe**
 
 ## Change just one section
 
-1. In a local project, choose the language and saved version. Set **Video analysis provider** to **Use default** in **Open Project Settings…** before testing individual task overrides. Note the current task choice. In **Settings → AI → Local video providers**, change only **Transcription** or **Audio descriptions**. Confirm the task selection in Settings and close the window.
+1. In a local project, choose the language and saved version. Set **Video analysis provider** to **Use default** in **Open Project Settings…** before testing individual task overrides. Note the current task choice. In **Settings → AI → AI Processing**, change only **Transcription** or **Audio descriptions**. Confirm the task selection in Settings and close the window.
 2. Open the row, or choose **Project → Segments → Re-Analyze a Video Section** with **Command-Option-R** on Mac or **Ctrl-Alt-R** on Windows. Verify the start and end. Add a **Re-analysis hint** if useful. **Read Frame Text** has its own provider.
 3. Choose **Re-Analyze This Segment**. Compare the new range and any adjusted neighbours with the previous saved result. Select each affected row in Edit mode. The author of the text, the timing provider and the voice can differ. Unchanged rows keep their earlier attribution. Regenerate audio for changed text.
 4. In **View**, open **Filter Transcript…**, **Filter Descriptions…** or **Filter AD Transcript…** and choose **Text provider** or **Narration provider**. Choose **Clear Filter** when done. A project may match multiple providers in All Projects.
@@ -141,11 +150,11 @@ Run the following checks in each desktop checkout with the sibling repository pr
 
 ## Check what a project will use
 
-1. In **Settings → AI → Local video providers**, choose a default. In each task menu, **Use default (Gemini)** or **Use default (OpenAI)** names the inherited provider. A sparkle marks Gemini and concentric circles mark OpenAI.
+1. In **Settings → AI → AI Processing**, choose a default. In each task menu, **Use default (Gemini)** or **Use default (OpenAI)** names the inherited provider. A sparkle marks Gemini and concentric circles mark OpenAI.
 2. In **Open Project Settings… → AI Processing**, select **Use default** to follow the app. Any video tasks that use the other provider appear below the picker. Select a specific provider to apply it to all three video tasks.
 3. In the inspector, check **Analysis provider** on each tab. This follows changes in Settings and Project Settings while the project is open. **Created with** reports saved work, even after a provider change.
 4. In **Project Settings → Project and media details**, check the original file name or YouTube video ID and source URL. For local files, compare resolution, frame rate, video format and audio with **Inspector → Video Information**. The inspector also lists video bit rate, color, container and source size where available. An older project can show **Not available** for missing metadata.
-5. For local tasks using Gemini, expand **Gemini Video Analysis Availability**. Choose **Prepare Video for Analysis** to upload the analysis file or **Refresh Status** to check an existing upload. **Read Frame Text** follows the on-screen text choice independently. The Gemini upload section disappears when all three video tasks use OpenAI.
+5. For local tasks using Gemini, expand **Gemini Video Analysis Availability**. Choose **Prepare Video for Analysis** to upload the analysis file or **Refresh Status** to check an existing upload. **Read Frame Text** follows the on-screen text choice independently. The Gemini upload section and the commands to create or regenerate a smaller copy disappear when all three video tasks use OpenAI. Any existing smaller copy remains available for playback.
 6. For a file at or below 2 GB, either provider can use the original without a size warning. For a larger file, follow **Local videos over 2 GB**. A separate **Preview Source** row appears if a smaller copy exists. It identifies playback only.
 
 ## Check the provider for a YouTube project
@@ -157,7 +166,7 @@ Run the following checks in each desktop checkout with the sibling repository pr
 ## Choose a provider for one local project
 
 1. Select the project and choose **Open Project Settings…**. In **AI Processing**, open **Video analysis provider**. The context menu offers the same choices.
-2. Choose **Use default** to follow **Settings → AI → Local video providers**, including per-task choices. Projects without a saved preference use this option automatically. With no global preferences, the default is Gemini.
+2. Choose **Use default** to follow **Settings → AI → AI Processing**, including per-task choices. Projects without a saved preference use this option automatically. With no global preferences, the default is Gemini.
 3. Choose **Gemini** or **OpenAI** to use that provider for this project's transcription, summary, audio descriptions and segment re-analysis. Verify the corresponding key under **Settings → AI** if a provider is disabled. The preference travels with the project. Keys stay on the computer.
 4. Close Settings. Changing providers preserves existing results and their labels. It leaves other projects, text tools, narration and YouTube processing unchanged. Generate or regenerate only the results you want.
 

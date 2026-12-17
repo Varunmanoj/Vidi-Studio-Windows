@@ -400,6 +400,9 @@ public sealed partial class MainWindow
             using (var file = File.OpenWrite(thresholdPath)) file.SetLength(2_000_000_001);
             if (!ShowAnalysisCopyAction(threshold) || !OriginalExceedsAnalysisCopyLimit(threshold))
                 throw new InvalidOperationException("Regeneration must be offered above 2 GB.");
+            threshold.VideoAnalysisProvider = "openai";
+            if (ShowAnalysisCopyAction(threshold))
+                throw new InvalidOperationException("OpenAI projects must hide regeneration even above the Gemini size limit.");
 
             var projectManifest = project.Resolve("project.json");
             const string largeSource = "source/Full-size original.mp4";
@@ -2559,7 +2562,18 @@ public sealed partial class MainWindow
                             if (field.Text != Models.ProviderDisplay.Marked(label) || AutomationProperties.GetName(field) != "Analysis provider: " + label)
                                 throw new InvalidOperationException("Inspector provider stale after change: " + task);
                         }
-                        if ((GeminiAvailabilitySection.Visibility == Visibility.Visible) != ProviderRouting.UsesGeminiVideo(Model.Settings.Data, project)
+                        if (provider == "openai")
+                        {
+                            if (PrepareAnalysisButton.Visibility != Visibility.Collapsed || PrepareAnalysisButton.IsEnabled ||
+                                RefreshAnalysisButton.Visibility != Visibility.Collapsed || RefreshAnalysisButton.IsEnabled ||
+                                InspectorManageAICopyButton.Visibility != Visibility.Collapsed || InspectorManageAICopyButton.IsEnabled ||
+                                CanRunDesktopCommand("regenerate-ai-copy") ||
+                                desktopMenuItems["regenerate-ai-copy"].Any(item => item.Visibility != Visibility.Collapsed || item.IsEnabled))
+                                throw new InvalidOperationException("Gemini-only actions must be hidden and unable to run for OpenAI.");
+                            if (project.AnalysisCopy != null && AICopySection.Visibility != Visibility.Visible)
+                                throw new InvalidOperationException("Provider changes must preserve access to an existing smaller copy.");
+                        }
+                        if ((GeminiAvailabilitySection.Visibility == Visibility.Visible) != ProviderRouting.ShowsGeminiVideoTools(Model.Settings.Data, project)
                             || !historyBefore.SequenceEqual(InspectorAIProcessingRows.Children.OfType<StackPanel>().SelectMany(Values)))
                             throw new InvalidOperationException("Provider change altered history or kept an outdated Gemini status.");
                     }

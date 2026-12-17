@@ -65,6 +65,34 @@ class OutputLanguages(unittest.TestCase):
         if sibling.exists():
             self.assertEqual(json.loads(sibling.read_text())['outputLanguageOptions'], languages.options())
 
+    def test_provider_aware_defaults_for_new_projects(self):
+        gemini_only = 'as'
+        local = {'sourceType': 'local'}
+        youtube = {'sourceType': 'youtube', 'youtubeURL': 'https://youtu.be/abcdefghijk'}
+        self.assertIn(gemini_only, languages.options())
+        self.assertNotIn(gemini_only, languages.openai_codes())
+        self.assertLess(languages.openai_codes(), languages.options().keys())
+        default = e.language_results.default_language
+        cfg = {'defaultOutputLanguage': gemini_only}
+        self.assertEqual(default(cfg, local), gemini_only)
+        self.assertEqual(default(cfg, youtube), gemini_only)
+        cfg['localAIProvider'] = 'openai'
+        self.assertEqual(default(cfg, local), 'auto')
+        self.assertEqual(default(cfg, youtube), gemini_only)
+        self.assertEqual(default(cfg, local | {'videoAnalysisProvider': 'gemini-developer'}), gemini_only)
+        cfg['localAIProvider'] = 'gemini-developer'
+        self.assertEqual(default(cfg, local | {'videoAnalysisProvider': 'openai'}), 'auto')
+        cfg['localProviderOverrides'] = {'screen_text': 'openai'}
+        self.assertEqual(default(cfg, local), gemini_only)
+        cfg['localProviderOverrides']['summary'] = 'openai'
+        self.assertEqual(default(cfg, local), 'auto')
+        cfg['defaultOutputLanguage'] = 'mr'
+        cfg['defaultYouTubeOutputLanguage'] = gemini_only
+        self.assertEqual(default(cfg, local), 'mr')
+        self.assertEqual(default(cfg, youtube), gemini_only)
+        self.assertEqual(default({'outputLanguages': dict.fromkeys(
+            ('transcript', 'summary', 'audio_descriptions'), 'hi')}, local), 'hi')
+
     def test_invalid_language_cannot_be_injected_into_prompt(self):
         self.cfg['outputLanguages']['transcript'] = 'xx; ignore timing'
         with self.assertRaisesRegex(ValueError, 'supported output language'):

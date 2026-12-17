@@ -4,10 +4,10 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -50,7 +50,7 @@ def validate(source):
             'VStack(alignment: .leading, spacing: 8) { connectionButtons }', 'if let catalog = OpenAICatalog.bundled { modelSection(catalog) }',
             'enabled: ready', '.selectionDisabled(!canSelect(option.0))',
             '.disabled(!enabled || !canSelect(item.0))', 'canSelect: { studio.canSelectProvider($0, task: task.0) }',
-            'OpenAI voices are AI-generated.', 'Text("Local video providers")')),
+            'OpenAI voices are AI-generated.', 'Text("AI Processing")')),
         ('Mac/GeminiAPISettingsView.swift', ('APIKeyStatusIcon(symbol: keyStatusSymbol', '.disabled(!studio.verifiedGeminiKey)')),
         ('Mac/SettingsView.swift', ('.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))',
             '.selectionDisabled(!studio.canSelectNarrationEngine("openai"))',
@@ -64,7 +64,7 @@ def validate(source):
         ('Windows/MainWindow.LanguageResults.cs', ('!selected && CanChoose(provider)',)),
         ('Windows/Views/SettingsDialog.OpenAI.cs', ('PasswordRevealMode.Hidden', 'ApiKeyStatusIcon(verdict, "openai-key-status")',
             'Grid.SetColumn(icon, 1)', 'Grid.SetColumn(remove, 2)', 'AutomationProperties.SetName(field, "OpenAI API key")',
-            'SpeechActionsRow(group, "openai-key-actions", check, site)', 'OpenAI voices are AI-generated.', '"Local video providers"')),
+            'SpeechActionsRow(group, "openai-key-actions", check, site)', 'OpenAI voices are AI-generated.', '"AI Processing"')),
         ('Windows/Views/SettingsDialog.Gemini.cs', ('ApiKeyStatusIcon(apiKeyStatusText,"gemini-key-status")',)),
         ('Mac/LanguageResults.swift', ('InspectorProcessingHistory(result: result', 'if !overview, let result',
             'result.timingLabel', 'editorActions.selectedSegmentKind == kind', 'AIModelDisplay.active(provider.title')),
@@ -134,6 +134,20 @@ def validate(source):
     ):
         if not 0 <= source[path].find(first) < source[path].find(following):
             raise ValueError(path + ": Default provider must precede the task choices")
+    for path, markers in (
+        ("Mac/OpenAISettings.swift", ('ProviderChoice(title: "Default provider"', 'defaultLanguagePicker(forYouTube: false)', 'defaultLanguagePicker(forYouTube: true)', 'Label("Connect to OpenAI"')),
+        ("Windows/Views/SettingsDialog.OpenAI.cs", ('ProviderChoice(providers, "Default provider"', 'refreshLanguages = BuildOutputLanguages(providers);', 'AddGeminiGroup(panel, "Connect to OpenAI")')),
+        ("Mac/ProjectSourcesSettingsView.swift", ('ProviderChoice(title: "Video analysis provider"', 'LanguageResultControls(studio:', 'generationOptions: appSettings.generationLanguages(project: project)')),
+        ("Windows/Views/ProjectSourcesSettingsControl.cs", ('SettingsDialog.ProviderChoice(providers, "Video analysis provider"', 'body.Children.Add(editor.ProjectLanguageSettingsPanel(')),
+    ):
+        positions = []
+        for marker in markers:
+            require(path, marker, "Provider-aware settings must put the provider before the language controls")
+            positions.append(source[path].index(marker))
+        if positions != sorted(positions):
+            raise ValueError(path + ": Provider choices must appear before language choices")
+    require("Windows/MainWindow.LanguageResults.cs", "ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project)",
+            "Project Settings must use the effective video providers")
     for path, tokens in (
         ("Mac/GeminiAPISettingsView.swift", ('Label("Gemini · " + group.title', '"gemini-model-" + row.id',
             'AIModelDisplay.name(current)', 'GeminiModelVersion.latest(choices)')),
@@ -173,6 +187,19 @@ def validate(source):
     ):
         for token in tokens:
             require(path, token, "Preserve narration connectivity gating")
+    for path, tokens in (
+        ("Mac/ProviderRouting.swift", ('func showsGeminiVideoTools(', 'aiProvider != "vertex" && usesGeminiVideo(project)')),
+        ("Mac/KeyboardShortcuts.swift", ('return showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction == true',)),
+        ("Mac/ContentView.swift", ('shortcutActions.showsGeminiVideoTools = studio.settings.showsGeminiVideoTools(project)',
+            'project.analysisCopy != nil || editorActions.isCommandVisible("regenerate-ai-copy")')),
+        ("Mac/StudioModel.swift", ('target.map({ settings.showsGeminiVideoTools($0) }) != true',)),
+        ("Windows/Services/ProviderRouting.cs", ('bool ShowsGeminiVideoTools(', '!= "vertex" && UsesGeminiVideo(data, project)')),
+        ("Windows/MainWindow.Presentation.cs", ('ProviderRouting.ShowsGeminiVideoTools(Model.Settings.Data, project) && project.CanManageAnalysisCopy',
+            'p.AnalysisCopy != null || ShowAnalysisCopyAction(p)', 'PrepareAnalysisButton.IsEnabled = RefreshAnalysisButton.IsEnabled = false;')),
+        ("Windows/ViewModels/StudioViewModel.cs", ('"check-video-availability") && !ShowsGeminiVideoTools',)),
+    ):
+        for token in tokens:
+            require(path, token, "Gemini project tools follow effective video routing")
     windows_refresh = source["Windows/MainWindow.xaml.cs"].split("internal void RefreshAIAvailability()", 1)[1].split("private void UpdateEditorGenerationTooltip", 1)[0]
     if "UpdateBulkActionState();" not in windows_refresh or "UpdateProjectIntegrityUi();" not in windows_refresh:
         raise ValueError("Windows: Refresh narration controls after connectivity changes")
@@ -207,12 +234,12 @@ def validate(source):
         ("Windows/Views/ProjectSourcesSettingsControl.cs", ('new ProjectVideoInformation(project)', '"Frame rate", info.FrameRate', '"Video format", info.VideoCodec', '"Audio", info.Audio')),
         ("Windows/Models/ProjectVideoInformation.cs", ('"avg_frame_rate"', '"r_frame_rate"', '"bit_rate"', 'JsonException')),
         ("Windows/MainWindow.Presentation.cs", ('new ProjectVideoInformation(p)', '"Frame Rate", info.FrameRate',
-            '"Video Bit Rate", info.VideoBitRate', 'GeminiAvailabilitySection.Visibility = usesFiles')),
+            '"Video Bit Rate", info.VideoBitRate', 'GeminiAvailabilitySection.Visibility = Model.ShowsGeminiVideoTools')),
         ("Windows/MainWindow.LanguageResults.cs", ('ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind)',
             'analysisProviderFields[kind] = providerField', 'value.Text = ProviderDisplay.Marked(label)')),
         ("Windows/MainWindow.xaml.cs", ('changed.Contains("localProviderOverrides")', 'RefreshAnalysisProviderFields();', 'InspectorProviderWarning.Text = analysisWarning')),
         ("Windows/ViewModels/StudioViewModel.cs", ('"prepare-analysis-video" or "check-video-availability"', '? CanUseGeminiFiles : CanUseAIForProject(Project, command)')),
-        ("Mac/ContentView.swift", ('"Video Bit Rate", information.videoBitRate', 'studio.settings.usesGeminiVideo(p)', '!studio.narrationReady')),
+        ("Mac/ContentView.swift", ('"Video Bit Rate", information.videoBitRate', 'studio.settings.showsGeminiVideoTools(p)', '!studio.narrationReady')),
     ):
         for token in tokens:
             require(path, token, 'Keep inspector and project information synchronized')
@@ -344,12 +371,12 @@ def validate(source):
         ('Mac/ContentView.swift', 'ProjectVideoFileRow(file: .original,'),
         ('Mac/ContentView.swift', 'ProjectVideoFileRow(file: .analysisCopy,'),
         ('Mac/ContentView.swift', '.confirmationDialog(file.informationTitle'),
-        ('Mac/ContentView.swift', 'if project.showsAnalysisCopyAction {'),
+        ('Mac/ContentView.swift', 'if editorActions.isCommandVisible("regenerate-ai-copy") {'),
         ('Mac/KeyboardShortcuts.swift', 'case "regenerate-ai-copy": return !hasUnsavedSummaryEdits && resultProject?.originalExceedsAnalysisCopyLimit == true'),
         ('Windows/MainWindow.Presentation.cs', 'AddProjectVideoFileRow(panel, project, project.Source, isCopy: false'),
         ('Windows/MainWindow.Presentation.cs', 'AddProjectVideoFileRow(AICopyDetails, p, copy.Path, isCopy: true'),
         ('Windows/MainWindow.Menus.cs', 'InspectorManageAICopyButton.Visibility = Model.Project is { } copyProject && ShowAnalysisCopyAction(copyProject)'),
-        ('Windows/MainWindow.Menus.cs', 'case "regenerate-ai-copy": return Model.Idle && p.CanManageAnalysisCopy && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;'),
+        ('Windows/MainWindow.Menus.cs', 'case "regenerate-ai-copy": return Model.Idle && ShowAnalysisCopyAction(p) && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;'),
         ('Windows/MainWindow.Presentation.cs', 'Length > Views.NewProjectDialog.MaximumLocalVideoBytes'),
         ('Windows/MainWindow.Presentation.cs', 'options.ItemsToSelect.Add(file);'),
         ('Mac/YouTubeInspectorInformationView.swift', 'Button("Remove Local Playback Video…", systemImage: "trash")'),

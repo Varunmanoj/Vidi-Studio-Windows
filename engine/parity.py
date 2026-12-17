@@ -249,7 +249,7 @@ def execute(args,root,p,e):
         p=dict(schemaVersion=2,id=str(uuid.uuid4()),name=name,source='',sourceType='youtube',youtubeURL=url,duration=args.duration or 0,width=0,height=0,hasAudio=True,createdAt=time.time(),updatedAt=time.time(),thumbnails=[thumbnail] if thumbnail else [],transcript=[],summary='',cues=[],exports=[],exportMediaInfo={},status='Imported')
         if details: youtube_metadata.store(p, details)
         p['transcriptGenerated']=False;p['summaryGenerated']=False;p['descriptionsGenerated']=False
-        language_results.migrate(p, language_results.default_language(e.config() if hasattr(e, 'config') else {}))
+        language_results.migrate(p, language_results.default_language(e.config() if hasattr(e, 'config') else {}, p))
         e.save(root,p);e.emit('YouTube project imported',project=str(root));return
     if command=='clear-youtube-data':
         e.audio_sources.remove_youtube_soundtracks(root, e)

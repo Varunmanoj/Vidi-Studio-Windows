@@ -127,11 +127,6 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                 languageEditor = editor;
                 if (observing) languageEditor.Model.PropertyChanged += LanguageEditorChanged;
             }
-            // The editor can be opening or closing while this project-scoped window is visible.
-            if (string.Equals(editor.Model.Project?.Folder, folder, StringComparison.OrdinalIgnoreCase))
-                body.Children.Add(editor.ProjectLanguageSettingsPanel(editingLanguages,
-                    enabled => { editingLanguages = enabled; Rebuild(); },
-                    () => { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }));
             if (project.IsYouTube || (ProviderRouting.Local(project) && !project.IntegrityPlaceholder))
             {
                 var providers = new StackPanel { Spacing = 8 };
@@ -166,6 +161,11 @@ public sealed class ProjectSourcesSettingsControl : UserControl
                 body.Children.Add(ScreenReaderHeading.Mark(new Expander { Header = "AI Processing", Content = providers,
                     IsExpanded = true, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch }));
             }
+            // The editor can be opening or closing while this project-scoped window is visible.
+            if (string.Equals(editor.Model.Project?.Folder, folder, StringComparison.OrdinalIgnoreCase))
+                body.Children.Add(editor.ProjectLanguageSettingsPanel(editingLanguages,
+                    enabled => { editingLanguages = enabled; Rebuild(); },
+                    () => { scoped.Project = StudioProject.TryLoad(folder); Rebuild(); }));
             var details = new StackPanel { Spacing = 8 };
             var info = new ProjectVideoInformation(project);
             Row(details, "Name", project.Name);

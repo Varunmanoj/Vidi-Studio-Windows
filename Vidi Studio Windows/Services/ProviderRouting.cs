@@ -103,12 +103,19 @@ internal static class ProviderRouting
     }
     internal static bool UsesOpenAIForLocalAnalysis(JsonObject data) =>
         ForCommand("analyze").All(task => LocalOpenAI(data, task));
+
+    internal static bool UsesOpenAIForOutputLanguage(JsonObject data, StudioProject? project = null) =>
+        ForCommand("analyze").Any(task => project == null ? LocalOpenAI(data, task) : OpenAI(data, project, task));
     private static bool LocalOpenAI(JsonObject data, string task)
     {
         var choice = SettingsStore.GetString(data["localProviderOverrides"]?[task]);
         if (choice is "" or "default") choice = SettingsStore.GetString(data["localAIProvider"], "gemini-developer");
         return choice == "openai";
     }
+    internal static bool ShowsGeminiVideoTools(JsonObject data, StudioProject project) =>
+        !project.IsYouTube && project.CloudVideo == null &&
+        SettingsStore.GetString(data["aiProvider"]) != "vertex" && UsesGeminiVideo(data, project);
+
     internal static bool UsesGeminiVideo(JsonObject data, StudioProject project) =>
         ForCommand("analyze").Any(task => !OpenAI(data, project, task));
     internal static IEnumerable<string> Strings(JsonNode? values) =>

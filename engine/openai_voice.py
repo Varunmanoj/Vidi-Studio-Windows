@@ -33,6 +33,12 @@ def _spoken(text):
                    if unicodedata.category(ch)[0] in 'LMN')
 
 
+def description_narration_text(text):
+    # A leading Text: label belongs to the description, not the spoken line.
+    body = re.sub(r'\A\s*Text:\s*', '', text, count=1, flags=re.IGNORECASE)
+    return body if _spoken(body) else text
+
+
 def _read(connection, deadline):
     while time.monotonic() < deadline:
         process_control.check_cancelled()

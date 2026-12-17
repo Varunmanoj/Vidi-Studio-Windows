@@ -1,3 +1,13 @@
+## 2026-12-18 — OpenAI integration engine merge checks
+
+All 62 Windows engine tests passed under native ARM64 against the installed 1.0.543.0 package. Regenerate All now uses realistic timed segments and checks that existing files remain. The end-to-end test passes the installed SpeechHost to the engine, as the app does, and reports synthesis errors directly. The narration regression also covers a project set to Gemini video analysis with OpenAI Voices selected.
+
+## 2026-12-18 — 1.0.543 OpenAI narration for descriptions with labels
+
+OpenAI narration skips a leading `Text:` label and checks the spoken words against the remaining description. The full text and timing stay in the project, and a generated clip is recognized as current.
+
+Built the Windows ARM64 Release package and registered 1.0.543.0 as the replacement test installation. One Start entry was found. All five narration tests passed under native Windows Python. The installed engine passed its doctor command and synthesized the same three previously failing descriptions with OpenAI Marin. Each clip fit and retained the original description and narration validity marker. The Windows build passed menu and UI layout gates, including 75 layout tests. The browser extension version stays at 1.0.349. No Windows Store submission was made.
+
 ## 2026-12-17 — 1.0.542 narration controls and saved voices
 
 OpenAI uses native percentage sliders for Speech rate, Pitch and Speech volume. Preferences are independent for local and YouTube narration and apply to previews and new recordings. Description and AD Transcript rows show the saved provider and voice, or the configured voice for generation when audio is missing. Restore Defaults is beside Play Sample for each provider and the independent Summary voice. It resets the active source’s tuning. Gemini restores Kore.

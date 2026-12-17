@@ -1,3 +1,7 @@
+## 2026-12-18 — 1.0.545 Transcript Overlay colors
+
+The overlay toolbar control retains the same native foreground and opacity across all three selections. The packaged ARM64 playback smoke test passed with Light and Dark foreground checks and all three checkmark states. Registered the Release 1.0.545.0 package after the Debug test. All 137 targeted layout, menu, and editor UI tests passed. Browser extension version remains 1.0.349.
+
 ## 2026-12-18 — 1.0.544 Transcript Overlay selection and narration text
 
 The Windows picker and overlay render the same selection. Playback ticks preserve the selected checkmark and do not replace an unchanged icon. OpenAI receives the saved narration text again, including a leading `Text:` when present.

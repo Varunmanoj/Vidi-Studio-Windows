@@ -25,7 +25,6 @@ public sealed partial class MainWindow
         var name = $"Transcript overlay: {label}";
         if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(CaptionOverlayButton) != name)
         {
-            CaptionOverlayButton.Opacity = mode == "off" ? .55 : 1;
             var tooltip = $"{name}. Open the menu to choose Off, Transcript, or AD Transcript.";
             SetShortcutTooltip(CaptionOverlayButton, "caption-cycle", tooltip + " Cycle the overlay");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CaptionOverlayButton, name);

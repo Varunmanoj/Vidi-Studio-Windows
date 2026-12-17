@@ -16,6 +16,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using Vidi_Studio_Windows.Services;
 using Windows.Graphics.Imaging;
@@ -538,9 +539,29 @@ public sealed partial class MainWindow
         bool IsSelected(MenuFlyoutItem item) => (item.Icon as FontIcon)?.Glyph == selected;
         void Choose(MenuFlyoutItem item) => CaptionOverlayItem_Click(item, new RoutedEventArgs());
         var previous = Model.Settings.Get("captionDisplayMode", "off");
+        var themeBefore = Model.Settings.Get("theme", "system");
         try
         {
             StopProjectPlayback();
+            Windows.UI.Color? lightForeground = null;
+            foreach (var theme in new[] { "light", "dark" })
+            {
+                PreviewTheme(theme);
+                await Task.Delay(100);
+                Choose(CaptionOffItem);
+                var foreground = ((SolidColorBrush)CaptionOverlayButton.Foreground).Color;
+                if (theme == "light") lightForeground = foreground;
+                else if (lightForeground is { } light && foreground.R <= light.R)
+                    throw new InvalidOperationException("The overlay button did not use a lighter foreground in Dark Mode.");
+                foreach (var item in new[] { CaptionTranscriptItem, CaptionADTranscriptItem, CaptionOffItem })
+                {
+                    Choose(item);
+                    if (!((SolidColorBrush)CaptionOverlayButton.Foreground).Color.Equals(foreground) ||
+                        CaptionOverlayButton.Opacity != 1 || !IsSelected(item))
+                        throw new InvalidOperationException($"An overlay choice changed the native foreground or opacity in {theme} mode.");
+                }
+            }
+            PreviewTheme(themeBefore);
             Seek(.5);
             Choose(CaptionTranscriptItem);
             UpdateCaptions(.5);
@@ -591,6 +612,7 @@ public sealed partial class MainWindow
         {
             StopProjectPlayback();
             SetCaptionMode(previous);
+            PreviewTheme(themeBefore);
         }
     }
 

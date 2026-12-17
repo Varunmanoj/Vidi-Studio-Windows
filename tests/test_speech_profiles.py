@@ -23,6 +23,9 @@ class SpeechProfiles(unittest.TestCase):
         plan=declaration((mac/'VidiStudio/ElevenLabsSpeech.swift').read_text(),'struct ElevenLabsPlan:')
         variant=declaration((mac/'VidiStudio/ElevenLabsSpeech.swift').read_text(),'struct ElevenLabsVariant:')
         providers=(mac/'VidiStudio/SpeechProviderSettings.swift').read_text()
+        narration_service = declaration((mac/'VidiStudio/OnlineRequirements.swift').read_text(),
+                                        '    static func narrationService(')
+        requirements = 'enum OnlineRequirements {\n' + narration_service + '\n}'
         stubs='''import Foundation
 enum SummaryHighlightColor { static let defaultSentenceHex="#00F"; static let defaultWordHex="#FF0" }
 enum ProjectSearchHighlight { static let defaultColor="#FF0" }
@@ -119,7 +122,7 @@ enum KeychainStore {
 }
 '''
         with tempfile.TemporaryDirectory() as folder:
-            folder=Path(folder); (folder/'Engine/_internal').mkdir(parents=True); shutil.copyfile(mac/'engine/sarvam-voices.json',folder/'Engine/_internal/sarvam-voices.json'); source=folder/'Main.swift';source.write_text(stubs+"\n"+eleven+"\n"+plan+"\n"+variant+"\n"+settings+"\n"+providers+"\n"+main)
+            folder=Path(folder); (folder/'Engine/_internal').mkdir(parents=True); shutil.copyfile(mac/'engine/sarvam-voices.json',folder/'Engine/_internal/sarvam-voices.json'); source=folder/'Main.swift';source.write_text(stubs+"\n"+eleven+"\n"+plan+"\n"+variant+"\n"+settings+"\n"+providers+"\n"+requirements+"\n"+main)
             env=os.environ|{'DEVELOPER_DIR':'/Applications/Xcode.app/Contents/Developer'}
             result=subprocess.run(['xcrun','swiftc','-parse-as-library','-module-cache-path',str(mac/'build/speech-profile-modules'),str(source),'-o',str(folder/'check')],env=env,capture_output=True,text=True)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)

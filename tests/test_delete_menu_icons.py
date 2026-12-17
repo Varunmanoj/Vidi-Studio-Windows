@@ -34,6 +34,7 @@ class Program {
         with tempfile.TemporaryDirectory() as folder:
             p=Path(folder)
             shutil.copyfile(WIN/'Vidi Studio Windows/Views/MenuIcons.cs',p/'MenuIcons.cs')
+            shutil.copyfile(WIN/'Vidi Studio Windows/Models/AIModelDisplay.cs',p/'AIModelDisplay.cs')
             (p/'Main.cs').write_text(harness)
             (p/'Test.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup></Project>')
             result=subprocess.run(['dotnet','run','--project',str(p/'Test.csproj')],capture_output=True,text=True)

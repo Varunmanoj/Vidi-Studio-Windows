@@ -30,6 +30,8 @@ class SarvamSampleTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(); self.addCleanup(self.temp.cleanup)
         self.directory = Path(self.temp.name)
+        model_cache = patch.object(sarvam_tts, 'model_cache_path', return_value=self.directory / 'models.json')
+        model_cache.start(); self.addCleanup(model_cache.stop)
         self.client = Mock()
         self.client.text_to_speech.convert.return_value = SimpleNamespace(audios=[base64.b64encode(wav_bytes()).decode()])
         self.factory = Mock(return_value=self.client)

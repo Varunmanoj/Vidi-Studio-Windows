@@ -2,6 +2,8 @@
 
 All 62 Windows engine tests passed under native ARM64 against the installed 1.0.543.0 package. Regenerate All now uses realistic timed segments and checks that existing files remain. The end-to-end test passes the installed SpeechHost to the engine, as the app does, and reports synthesis errors directly. The narration regression also covers a project set to Gemini video analysis with OpenAI Voices selected.
 
+The wider regression run also exposed stale test harnesses. Gemini re-analysis fixtures now return the same temporary segment IDs supplied to the provider. The Sarvam preview tests use an isolated model catalogue, and the menu and speech-settings harnesses include their production dependencies. The segment editor harness verifies that the save callback supplies the updated project for synthesis. All 42 affected Mac tests and 41 mirrored tests passed.
+
 ## 2026-12-18 — 1.0.543 OpenAI narration for descriptions with labels
 
 OpenAI narration skips a leading `Text:` label and checks the spoken words against the remaining description. The full text and timing stay in the project, and a generated clip is recognized as current.

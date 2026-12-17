@@ -545,6 +545,8 @@ public sealed partial class MainWindow
                 await VerifyRecordedProjectHistoryAsync(recorded, report);
                 return;
             }
+            if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY") == "1")
+                await VerifyEmptyProjectsCardForSmokeTestAsync(report);
             Model.Open(folder);
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROJECT_INTEGRITY_ONLY") == "1")
             {
@@ -613,7 +615,7 @@ public sealed partial class MainWindow
                 await VerifySettingsWindowLifetimeForSmokeTestAsync();
                 if (NativeProvidersOnly)
                 {
-                    await File.WriteAllTextAsync(report, "PASS: native gallery, Settings, provider controls, source isolation, accessible menus, keyboard focus and light/dark layouts. Provider-response fixtures excluded.");
+                    await File.WriteAllTextAsync(report, "PASS: native gallery, Settings, centered No Open Projects card in four layouts, provider controls, source isolation, accessible menus, keyboard focus and light/dark layouts. Provider-response fixtures excluded.");
                     return;
                 }
                 await File.WriteAllTextAsync(report, "PASS: Cloud browse handoff, configured bucket, import byte and step progress, and dialog completion; Help/About shared groups, Jump to Time reference and retained expansion, short FFmpeg/license rows and license actions, editor/gallery About menu while idle/processing and minimized, Help keeps Settings open, light/dark opaque Help caption hover/pressed colors; native inspector disclosure names and expanded/collapsed states; shared project language first, no per-section targets or review filter; spoken gallery/timeline durations; named inspector heading/actions/toggles and Start/End boundaries in all three segment tabs; aligned gallery controls and centered search at wide, compact and narrow widths in light/dark; editor preview tooltips, video and timeline collapse, and timeline preference restoration; tooltip coverage across all five editor sections and native pointer hover on Generate, Add, and Edit; Settings stable navigation, headings and bounded scrolling; Settings stays open with another main window, closes after the final main window and saves pending preferences.");
@@ -1620,18 +1622,7 @@ public sealed partial class MainWindow
             await VerifyExistingAssetEngineWorkflowForSmokeTestAsync(folder);
             ClearProject();
             if (Model.Project != null || EditorWorkspace.Visibility != Visibility.Collapsed || GalleryPanel.Visibility != Visibility.Visible || TopInspectorToggle.Visibility != Visibility.Collapsed || video.Source != null || narrationPlayer.Source != null || ProjectDetails.Children.Count != 0) throw new InvalidOperationException("Project close left stale editor state.");
-            var emptySettings = new Views.SettingsDialog(Model, this, 1);
-            var emptyDisplay = emptySettings.ShowAsync();
-            await Task.Delay(250);
-            foreach (var theme in new[] { "dark", "light", "dark" })
-            {
-                PreviewTheme(theme);
-                await Task.Delay(100);
-                emptySettings.VerifyEmptyProjectsSettingsForSmokeTest();
-                await CaptureSmokeImage((FrameworkElement)emptySettings.Content, Path.Combine(Path.GetDirectoryName(report)!, $"settings-projects-empty-{theme}.png"));
-            }
-            PreviewTheme(originalTheme);
-            emptySettings.Hide(); await emptyDisplay;
+            await VerifyEmptyProjectsCardForSmokeTestAsync(report);
             await File.WriteAllTextAsync(report, "PASS: native light/dark UI, menus and segment selection; summary Markdown reading, saving, undo/redo and speech; New Project asset validation and optional Combine; external project folder persistence; SRT/VTT/TXT timing review; real transcript/description/summary/audio imports and two-track combination; Help search/navigation/theme; OneCore/SAPI narration, subtitle export, and five editor sections.");
         }
         catch (Exception ex) { await File.WriteAllTextAsync(report, ex.ToString()); }
@@ -1922,6 +1913,34 @@ public sealed partial class MainWindow
             }
         }
         finally { File.Delete(source); }
+    }
+
+    private async Task VerifyEmptyProjectsCardForSmokeTestAsync(string report)
+    {
+        var originalTheme = Model.Settings.Get("theme", "system");
+        var settings = new Views.SettingsDialog(Model, this, 1);
+        var display = settings.ShowAsync();
+        try
+        {
+            await Task.Delay(250);
+            var originalSize = settings.AppWindow.Size;
+            foreach (var theme in new[] { "light", "dark" })
+                foreach (var width in new[] { originalSize.Width, Math.Min(originalSize.Width, 740) })
+                {
+                    PreviewTheme(theme);
+                    settings.AppWindow.Resize(new Windows.Graphics.SizeInt32(width, originalSize.Height));
+                    await Task.Delay(120);
+                    settings.VerifyEmptyProjectsSettingsForSmokeTest();
+                    await CaptureSmokeImage((FrameworkElement)settings.Content,
+                        Path.Combine(Path.GetDirectoryName(report)!, $"settings-projects-empty-{theme}-{width}.png"));
+                }
+        }
+        finally
+        {
+            settings.Hide();
+            await display;
+            PreviewTheme(originalTheme);
+        }
     }
 
     private async Task VerifySettingsWindowLifetimeForSmokeTestAsync()
@@ -2804,6 +2823,7 @@ public sealed partial class MainWindow
                         PreviewTheme(theme);
                         settings.AppWindow.Resize(new Windows.Graphics.SizeInt32(width, originalSize.Height));
                         await Task.Delay(180);
+                        settings.VerifySidebarNavigationForSmokeTest();
                         await settings.VerifyProviderControlsAsync(tag => CaptureSmokeImage((FrameworkElement)settings.Content,
                             Path.Combine(Path.GetDirectoryName(report)!, $"settings-{tag}-{theme}-{width}.png")));
                     }

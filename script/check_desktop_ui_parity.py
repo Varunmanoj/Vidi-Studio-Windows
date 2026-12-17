@@ -8,7 +8,7 @@ MAC_FILES = ('ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDispla
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
 WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
-             'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
+             'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Projects.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
 
@@ -758,6 +758,25 @@ def validate(source):
         require('Windows/Views/' + path, token, 'voice search must remain full width')
     require('Windows/Views/SettingsDialog.cs', 'previousVoiceGroup.Children.Remove(piperControls)', 'hidden voice groups must release retained controls before rebuilding')
     require('Windows/Views/SettingsDialog.Sarvam.cs', 'Summary tuning must follow its heading and precede voice browsing.', 'Summary heading and tuning order need native coverage')
+    settings = source['Mac/SettingsView.swift']
+    empty_projects = next((section for section in swift_blocks(settings, 'Section')
+                           if '"settings-no-open-projects-card"' in section), '')
+    if not all(marker in empty_projects for marker in (
+        'Image(systemName: "rectangle.stack")', 'Text("No Open Projects")', '.multilineTextAlignment(.center)',
+        '.frame(maxWidth: .infinity, alignment: .center)', '.accessibilityHidden(true)'
+    )):
+        raise ValueError('The Mac No Open Projects content must center in the full grouped card')
+    for path, markers in (
+        ('Mac/SettingsView.swift', ('settingsSectionLabel(item)', 'settingsSectionLabel(section)',
+                                   'Image(systemName: sectionIcons[item]')),
+        ('Windows/Views/SettingsDialog.cs', ('Glyph = glyphs[i]', 'headingIcon.Glyph = glyphs[section]',
+                                            'headingRow.Children.Add(headingIcon)')),
+    ):
+        for marker in markers:
+            require(path, marker, 'Settings headings must reuse the sidebar icons')
+    for marker in ('CheckCentered(content)', 'CheckCentered(element)', 'card.ActualWidth / 2'):
+        require('Windows/Views/SettingsDialog.Projects.cs', marker,
+                'The Windows No Open Projects card needs native center alignment checks')
     require('Windows/Views/SettingsDialog.Layout.cs', 'SetLabeledBy(control, title)', 'retain explicit field labels')
     require('Windows/Views/SettingsDialog.Layout.cs', 'args.NewSize.Width < stackBelow', 'reflow according to available width')
     for token in ('MeasureOverride', 'ArrangeOverride', 'Fits(finalSize.Width)'):

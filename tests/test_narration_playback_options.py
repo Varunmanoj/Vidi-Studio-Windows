@@ -19,7 +19,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('var sections = ["Appearance", "Projects", "Narration", "Gemini"]', mac_settings)
         self.assertIn('sections.append("Developer prompts")', mac_settings)
         self.assertIn('sections += ["Storage", "Help", "About"]', mac_settings)
-        self.assertIn('ContentUnavailableView("No Open Projects"', mac_settings)
+        self.assertIn('Text("No Open Projects")', mac_settings)
         self.assertIn('Toggle("Narration during playback", isOn: $narrationEnabled)', mac_settings)
         self.assertIn('Toggle("Follow synchronized transcript", isOn: $followEnabled)', mac_settings)
         self.assertIn('"projectNarrationEnabled.\\(projectID)"', mac_model)
@@ -30,15 +30,17 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('"Narration during playback"', win_projects)
         self.assertIn('"Follow synchronized transcript"', win_projects)
 
-    def test_mac_keeps_all_engines_selectable_and_locks_gemini_playback(self):
+    def test_mac_keeps_engines_visible_and_locks_cloud_playback(self):
         settings = (ROOT/'VidiStudio Mac/VidiStudio/SettingsView.swift').read_text()
         overview = (ROOT/'VidiStudio Mac/VidiStudio/ADOverviewView.swift').read_text()
         for source in (settings, overview):
             self.assertNotIn('allowsGeminiNarration', source)
         self.assertIn('Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")', settings)
         self.assertIn('Label("Piper Voices", systemImage: "waveform.circle").tag("piper")', settings)
-        self.assertIn('Label("Gemini Voices", systemImage: "sparkles").tag("gemini")', settings)
-        self.assertIn('Label("OpenAI Voices", systemImage: "waveform").tag("openai")', settings)
+        self.assertIn('Label("Gemini Voices", systemImage: "sparkle").tag("gemini")', settings)
+        self.assertIn('Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")', settings)
+        self.assertIn('.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))', settings)
+        self.assertIn('.selectionDisabled(!studio.canSelectNarrationEngine("openai"))', settings)
         self.assertIn('if studio.voiceSettings.ttsMode == "openai" { OpenAIVoiceSettings(studio: studio) }', settings)
         # Choice belongs in source-specific Settings. The overview reports the effective profile.
         self.assertIn('statistic("Speech engine", value: NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine))', overview)

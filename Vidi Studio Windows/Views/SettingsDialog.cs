@@ -385,10 +385,19 @@ public sealed partial class SettingsDialog : Window
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
 
-        var heading = new TextBlock { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 20) };
+        var headingRow = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 12, 0, 20) };
+        headingRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        headingRow.ColumnDefinitions.Add(new ColumnDefinition());
+        var headingIcon = new FontIcon { FontSize = 22, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(headingIcon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var heading = new TextBlock { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         ScreenReaderHeading.Mark(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "settings-page-title");
-        Grid.SetRow(heading, 2); Grid.SetColumn(heading, 1); layout.Children.Add(heading);
+        Grid.SetColumn(heading, 1);
+        headingRow.Children.Add(headingIcon);
+        headingRow.Children.Add(heading);
+        Grid.SetRow(headingRow, 2); Grid.SetColumn(headingRow, 1); layout.Children.Add(headingRow);
         var sections = new ListView { SelectionMode = ListViewSelectionMode.Single };
         var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About" };
         var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946" };
@@ -516,6 +525,7 @@ public sealed partial class SettingsDialog : Window
             ConnectivityChanged(this, EventArgs.Empty);
             currentSectionPanel = panel;
             heading.Text = labels[section];
+            headingIcon.Glyph = glyphs[section];
             switch (section)
             {
                 case 0:

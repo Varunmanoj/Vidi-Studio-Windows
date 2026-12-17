@@ -215,3 +215,7 @@ Show the Gemini file status and preparation actions only for a local project tha
 ### Provider and project language settings
 
 On both desktops, Settings → AI puts the default provider and task overrides before the local and YouTube default language pickers. Open Project Settings puts Project Language directly below the provider in the same AI Processing group. The picker is editable as soon as the panel opens. Saved Results has its own controls for existing versions and result language labels. The generation language choices follow the three effective video providers, including inherited task overrides. YouTube always uses Gemini. The current project language and saved viewing choices remain accessible. Language choice menus share selection with their native pickers and expose the selected language to assistive technology.
+
+### Settings headings and the empty Projects page
+
+The selected Settings page uses the same icon as its sidebar entry. The icon sits before the accessible heading and is decorative to screen readers. In Projects, the empty card centers its icon, title and message across its full width. Allow the message to wrap and keep it centered at compact widths. Retain the native theme surfaces and check both Light and Dark.

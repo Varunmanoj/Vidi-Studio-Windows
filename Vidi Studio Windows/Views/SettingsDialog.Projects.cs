@@ -217,7 +217,22 @@ public sealed partial class SettingsDialog
         NavigateForSmokeTest(1);
         if (!projectsPageEmpty || projectNarrationToggle != null || projectFollowToggle != null)
             throw new InvalidOperationException("Projects settings did not show the No Open Projects empty state.");
+        layout.UpdateLayout();
         var card = currentSectionPanel!.Children.OfType<Border>().Single();
+        var content = (StackPanel)card.Child;
+        void CheckCentered(FrameworkElement element)
+        {
+            var origin = element.TransformToVisual(card).TransformPoint(new Windows.Foundation.Point());
+            if (element.ActualWidth <= 0 || element.ActualHeight <= 0 ||
+                Math.Abs(origin.X + element.ActualWidth / 2 - card.ActualWidth / 2) > 1 ||
+                origin.X < -1 || origin.X + element.ActualWidth > card.ActualWidth + 1)
+                throw new InvalidOperationException($"The empty Projects card must center its content. {element.GetType().Name} x={origin.X} width={element.ActualWidth}, card width={card.ActualWidth}.");
+        }
+        CheckCentered(content);
+        foreach (var element in content.Children.OfType<FrameworkElement>()) CheckCentered(element);
+        var position = content.TransformToVisual(card).TransformPoint(new Windows.Foundation.Point());
+        if (Math.Abs(position.Y + content.ActualHeight / 2 - card.ActualHeight / 2) > 1)
+            throw new InvalidOperationException("The empty Projects content must also have balanced vertical padding.");
         var fill = ((SolidColorBrush)card.Background).Color;
         var surface = ((SolidColorBrush)layout.Background).Color;
         static double Blend(double foreground, double background, double opacity) => foreground * opacity + background * (1 - opacity);
@@ -229,8 +244,10 @@ public sealed partial class SettingsDialog
         static double Linear(double channel) => channel / 255d <= .04045 ? channel / 255d / 12.92 : Math.Pow((channel / 255d + .055) / 1.055, 2.4);
         static double Luminance(double r, double g, double b) => .2126 * Linear(r) + .7152 * Linear(g) + .0722 * Linear(b);
         var background = Luminance(red, green, blue);
-        foreach (var text in ((StackPanel)card.Child).Children.OfType<TextBlock>())
+        foreach (var text in content.Children.OfType<TextBlock>())
         {
+            if (text.TextAlignment != TextAlignment.Center || text.IsTextTrimmed)
+                throw new InvalidOperationException("The empty Projects message must be centered and readable at compact widths.");
             var foreground = ((SolidColorBrush)text.Foreground).Color;
             var opacity = foreground.A / 255d * text.Opacity;
             var luminance = Luminance(Blend(foreground.R, red, opacity), Blend(foreground.G, green, opacity), Blend(foreground.B, blue, opacity));

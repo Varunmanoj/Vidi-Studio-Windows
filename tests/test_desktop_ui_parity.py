@@ -20,6 +20,17 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_settings_page_icons_and_empty_projects_alignment(self):
+        for path, original, changed, reason in (
+            ('Mac/SettingsView.swift', 'settingsSectionLabel(section)', 'Text(section)', 'reuse the sidebar icons'),
+            ('Windows/Views/SettingsDialog.cs', 'headingIcon.Glyph = glyphs[section]', 'headingIcon.Glyph = ""', 'reuse the sidebar icons'),
+            ('Mac/SettingsView.swift', '.frame(maxWidth: .infinity, alignment: .center)',
+             '.frame(maxWidth: .infinity, alignment: .leading)', 'center in the full grouped card'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'CheckCentered(element)', 'CheckCentered(content)', 'native center alignment checks'),
+        ):
+            with self.subTest(path=path, original=original):
+                self.mutated(path, original, changed, reason)
+
     def test_provider_precedes_generation_languages_in_both_settings_windows(self):
         for path, marker in (
             ('Mac/OpenAISettings.swift', 'defaultLanguagePicker(forYouTube: false)'),

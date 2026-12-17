@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.532 Settings heading icons and empty Projects alignment
+
+The Settings detail heading reads its icon from the sidebar’s glyph list. The heading remains a level-one screen-reader heading, with a decorative icon before it. The No Open Projects card retains its centered layout and now has native regression checks for the position of the icon, title, and wrapping message.
+
+- The installed ARM64 native GallerySettingsOnly suite passed in Light and Dark at ordinary and compact widths. Tests measured the empty card content, checked its contrast, and compared each visible section’s heading glyph to its sidebar glyph. The suite also verified accessible headings, menus and keyboard focus.
+- The verified 1.0.532 ARM64 release-mode package replaced the test installation and launched from its single Start entry. The original VM idle-pause setting was restored.
+- The paired layout and menu guards passed. The narration playback and project settings tests passed 17 checks. The shared help guide passed local build and browser validation on the feature branch.
+
 ## 2026-12-17 — 1.0.531 direct Project Language setting
 
 Project Settings puts Project Language directly below Video analysis provider in AI Processing and makes it editable on open. The same provider-dependent choices appear in the dropdown and context menu. The current language remains available, and Saved Results has its own language label editing controls.

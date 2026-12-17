@@ -162,6 +162,8 @@ public sealed partial class MainWindow
                 Submenu("Editor Sections", Command("transcript"), Command("summary"), Command("descriptions"), Command("ad-transcript"), Command("ad-overview")), Separator(),
                 ProjectLanguageMenu(), Separator(), SavedResultsMenu(), Separator(),
                 Command("preview"),
+                Submenu("Transcript Overlay", Command("caption-cycle"), Separator(),
+                    Command("caption-off"), Command("caption-transcript"), Command("caption-ad-transcript")),
                 Submenu("Video Player", Command("play-original-video"), Command("play-smaller-ai-copy"), Separator(), Command("regenerate-ai-copy"), Command("use-youtube-player"), Command("use-local-video-player"), Separator(), Command("choose-playback-video"), Command("remove-playback-video")),
                 Command("fullscreen"),
                 Command("toggle-timeline"), Command("toggle-thumbnail-images"),
@@ -569,6 +571,8 @@ public sealed partial class MainWindow
                 if (item.Text != title) item.Text = title;
                 var nextIcon = DesktopCommandIcon(id);
                 if (!SameMenuIcon(item.Icon, nextIcon)) item.Icon = nextIcon;
+                if (id is "caption-off" or "caption-transcript" or "caption-ad-transcript")
+                    AutomationProperties.SetItemStatus(item, (nextIcon as FontIcon)?.Glyph == "\uE73E" ? "Selected" : "");
                 var enabled = CanRunDesktopCommand(id);
                 if (item.IsEnabled != enabled) item.IsEnabled = enabled;
                 if (item is ToggleMenuFlyoutItem choice)
@@ -676,6 +680,11 @@ public sealed partial class MainWindow
             } else {
                 foreach (var group in menu.Items.OfType<MenuFlyoutSubItem>().Where(g => g.Tag as string is "project-language" or "saved-results"))
                     group.Visibility = Visibility.Visible;
+            }
+            if (menu.Title == "View" && Section.SelectedIndex != 0)
+            {
+                var overlay = menu.Items.OfType<MenuFlyoutSubItem>().Single(item => item.Text.StartsWith("Transcript Overlay:", StringComparison.Ordinal));
+                overlay.Visibility = Visibility.Collapsed;
             }
             NormalizeMenuSeparators(menu.Items);
             AssignMenuAccessKeys(menu.Items);
@@ -788,11 +797,11 @@ public sealed partial class MainWindow
             "generate-summary" or "import-summary" or "delete-summary" => Section.SelectedIndex == 1,
             "generate-ad-cues" or "import-descriptions" or "delete-descriptions" => Section.SelectedIndex == 2,
             "synthesize-tts" or "synthesize-changed" or "review-narration-issues" or "review-narration-voices" or "delete-narration" => Section.SelectedIndex is 2 or 3 or 4,
-            "import-ad-audio" or "narration" or "caption-ad-transcript" => Section.SelectedIndex is 2 or 3,
+            "import-ad-audio" or "narration" => Section.SelectedIndex is 2 or 3,
             "add" or "reanalyze-selection" or "undo" or "redo" => Section.SelectedIndex is 0 or 2,
             "segment-select-all" or "segment-deselect-all" or "segment-edit-selected" or "segment-delete-selected" or "follow"
                 or "filter-segments" or "clear-segment-filter" or "sort-segments" or "clear-segment-sort" or "sort-start" or "sort-duration-asc" or "sort-duration-desc" or "sort-origin"
-                or "caption-cycle" or "caption-off" or "caption-transcript" => Section.SelectedIndex is 0 or 2 or 3,
+                or "caption-cycle" or "caption-off" or "caption-transcript" or "caption-ad-transcript" => Section.SelectedIndex is 0 or 2 or 3,
             "copy-to" or "segment-edit-mode" => Section.SelectedIndex is 0 or 1 or 2 or 3,
             "delete-current" => Section.SelectedIndex is 0 or 1 or 2,
             "youtube-details" or "youtube-refresh" => Model.Project?.IsYouTube == true,

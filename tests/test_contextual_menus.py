@@ -20,7 +20,7 @@ SCOPES = {
     'generate-ad-cues': [2], 'import-descriptions': [2], 'delete-descriptions': [2],
     'synthesize-tts': [2,3,4], 'synthesize-changed': [2,3,4], 'review-narration-issues': [2,3,4],
     'review-narration-voices': [2,3,4], 'delete-narration': [2,3,4],
-    'import-ad-audio': [2,3], 'narration': [2,3], 'caption-ad-transcript': [2,3],
+    'import-ad-audio': [2,3], 'narration': [2,3], 'caption-ad-transcript': [0,2,3],
     'add': [0,2], 'reanalyze-selection': [0,2], 'undo': [0,2], 'redo': [0,2],
     'segment-select-all': [0,2,3], 'segment-delete-selected': [0,2,3], 'segment-edit-selected': [0,2,3],
     'segment-deselect-all': [0,2,3], 'follow': [0,2,3], 'filter-segments': [0,2,3],

@@ -540,9 +540,51 @@ public sealed partial class MainWindow
         void Choose(MenuFlyoutItem item) => CaptionOverlayItem_Click(item, new RoutedEventArgs());
         var previous = Model.Settings.Get("captionDisplayMode", "off");
         var themeBefore = Model.Settings.Get("theme", "system");
+        var sectionBefore = Section.SelectedIndex;
         try
         {
             StopProjectPlayback();
+            var viewOverlay = MainMenu.Items.Single(menu => menu.Title == "View").Items.OfType<MenuFlyoutSubItem>()
+                .Single(item => item.Text.StartsWith("Transcript Overlay:", StringComparison.Ordinal));
+            foreach (var section in new[] { 1, 2, 3, 4, 0 })
+            {
+                Section.SelectedIndex = section;
+                UpdateDesktopMenuStates();
+                var expected = section == 0 ? Visibility.Visible : Visibility.Collapsed;
+                if (viewOverlay.Visibility != expected)
+                    throw new InvalidOperationException("View > Transcript Overlay has the wrong tab scope.");
+            }
+            var playbackOverlay = MainMenu.Items.Single(menu => menu.Title == "Playback").Items.OfType<MenuFlyoutSubItem>()
+                .Single(item => item.Text.StartsWith("Transcript Overlay:", StringComparison.Ordinal));
+            var commands = viewOverlay.Items.OfType<MenuFlyoutItem>().ToArray();
+            var playbackCommands = playbackOverlay.Items.OfType<MenuFlyoutItem>();
+            if (!viewOverlay.IsEnabled || viewOverlay.Icon == null ||
+                !commands.Select(item => item.Tag as string).SequenceEqual(new[] { "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript" }) ||
+                commands.Any(item => !item.IsEnabled || item.Visibility != Visibility.Visible || item.Icon == null ||
+                    string.IsNullOrEmpty(item.KeyboardAcceleratorTextOverride)) ||
+                !commands.Select(item => item.KeyboardAcceleratorTextOverride).SequenceEqual(
+                    playbackCommands.Select(item => item.KeyboardAcceleratorTextOverride)))
+                throw new InvalidOperationException("View > Transcript Overlay does not match the available Playback commands and shortcuts.");
+
+            var options = commands.Skip(1).ToArray();
+            foreach (var (index, mode, title) in new[] { (1, "transcript", "Transcript"), (2, "combined", "AD Transcript"), (0, "off", "Off") })
+            {
+                var peer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(options[index]);
+                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+                for (var attempt = 0; Model.Settings.Get("captionDisplayMode") != mode && attempt < 30; attempt++) await Task.Delay(20);
+                var toolbarChoice = new[] { CaptionOffItem, CaptionTranscriptItem, CaptionADTranscriptItem }[index];
+                if (viewOverlay.Text != "Transcript Overlay: " + title || !IsSelected(toolbarChoice) ||
+                    !options.Where(IsSelected).SequenceEqual(new[] { options[index] }) ||
+                    AutomationProperties.GetItemStatus(options[index]) != "Selected")
+                    throw new InvalidOperationException($"View > Transcript Overlay did not synchronize {title} with the toolbar.");
+            }
+
+            var cyclePeer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(commands[0]);
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)cyclePeer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+            for (var attempt = 0; Model.Settings.Get("captionDisplayMode") != "transcript" && attempt < 30; attempt++) await Task.Delay(20);
+            if (viewOverlay.Text != "Transcript Overlay: Transcript" || !IsSelected(CaptionTranscriptItem))
+                throw new InvalidOperationException("The View menu’s Cycle command did not advance from Off to Transcript.");
+
             Windows.UI.Color? lightForeground = null;
             foreach (var theme in new[] { "light", "dark" })
             {
@@ -611,6 +653,7 @@ public sealed partial class MainWindow
         finally
         {
             StopProjectPlayback();
+            Section.SelectedIndex = sectionBefore;
             SetCaptionMode(previous);
             PreviewTheme(themeBefore);
         }
@@ -718,7 +761,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY") == "1")
             {
                 await VerifyTranscriptOverlayForSmokeTestAsync();
-                await File.WriteAllTextAsync(report, "PASS: Transcript Overlay settings and checkmarks stay synchronized while playing and stopped.");
+                await File.WriteAllTextAsync(report, "PASS: View > Transcript Overlay is scoped to the Transcript tab and shows the four Playback shortcuts. Cycle and the three choices update the toolbar and the selected state. Overlays stay synchronized while playing and stopped in Light and Dark Mode.");
                 return;
             }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY") == "1")

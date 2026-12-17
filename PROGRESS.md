@@ -1,3 +1,11 @@
+## 2026-12-18 — 1.0.547 Transcript Overlay shortcuts
+
+View matches Playback with Cycle Transcript Overlay above the three mode choices and the same displayed shortcuts for all four commands. All 128 targeted menu and layout tests passed in each checkout. The registered Windows 11 ARM64 Debug smoke test compared all shortcut labels and invoked Cycle and the three modes through native UI Automation. It also verified overlay behavior while playing and stopped in Light and Dark Mode. Restored the 1.0.547.0 ARM64 Release package with one Start entry. Browser extension version remains 1.0.349. The Help update passed local validation.
+
+## 2026-12-18 — 1.0.546 Transcript Overlay in View
+
+View > Transcript Overlay appears on the Transcript tab after Preview, with the same three choices and checked state as the toolbar and Playback. All 128 menu and layout tests passed from each checkout. The registered Windows 11 ARM64 Debug package passed the native CaptionOverlayOnly suite. It checked the View submenu on all editor tabs, invoked all three choices through native UI Automation, verified the toolbar and accessible selected state, and exercised playback and stopped overlay behavior with Light and Dark Mode checks. Restored the 1.0.546.0 ARM64 Release installation with one Start entry. Browser extension version remains 1.0.349. The updated website guide passed local validation.
+
 ## 2026-12-18 — 1.0.545 Transcript Overlay colors
 
 The overlay toolbar control retains the same native foreground and opacity across all three selections. The packaged ARM64 playback smoke test passed with Light and Dark foreground checks and all three checkmark states. Registered the Release 1.0.545.0 package after the Debug test. All 137 targeted layout, menu, and editor UI tests passed. Browser extension version remains 1.0.349.

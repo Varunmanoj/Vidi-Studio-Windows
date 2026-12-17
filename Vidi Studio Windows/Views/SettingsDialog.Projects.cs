@@ -16,7 +16,7 @@ public sealed partial class SettingsDialog
     private bool allowClosedProjectTarget;
     private bool changingProjectChoice;
     private string projectChoiceSignature = "";
-    private string ProjectChoiceSignature() => string.Join("\n", App.OpenEditorProjects.Select(p => p.Folder + "|" + p.Name)) + "|" + projectTarget?.Folder + "|" + projectTarget?.Name;
+    private string ProjectChoiceSignature() => string.Join("\n", App.OpenEditorProjects.Select(p => p.Folder + "|" + p.AccessibleProjectName)) + "|" + projectTarget?.Folder + "|" + projectTarget?.Name;
     public void SetProjectTarget(StudioProject? project) {
         if (project != null) { projectTarget = project; allowClosedProjectTarget = !App.OpenEditorProjects.Any(p => string.Equals(p.Folder, project.Folder, StringComparison.OrdinalIgnoreCase)); }
         if (sectionList?.SelectedIndex == 1 && currentSectionPanel is { } panel) { panel.Children.Clear(); BuildProjects(panel); }
@@ -60,15 +60,23 @@ public sealed partial class SettingsDialog
         projectsPageEmpty = false;
 #endif
         projectTarget = project;
-        var chooser = new ComboBox { Header = "Project settings for", DisplayMemberPath = "Name", ItemsSource = choices, SelectedItem = project, HorizontalAlignment = HorizontalAlignment.Stretch };
+        var chooser = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(chooser, "Project settings for");
+        AutomationProperties.SetAutomationId(chooser, "settings-project-choice");
+        foreach (var choice in choices)
+        {
+            var option = new ComboBoxItem { Content = choice.Name, Tag = choice };
+            AutomationProperties.SetName(option, choice.AccessibleProjectName);
+            chooser.Items.Add(option);
+            if (ReferenceEquals(choice, project)) chooser.SelectedItem = option;
+        }
         chooser.SelectionChanged += (_, _) => {
-            if (changingProjectChoice || chooser.SelectedItem is not StudioProject selected) return;
+            if (changingProjectChoice || chooser.SelectedItem is not ComboBoxItem { Tag: StudioProject selected }) return;
             changingProjectChoice = true;
             try { projectTarget = selected; allowClosedProjectTarget = !App.OpenEditorProjects.Any(p => p.Folder == selected.Folder); panel.Children.Clear(); BuildProjects(panel); }
             finally { changingProjectChoice = false; }
         };
-        chooser.Header=null; CompactRow(CompactGroup(panel,"Project"),"Project settings for",chooser,true);
+        CompactRow(CompactGroup(panel,"Project"),"Project settings for",chooser,true);
         panel.Children.Add(new TextBlock
         {
             Text = project.Name,
@@ -252,7 +260,9 @@ public sealed partial class SettingsDialog
                 foreach (var project in projects)
                 {
                     var item = new MenuFlyoutItem { Text = project.Name,
-                        Icon = MenuIcons.Create(project.IsYouTube ? "YouTube" : "Local Videos"), Tag = project.Folder };
+                        Icon = MenuIcons.Create(project.IsYouTube ? "YouTube" : project.CloudVideo != null ? "Cloud Storage Videos" : "Local Videos"),
+                        Tag = project.Folder };
+                    AutomationProperties.SetName(item, project.AccessibleProjectName);
                     item.Click += async (_, _) =>
                     {
                         if (CanOpen()) await (menuOwner ?? App.ProjectLibrary()).OpenGalleryProjectAsync(project, confirmationOwner: this);
@@ -318,7 +328,8 @@ public sealed partial class SettingsDialog
         VerifyEmptyProjectsSettingsForSmokeTest();
         var card = currentSectionPanel!.Children.OfType<Border>().Single();
         var button = ((StackPanel)card.Child).Children.OfType<DropDownButton>().Single();
-        var name = StudioProject.Load(folder).Name;
+        var localProject = StudioProject.Load(folder);
+        var name = localProject.Name;
         var duplicateFolder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(folder)!, "settings-menu-" + Guid.NewGuid());
         System.IO.Directory.CreateDirectory(duplicateFolder);
         try
@@ -326,13 +337,28 @@ public sealed partial class SettingsDialog
             var manifest = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(
                 System.IO.Path.Combine(folder, "project.json")))!.AsObject();
             manifest["id"] = Guid.NewGuid().ToString();
+            manifest["sourceType"] = "youtube";
+            manifest["source"] = "";
+            manifest["youtubeURL"] = "https://www.youtube.com/watch?v=TESTvideo01";
+            manifest["youtubePlaybackVideo"] = new System.Text.Json.Nodes.JsonObject
+            {
+                ["path"] = "source.mp4", ["sourceName"] = "source.mp4", ["thumbnail"] = "", ["duration"] = localProject.Duration
+            };
+            System.IO.File.Copy(localProject.Resolve(localProject.Source), System.IO.Path.Combine(duplicateFolder, "source.mp4"));
             System.IO.File.WriteAllText(System.IO.Path.Combine(duplicateFolder, "project.json"), manifest.ToJsonString());
             MenuFlyoutItem FindProject(MenuFlyout menu, string path) => menu.Items.OfType<MenuFlyoutItem>().Single(item =>
                 string.Equals(item.Tag as string, path, StringComparison.OrdinalIgnoreCase) && item.Icon != null);
+            string PeerName(FrameworkElement element) =>
+                Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(element)?.GetName() ?? "";
+            var sources = new[] { (Folder: folder, Source: "Local video"), (Folder: duplicateFolder, Source: "YouTube video") };
             void VerifyNames(MenuFlyout menu)
             {
-                if (FindProject(menu, folder).Text != name || FindProject(menu, duplicateFolder).Text != name)
-                    throw new InvalidOperationException("Both same-name projects must omit the folder from their menu labels.");
+                foreach (var (path, source) in sources)
+                {
+                    var item = FindProject(menu, path);
+                    if (item.Text != name || PeerName(item) != $"{name}, {source}")
+                        throw new InvalidOperationException($"Open Project must show the name and expose the {source} source to UI Automation.");
+                }
             }
             var context = (MenuFlyout)button.ContextFlyout;
             context.ShowAt(button);
@@ -354,8 +380,38 @@ public sealed partial class SettingsDialog
                 if (App.OpenEditorProjects.FirstOrDefault(item => string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase)) is { } opened
                     && !projectsPageEmpty)
                 {
-                    App.EditorForProject(opened).Close();
-                    return;
+                    MainWindow? youtubeEditor = null;
+                    try
+                    {
+                        youtubeEditor = App.OpenOrActivateEditor(duplicateFolder);
+                        for (var refresh = 0; refresh < 40; refresh++)
+                        {
+                            layout.UpdateLayout();
+                            var chooser = SpeechItems<ComboBox>(currentSectionPanel!).FirstOrDefault(item =>
+                                AutomationProperties.GetAutomationId(item) == "settings-project-choice");
+                            if (chooser?.Items.Count == 2)
+                            {
+                                chooser.IsDropDownOpen = true;
+                                foreach (var (path, source) in sources)
+                                {
+                                    var item = chooser.Items.OfType<ComboBoxItem>().Single(option =>
+                                        option.Tag is StudioProject project && string.Equals(project.Folder, path, StringComparison.OrdinalIgnoreCase));
+                                    if (!Equals(item.Content, name) || PeerName(item) != $"{name}, {source}")
+                                        throw new InvalidOperationException($"Project Settings must show the name and expose the {source} source to UI Automation.");
+                                }
+                                chooser.IsDropDownOpen = false;
+                                await menuOwner!.VerifyGalleryProjectSourcesForSmokeTestAsync(name, sources);
+                                return;
+                            }
+                            await System.Threading.Tasks.Task.Delay(100);
+                        }
+                        throw new InvalidOperationException("Both test projects must appear in the open project picker.");
+                    }
+                    finally
+                    {
+                        youtubeEditor?.Close();
+                        App.EditorForProject(opened).Close();
+                    }
                 }
                 await System.Threading.Tasks.Task.Delay(40);
             }

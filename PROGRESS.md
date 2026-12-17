@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.536 spoken project sources
+
+The Open Project dropdown and its context menu, Project settings for, and both All Projects layouts give screen readers the project name and source. The visible label remains the project name. A YouTube project with a local playback attachment is still announced as YouTube video.
+
+- The installed ARM64 Debug package passed native GallerySettingsOnly without simulated provider responses. Same-name local and YouTube test projects each exposed the right source in both Open Project menus, the settings picker and both gallery layouts. The tests checked the visible name independently in both menus and the picker. The suite covered Light and Dark at ordinary and compact settings widths.
+- The verified 1.0.536.0 ARM64 release-mode package is installed with one Start entry and one installed executable. UI Automation found the source-qualified Open Project entry and opened the authorized “Cyber security course - OpenAI test” project. The VM's previous idle-pause setting was restored.
+- The menu icon, desktop menu and layout checkers passed. The 124 paired menu and layout tests passed. The updated Help was built and verified in desktop and compact browsers on the feature branch.
+
 ## 2026-12-17 — 1.0.535 open a listed project from Settings
 
 The centered empty Projects card includes an Open Project dropdown and matching context menu. Both show project names with source icons, including when two projects have the same name. Selecting a project follows the All Projects opening checks. Show All Projects is available when the library is empty.

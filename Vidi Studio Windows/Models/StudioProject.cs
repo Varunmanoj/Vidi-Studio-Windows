@@ -468,7 +468,9 @@ public sealed class StudioProject : INotifyPropertyChanged
     [JsonIgnore] public string DurationLabel => NarrationTimeFormat.ProjectDuration(Duration);
     [JsonIgnore] public string DurationAnnouncement => "Duration: " + NarrationTimeFormat.SpokenProjectDuration(Duration);
     [JsonIgnore] public string ProjectSubtitleAnnouncement => $"{DurationAnnouncement}, {Cues.Count} descriptions";
-    [JsonIgnore] public string ProjectAnnouncement => $"{Name}, {ProjectSubtitleAnnouncement}, {TranscriptStatus}, {SummaryStatus}, {NarrationStatus}, {ExportsStatus}";
+    [JsonIgnore] public string SourceAnnouncement => IsYouTube ? "YouTube video" : CloudVideo != null ? "Cloud Storage video" : "Local video";
+    [JsonIgnore] public string AccessibleProjectName => $"{Name}, {SourceAnnouncement}";
+    [JsonIgnore] public string ProjectAnnouncement => $"{AccessibleProjectName}, {ProjectSubtitleAnnouncement}, {TranscriptStatus}, {SummaryStatus}, {NarrationStatus}, {ExportsStatus}";
     [JsonIgnore] public string AdSegmentLabel => Cues.Count.ToString();
     // Match Swift's displayed-character count, including whitespace and punctuation.
     [JsonIgnore] public int DescriptionCharacterCount => Cues.Sum(c => new StringInfo(c.Text).LengthInTextElements);

@@ -605,6 +605,34 @@ public sealed partial class MainWindow
         finally { Section.SelectedIndex = previous; RenderSection(); RefreshLanguagePanel(); }
     }
 
+    internal async Task VerifyGalleryProjectSourcesForSmokeTestAsync(string name, (string Folder, string Source)[] expected)
+    {
+        var wasGrid = GalleryGrid.Visibility == Visibility.Visible;
+        try
+        {
+            foreach (var grid in new[] { true, false })
+            {
+                if ((GalleryGrid.Visibility == Visibility.Visible) != grid) GalleryLayout_Click(this, new RoutedEventArgs());
+                ListViewBase list = grid ? GalleryGrid : GalleryList;
+                foreach (var (folder, source) in expected)
+                {
+                    var project = Model.Projects.Single(item => string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase));
+                    list.ScrollIntoView(project);
+                    await Task.Delay(150);
+                    Root.UpdateLayout();
+                    if (list.ContainerFromItem(project) is not FrameworkElement container ||
+                        FrameworkElementAutomationPeer.CreatePeerForElement(container)?.GetName()?.StartsWith(
+                            $"{name}, {source}, ", StringComparison.Ordinal) != true)
+                        throw new InvalidOperationException($"The gallery {(grid ? "grid" : "list")} must expose the {source} source to UI Automation.");
+                }
+            }
+        }
+        finally
+        {
+            if ((GalleryGrid.Visibility == Visibility.Visible) != wasGrid) GalleryLayout_Click(this, new RoutedEventArgs());
+        }
+    }
+
     private async Task VerifyAccessibleMediaForSmokeTestAsync()
     {
         var project = Model.Project ?? throw new InvalidOperationException("Accessibility fixture missing.");

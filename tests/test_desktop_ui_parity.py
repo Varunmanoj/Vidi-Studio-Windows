@@ -20,6 +20,18 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_project_choices_and_gallery_announce_source(self):
+        for path, marker in (
+            ('Mac/SettingsView.swift', 'Text(project.name).accessibilityLabel(project.accessibleProjectName)'),
+            ('Mac/ProjectBrowserPage.swift', '.accessibilityLabel(project.accessibleProjectName)'),
+            ('Mac/ProjectGridView.swift', r'\(project.accessibleProjectName), duration'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'AutomationProperties.SetName(item, project.AccessibleProjectName)'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'AutomationProperties.SetName(option, choice.AccessibleProjectName)'),
+            ('Windows/Models/StudioProject.cs', '$"{AccessibleProjectName}, {ProjectSubtitleAnnouncement}'),
+        ):
+            with self.subTest(path=path, marker=marker):
+                self.mutated(path, marker, 'removed', 'must announce their source')
+
     def test_settings_page_icons_and_empty_projects_alignment(self):
         for path, original, changed, reason in (
             ('Mac/SettingsView.swift', 'settingsSectionLabel(section)', 'Text(section)', 'reuse the sidebar icons'),

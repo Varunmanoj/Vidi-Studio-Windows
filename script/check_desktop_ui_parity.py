@@ -5,9 +5,9 @@ import re
 from pathlib import Path
 
 MAC_FILES = ('ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
-             'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift',
+             'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift', 'ProjectGridView.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
-WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
+WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/StudioProject.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
              'Views/SettingsDialog.Compact.cs', 'Views/SettingsDialog.Projects.cs', 'Views/SettingsDialog.Layout.cs', 'Views/SettingsDialog.Appearance.cs',
              'Views/SettingsDialog.ElevenLabs.cs', 'Views/SettingsDialog.SarvamBrowser.cs', 'Views/SettingsDialog.SpeechLayout.cs', 'MainWindow.DialogLayoutSmoke.cs', 'Views/SettingsDialog.cs', 'Views/SettingsDialog.Sarvam.cs', 'Views/PiperVoicesDialog.cs', 'Views/PiperDeleteVoicesDialog.cs', 'Services/VoiceSampleSession.cs', 'Views/SettingsDialog.Information.cs', 'MainWindow.Menus.cs',
              'Views/ProgressOverlay.xaml.cs', 'Views/ProgressOverlay.xaml', 'Views/NewProjectDialog.cs', 'Views/VideoBrowserSelection.cs', 'Views/ProjectSourcesSettingsControl.cs', 'MainWindow.YouTube.cs', 'MainWindow.xaml.cs', 'App.xaml.cs', 'Services/YouTubeService.cs', 'Views/ExportDialog.cs')
@@ -782,6 +782,19 @@ def validate(source):
     ):
         for marker in markers:
             require(path, marker, 'Empty Projects must open a listed project through the shared library route')
+    for path, markers in (
+        ('Mac/SettingsView.swift', ('Text(project.name).accessibilityLabel(project.accessibleProjectName)',
+                                   '.accessibilityLabel(project.accessibleProjectName)')),
+        ('Mac/ProjectBrowserPage.swift', ('.accessibilityLabel(project.accessibleProjectName)',)),
+        ('Mac/ProjectGridView.swift', (r'\(project.accessibleProjectName), duration',)),
+        ('Windows/Views/SettingsDialog.Projects.cs', ('new ComboBoxItem { Content = choice.Name, Tag = choice }',
+                'AutomationProperties.SetName(option, choice.AccessibleProjectName)',
+                'AutomationProperties.SetName(item, project.AccessibleProjectName)')),
+        ('Windows/Models/StudioProject.cs', ('$"{AccessibleProjectName}, {ProjectSubtitleAnnouncement}',)),
+        ('Windows/MainWindow.xaml.cs', ('project ? project.ProjectAnnouncement : ""',)),
+    ):
+        for marker in markers:
+            require(path, marker, 'Project choices and gallery entries must announce their source')
     for marker in ('CheckCentered(content)', 'CheckCentered(element)', 'card.ActualWidth / 2'):
         require('Windows/Views/SettingsDialog.Projects.cs', marker,
                 'The Windows No Open Projects card needs native center alignment checks')

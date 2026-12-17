@@ -532,6 +532,68 @@ public sealed partial class MainWindow
     private Window? settingsLifetimeTestHost;
     private static bool NativeProvidersOnly => Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS") == "1";
 
+    private async Task VerifyTranscriptOverlayForSmokeTestAsync()
+    {
+        const string selected = "\uE73E";
+        bool IsSelected(MenuFlyoutItem item) => (item.Icon as FontIcon)?.Glyph == selected;
+        void Choose(MenuFlyoutItem item) => CaptionOverlayItem_Click(item, new RoutedEventArgs());
+        var previous = Model.Settings.Get("captionDisplayMode", "off");
+        try
+        {
+            StopProjectPlayback();
+            Seek(.5);
+            Choose(CaptionTranscriptItem);
+            UpdateCaptions(.5);
+            if (CaptionText.Text != "Hello." || DescriptionCaptionBox.Visibility != Visibility.Collapsed || !IsSelected(CaptionTranscriptItem))
+                throw new InvalidOperationException("Transcript did not display and select dialogue mode while stopped.");
+
+            Choose(CaptionADTranscriptItem);
+            UpdateCaptions(3);
+            if (DescriptionCaptionText.Text != "A blue screen appears." || DialogueCaptionBox.Visibility != Visibility.Collapsed || !IsSelected(CaptionADTranscriptItem))
+                throw new InvalidOperationException("AD Transcript did not display and select description mode while stopped.");
+            var adColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)DescriptionCaptionText.Foreground).Color;
+            if (adColor.R != 255 || adColor.G != 214 || adColor.B != 10)
+                throw new InvalidOperationException("Description caption style failed.");
+            UpdateCaptions(5);
+            if (CaptionOverlay.Visibility != Visibility.Collapsed)
+                throw new InvalidOperationException("Expired captions remained visible.");
+
+            Seek(2.5);
+            PlayPause_Click(this, new RoutedEventArgs());
+            for (var attempt = 0; !IsVideoPlaying() && attempt < 30; attempt++) await Task.Delay(25);
+            if (!IsVideoPlaying()) throw new InvalidOperationException("Video did not start for the overlay test.");
+            Choose(CaptionADTranscriptItem);
+            var activeIcon = CaptionADTranscriptItem.Icon;
+            await Task.Delay(150);
+            if (DescriptionCaptionText.Text != "A blue screen appears." || !IsSelected(CaptionADTranscriptItem) ||
+                !ReferenceEquals(activeIcon, CaptionADTranscriptItem.Icon))
+                throw new InvalidOperationException("The description or current checkmark changed during playback.");
+            Choose(CaptionOffItem);
+            if (CaptionOverlay.Visibility != Visibility.Collapsed || !IsSelected(CaptionOffItem))
+                throw new InvalidOperationException("Off did not clear the overlay and select Off immediately.");
+            await Task.Delay(150);
+            if (CaptionOverlay.Visibility != Visibility.Collapsed || CaptionText.Text.Length != 0 ||
+                DescriptionCaptionText.Text.Length != 0 || !IsVideoPlaying())
+                throw new InvalidOperationException("The overlay returned or video stopped after selecting Off.");
+
+            StopProjectPlayback();
+            Seek(.5);
+            Choose(CaptionTranscriptItem);
+            UpdateCaptions(.5);
+            if (CaptionText.Text != "Hello." || !IsSelected(CaptionTranscriptItem))
+                throw new InvalidOperationException("Transcript did not return after stopping.");
+            Choose(CaptionOffItem);
+            UpdateCaptions(.5);
+            if (CaptionOverlay.Visibility != Visibility.Collapsed || !IsSelected(CaptionOffItem))
+                throw new InvalidOperationException("Off did not stay selected while stopped.");
+        }
+        finally
+        {
+            StopProjectPlayback();
+            SetCaptionMode(previous);
+        }
+    }
+
     private async Task RunSmokeTestAsync(string report)
     {
         using var presentation = new DialogPresentationVerifier();
@@ -631,6 +693,12 @@ public sealed partial class MainWindow
                 return;
             }
             ShowEditor();
+            if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY") == "1")
+            {
+                await VerifyTranscriptOverlayForSmokeTestAsync();
+                await File.WriteAllTextAsync(report, "PASS: Transcript Overlay settings and checkmarks stay synchronized while playing and stopped.");
+                return;
+            }
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY") == "1")
             {
                 await VerifySmallerAICopyAsync(folder);
@@ -913,17 +981,9 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException("Mica caption buttons are not transparent.");
             PreviewTheme(originalTheme);
             if (Model.Project?.Cues[0].Origin != "ai") throw new InvalidOperationException("Description origin was not preserved while reading project JSON.");
-            Model.Settings.Set("captionDisplayMode", "combined");
-            UpdateCaptions(.5);
-            if (CaptionText.Text != "Hello." || DescriptionCaptionBox.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Dialogue caption timing failed.");
-            UpdateCaptions(3);
-            if (DescriptionCaptionText.Text != "A blue screen appears." || DialogueCaptionBox.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Description caption timing failed.");
-            var adColor = ((Microsoft.UI.Xaml.Media.SolidColorBrush)DescriptionCaptionText.Foreground).Color;
-            if (adColor.R != 255 || adColor.G != 214 || adColor.B != 10) throw new InvalidOperationException("Description caption style failed.");
-            UpdateCaptions(5);
-            if (CaptionOverlay.Visibility != Visibility.Collapsed) throw new InvalidOperationException("Expired captions remained visible.");
-            Model.Settings.Set("captionDisplayMode", "off");
-            Section.SelectedIndex = 0; Seek(.5); await Task.Delay(100); UpdateActiveSegment(true);
+            await VerifyTranscriptOverlayForSmokeTestAsync();
+            Section.SelectedIndex = 0;
+            Seek(.5); await Task.Delay(100); UpdateActiveSegment(true);
             if (highlightedSegment?.Id != "t1" || !highlightedSegment.IsActive)
                 throw new InvalidOperationException("Transcript follow highlight did not synchronize with video time.");
             Follow.IsOn = false;

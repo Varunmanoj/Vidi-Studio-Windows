@@ -12,10 +12,9 @@ public sealed partial class MainWindow
         if (sender is MenuFlyoutItem { Tag: string mode }) SetCaptionMode(mode);
     }
 
-    private void UpdateCaptionOverlayButton()
+    private void UpdateCaptionOverlayButton(string mode)
     {
         if (CaptionOverlayButton == null || CaptionOverlayIcon == null) return;
-        var mode = Model.Settings.Get("captionDisplayMode", "off");
         var label = mode switch
         {
             "transcript" => "Transcript",
@@ -23,10 +22,14 @@ public sealed partial class MainWindow
             "descriptions" => "Descriptions",
             _ => "Off"
         };
-        CaptionOverlayButton.Opacity = mode == "off" ? .55 : 1;
-        var tooltip = $"Transcript overlay: {label}. Open the menu to choose Off, Transcript, or AD Transcript.";
-        SetShortcutTooltip(CaptionOverlayButton, "caption-cycle", tooltip + " Cycle the overlay");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CaptionOverlayButton, $"Transcript overlay: {label}");
+        var name = $"Transcript overlay: {label}";
+        if (Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(CaptionOverlayButton) != name)
+        {
+            CaptionOverlayButton.Opacity = mode == "off" ? .55 : 1;
+            var tooltip = $"{name}. Open the menu to choose Off, Transcript, or AD Transcript.";
+            SetShortcutTooltip(CaptionOverlayButton, "caption-cycle", tooltip + " Cycle the overlay");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(CaptionOverlayButton, name);
+        }
         SetItem(CaptionOffItem, mode == "off");
         SetItem(CaptionTranscriptItem, mode == "transcript");
         SetItem(CaptionADTranscriptItem, mode == "combined");
@@ -34,7 +37,8 @@ public sealed partial class MainWindow
 
     private static void SetItem(MenuFlyoutItem item, bool selected)
     {
-        if (item == null) return;
-        item.Icon = new FontIcon { Glyph = selected ? "\uE73E" : "\uE7F4" };
+        var glyph = selected ? "\uE73E" : "\uE7F4";
+        if (item != null && (item.Icon as FontIcon)?.Glyph != glyph)
+            item.Icon = new FontIcon { Glyph = glyph };
     }
 }

@@ -1,3 +1,9 @@
+## 2026-12-18 — 1.0.544 Transcript Overlay selection and narration text
+
+The Windows picker and overlay render the same selection. Playback ticks preserve the selected checkmark and do not replace an unchanged icon. OpenAI receives the saved narration text again, including a leading `Text:` when present.
+
+The registered Windows ARM64 1.0.544.0 Debug build passed the focused overlay smoke test with real playback and while stopped. The Release package was restored with one Start menu entry and passed all 62 engine tests. The independent browser extension remains 1.0.349.
+
 ## 2026-12-18 — OpenAI integration engine merge checks
 
 All 62 Windows engine tests passed under native ARM64 against the installed 1.0.543.0 package. Regenerate All now uses realistic timed segments and checks that existing files remain. The end-to-end test passes the installed SpeechHost to the engine, as the app does, and reports synthesis errors directly. The narration regression also covers a project set to Gemini video analysis with OpenAI Voices selected.

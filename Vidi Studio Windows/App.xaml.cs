@@ -184,6 +184,7 @@ public partial class App : Application
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_JUMP_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_JUMP_ONLY"));
+            Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY"));

@@ -40,7 +40,11 @@ class ImportAssetsUI(unittest.TestCase):
     def test_transcript_overlay_control_is_icon_only(self):
         self.assertIn('x:Name="CaptionOverlayButton"', UI)
         self.assertIn('<FontIcon x:Name="CaptionOverlayIcon"', UI)
-        self.assertIn('UpdateCaptionOverlayButton', (ROOT / 'Vidi Studio Windows' / 'MainWindow.CaptionOverlay.cs').read_text(encoding='utf-8'))
+        overlay = (ROOT / 'Vidi Studio Windows' / 'MainWindow.CaptionOverlay.cs').read_text(encoding='utf-8')
+        commands = (ROOT / 'Vidi Studio Windows' / 'MainWindow.Commands.cs').read_text(encoding='utf-8')
+        self.assertIn('UpdateCaptionOverlayButton(mode);', commands)
+        self.assertIn('private void UpdateCaptionOverlayButton(string mode)', overlay)
+        self.assertIn('(item.Icon as FontIcon)?.Glyph != glyph', overlay)
 
     def test_editor_actions_are_icon_only(self):
         self.assertIn('x:Name="EditorAddButton" Content="&#xE710;"', UI)

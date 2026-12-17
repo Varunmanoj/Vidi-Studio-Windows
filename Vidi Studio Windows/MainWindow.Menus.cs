@@ -1461,7 +1461,10 @@ public sealed partial class MainWindow
 
     private void SetCaptionMode(string mode)
     {
-        Model.Settings.Set("captionDisplayMode", mode); Model.Settings.Save(); UpdateCaptions();
+        Model.Settings.Set("captionDisplayMode", mode);
+        UpdateCaptions();
+        UpdateDesktopMenuStates();
+        Model.Settings.Save();
     }
     private void SetProjectLayout(bool grid)
     {

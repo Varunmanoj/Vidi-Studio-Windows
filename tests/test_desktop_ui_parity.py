@@ -31,6 +31,14 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             with self.subTest(path=path, original=original):
                 self.mutated(path, original, changed, reason)
 
+    def test_empty_projects_picker_reuses_the_library_route(self):
+        for path, marker in (
+            ('Mac/SettingsView.swift', 'studio.prepareProjectForEditor(project, fromGallery: true)'),
+            ('Windows/Views/SettingsDialog.Projects.cs', '.OpenGalleryProjectAsync(project, confirmationOwner: this)'),
+        ):
+            with self.subTest(path=path):
+                self.mutated(path, marker, 'removed', 'Empty Projects must open a listed project')
+
     def test_provider_precedes_generation_languages_in_both_settings_windows(self):
         for path, marker in (
             ('Mac/OpenAISettings.swift', 'defaultLanguagePicker(forYouTube: false)'),

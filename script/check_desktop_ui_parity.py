@@ -774,6 +774,14 @@ def validate(source):
     ):
         for marker in markers:
             require(path, marker, 'Settings headings must reuse the sidebar icons')
+    for path, markers in (
+        ('Mac/SettingsView.swift', ('Menu("Open Project…", systemImage: "folder")', '.contextMenu { listedProjectOptions }',
+                                   'studio.listedProjects', 'Button(project.name, systemImage:', 'studio.prepareProjectForEditor(project, fromGallery: true)')),
+        ('Windows/Views/SettingsDialog.Projects.cs', ('Flyout = BuildOpenProjectMenu(), ContextFlyout = BuildOpenProjectMenu()',
+            'model.ListedProjectsForOpening()', 'new MenuFlyoutItem { Text = project.Name', '.OpenGalleryProjectAsync(project, confirmationOwner: this)')),
+    ):
+        for marker in markers:
+            require(path, marker, 'Empty Projects must open a listed project through the shared library route')
     for marker in ('CheckCentered(content)', 'CheckCentered(element)', 'card.ActualWidth / 2'):
         require('Windows/Views/SettingsDialog.Projects.cs', marker,
                 'The Windows No Open Projects card needs native center alignment checks')

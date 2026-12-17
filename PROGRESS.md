@@ -1,3 +1,11 @@
+## 2026-12-17 — 1.0.535 open a listed project from Settings
+
+The centered empty Projects card includes an Open Project dropdown and matching context menu. Both show project names with source icons, including when two projects have the same name. Selecting a project follows the All Projects opening checks. Show All Projects is available when the library is empty.
+
+- The installed ARM64 Debug package passed the native GallerySettingsOnly suite without provider-response fixtures. The suite checked the empty card in Light and Dark at ordinary and compact widths. Both menus displayed two identically named fixture projects by name alone. Invoking the intended item opened its editor and updated Projects Settings.
+- The inspected ARM64 release-mode MSIX replaced the test package with app data preserved. Windows reported one healthy registration, one Start entry and one installed executable at 1.0.535.0. UI Automation opened the authorized “Cyber security course - OpenAI test” project from the installed release app's Settings menu and confirmed its editor and project settings. It remains open.
+- The menu icon, menu parity and desktop UI layout checks passed. The shared menu and layout test run passed all 123 tests. The website instructions were verified locally on the dedicated feature branch.
+
 ## 2026-12-17 — 1.0.533 empty Projects wording
 
 The No Open Projects message reads “Open a project to manage its project-specific settings.” The Windows ARM64 release package passed inspection, replaced the previous installation, and opened from its single Start entry. The exact replacement message was verified on the installed Projects Settings page through Windows UI Automation. The paired Settings, playback and menu suites passed 139 tests.

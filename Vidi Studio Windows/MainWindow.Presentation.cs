@@ -508,11 +508,11 @@ public sealed partial class MainWindow
         if (e.ClickedItem is StudioProject project) await OpenGalleryProjectAsync(project);
     }
 
-    private async Task OpenGalleryProjectAsync(StudioProject project, bool newWindow = false)
+    internal async Task OpenGalleryProjectAsync(StudioProject project, bool newWindow = false, Window? confirmationOwner = null)
     {
         if (windowClosed || Model.Busy) return;
         var privateVideo = project.RequiresLocalYouTubePlayback;
-        if (privateVideo && !await ConfirmPrivateYouTubeOpenAsync(this)) return;
+        if (privateVideo && !await ConfirmPrivateYouTubeOpenAsync(confirmationOwner ?? this)) return;
         if (windowClosed || Model.Busy) return;
         try
         {

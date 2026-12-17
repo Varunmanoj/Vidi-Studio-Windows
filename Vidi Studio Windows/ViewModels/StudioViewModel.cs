@@ -312,6 +312,12 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         if (aiProviderOptionsChanged) Changed(nameof(ProjectFilterAIProviders));
     }
 
+    internal IReadOnlyList<StudioProject> ListedProjectsForOpening()
+    {
+        Reload(appliedSearch, appliedSource);
+        return ProjectListSort.Apply(knownProjects.Values, "name", null).ToArray();
+    }
+
     /// <summary>
     /// Reloads the gallery only when a project folder or manifest changed on
     /// disk. The periodic integrity check calls this so an idle gallery is

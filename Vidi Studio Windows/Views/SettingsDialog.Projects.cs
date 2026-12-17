@@ -145,11 +145,15 @@ public sealed partial class SettingsDialog
     /// </summary>
     private void ReceiveModelProjectChange(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName != nameof(StudioViewModel.Project) || closed || sectionList?.SelectedIndex != 1) return;
+        if (e.PropertyName is not (nameof(StudioViewModel.Project) or nameof(StudioViewModel.Busy)) || closed || sectionList?.SelectedIndex != 1) return;
         DispatcherQueue.TryEnqueue(() =>
         {
             if (closed || sectionList?.SelectedIndex != 1 || currentSectionPanel is not { } panel) return;
             if (projectChoiceSignature != ProjectChoiceSignature()) { panel.Children.Clear(); BuildProjects(panel); }
+            else if (e.PropertyName == nameof(StudioViewModel.Busy) &&
+                panel.Children.OfType<Border>().FirstOrDefault()?.Child is StackPanel content &&
+                content.Children.OfType<DropDownButton>().SingleOrDefault() is { } button)
+                button.IsEnabled = !model.Busy;
         });
     }
 
@@ -171,7 +175,7 @@ public sealed partial class SettingsDialog
         });
     }
 
-    private static Border EmptyProjectsCard()
+    private Border EmptyProjectsCard()
     {
         var content = new StackPanel
         {
@@ -203,12 +207,62 @@ public sealed partial class SettingsDialog
             Opacity = .72,
             MaxWidth = 420
         });
+        var openProject = new DropDownButton
+        {
+            HorizontalAlignment = HorizontalAlignment.Center, IsEnabled = !model.Busy,
+            Flyout = BuildOpenProjectMenu(), ContextFlyout = BuildOpenProjectMenu()
+        };
+        var buttonContent = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        buttonContent.Children.Add(MenuIcons.Create("show-in-finder"));
+        buttonContent.Children.Add(new TextBlock { Text = "Open Project…" });
+        openProject.Content = buttonContent;
+        AutomationProperties.SetName(openProject, "Open Project…");
+        AutomationProperties.SetAutomationId(openProject, "settings-open-listed-project");
+        content.Children.Add(openProject);
         return new Border
         {
             Style = (Style)Application.Current.Resources["SettingsProjectCardStyle"],
             Padding = new Thickness(12),
             Child = content
         };
+    }
+
+    private MenuFlyout BuildOpenProjectMenu()
+    {
+        var menu = MenuAccessKeys.Create();
+        bool CanOpen() => !closed && !model.Busy && !App.OpenEditorProjects.Any();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            if (!CanOpen()) return;
+            var projects = model.ListedProjectsForOpening();
+            if (projects.Count == 0)
+            {
+                var gallery = new MenuFlyoutItem { Text = "Show All Projects", Icon = MenuIcons.Create("All Projects") };
+                gallery.Click += (_, _) =>
+                {
+                    if (!CanOpen()) return;
+                    Hide();
+                    App.ProjectLibrary().BringToForeground();
+                };
+                menu.Items.Add(gallery);
+            }
+            else
+            {
+                foreach (var project in projects)
+                {
+                    var item = new MenuFlyoutItem { Text = project.Name,
+                        Icon = MenuIcons.Create(project.IsYouTube ? "YouTube" : "Local Videos"), Tag = project.Folder };
+                    item.Click += async (_, _) =>
+                    {
+                        if (CanOpen()) await (menuOwner ?? App.ProjectLibrary()).OpenGalleryProjectAsync(project, confirmationOwner: this);
+                    };
+                    menu.Items.Add(item);
+                }
+            }
+            MenuAccessKeys.Assign(menu.Items);
+        };
+        return menu;
     }
 
 #if DEBUG
@@ -220,6 +274,10 @@ public sealed partial class SettingsDialog
         layout.UpdateLayout();
         var card = currentSectionPanel!.Children.OfType<Border>().Single();
         var content = (StackPanel)card.Child;
+        var openProject = content.Children.OfType<DropDownButton>().Single();
+        if (!openProject.IsEnabled || openProject.Flyout is not MenuFlyout || openProject.ContextFlyout is not MenuFlyout ||
+            AutomationProperties.GetName(openProject) != "Open Project…")
+            throw new InvalidOperationException("Empty Projects settings must expose the accessible library picker and its context menu.");
         void CheckCentered(FrameworkElement element)
         {
             var origin = element.TransformToVisual(card).TransformPoint(new Windows.Foundation.Point());
@@ -255,6 +313,60 @@ public sealed partial class SettingsDialog
                 throw new InvalidOperationException("The empty Projects message is unreadable in the current theme.");
         }
     }
+    internal async System.Threading.Tasks.Task VerifyOpenListedProjectForSmokeTestAsync(string folder)
+    {
+        VerifyEmptyProjectsSettingsForSmokeTest();
+        var card = currentSectionPanel!.Children.OfType<Border>().Single();
+        var button = ((StackPanel)card.Child).Children.OfType<DropDownButton>().Single();
+        var name = StudioProject.Load(folder).Name;
+        var duplicateFolder = System.IO.Path.Combine(System.IO.Path.GetDirectoryName(folder)!, "settings-menu-" + Guid.NewGuid());
+        System.IO.Directory.CreateDirectory(duplicateFolder);
+        try
+        {
+            var manifest = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(
+                System.IO.Path.Combine(folder, "project.json")))!.AsObject();
+            manifest["id"] = Guid.NewGuid().ToString();
+            System.IO.File.WriteAllText(System.IO.Path.Combine(duplicateFolder, "project.json"), manifest.ToJsonString());
+            MenuFlyoutItem FindProject(MenuFlyout menu, string path) => menu.Items.OfType<MenuFlyoutItem>().Single(item =>
+                string.Equals(item.Tag as string, path, StringComparison.OrdinalIgnoreCase) && item.Icon != null);
+            void VerifyNames(MenuFlyout menu)
+            {
+                if (FindProject(menu, folder).Text != name || FindProject(menu, duplicateFolder).Text != name)
+                    throw new InvalidOperationException("Both same-name projects must omit the folder from their menu labels.");
+            }
+            var context = (MenuFlyout)button.ContextFlyout;
+            context.ShowAt(button);
+            await System.Threading.Tasks.Task.Delay(100);
+            VerifyNames(context);
+            context.Hide();
+            await System.Threading.Tasks.Task.Delay(100);
+            if (App.OpenEditorProjects.Any())
+                throw new InvalidOperationException("Showing the library menu must not open a project.");
+            var picker = (MenuFlyout)button.Flyout;
+            picker.ShowAt(button);
+            await System.Threading.Tasks.Task.Delay(100);
+            VerifyNames(picker);
+            var peer = new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(FindProject(picker, folder));
+            ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(
+                Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+            for (var attempt = 0; attempt < 200; attempt++)
+            {
+                if (App.OpenEditorProjects.FirstOrDefault(item => string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase)) is { } opened
+                    && !projectsPageEmpty)
+                {
+                    App.EditorForProject(opened).Close();
+                    return;
+                }
+                await System.Threading.Tasks.Task.Delay(40);
+            }
+            throw new InvalidOperationException("Selecting the project must open its editor and update the Projects settings tab.");
+        }
+        finally
+        {
+            System.IO.Directory.Delete(duplicateFolder, recursive: true);
+        }
+    }
+
     internal void VerifyProjectPlaybackSettingsForSmokeTest()
     {
         NavigateForSmokeTest(1);

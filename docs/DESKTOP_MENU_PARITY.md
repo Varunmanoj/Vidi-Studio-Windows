@@ -370,3 +370,5 @@ Settings → AI → Advanced offers **Video processing** (Agentic or Static) and
 **Prepare Video for Analysis**, **Refresh Status** and **Read Frame Text** share the button action and provider guards in their context menus. Gemini file actions are scoped to eligible local projects. Frame reading follows the on-screen text task. Use the native context menu on the corresponding control. No new global shortcut is assigned.
 
 The Settings language pickers have matching checked context menus. A new local-project language uses the effective generation providers, a new YouTube-project language uses Gemini, and the Project Language picker in AI Processing also includes the current language. Its checked context menu selects the language directly. Edit Result Languages in Saved Results has the same toggle in its context menu. View → Project Language continues to select among saved languages.
+
+In Settings → Projects, the empty card’s Open Project menu and its context menu list project names from All Projects. Selecting a project uses the guarded gallery open action. Show All Projects appears when the library list is empty.

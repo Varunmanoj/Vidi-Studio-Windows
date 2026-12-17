@@ -69,7 +69,7 @@ class ProjectPlaybackSettings(unittest.TestCase):
         self.assertIn('var choices = App.OpenEditorProjects.ToList();', source)
         self.assertIn('if (project == null || string.IsNullOrWhiteSpace(project.Id))', source)
         self.assertIn('Text = "No Open Projects"', source)
-        self.assertIn('Text = "Open a project to manage its project-specific playback settings."', source)
+        self.assertIn('Text = "Open a project to manage its project-specific settings."', source)
         self.assertIn('"Narration during playback",', source)
         self.assertIn('"Follow synchronized transcript",', source)
         self.assertIn('ProjectPlaybackPreferences.NarrationEnabled(model.Settings, project)', source)

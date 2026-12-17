@@ -1,3 +1,7 @@
+## 2026-12-17 — 1.0.533 empty Projects wording
+
+The No Open Projects message reads “Open a project to manage its project-specific settings.” The Windows ARM64 release package passed inspection, replaced the previous installation, and opened from its single Start entry. The exact replacement message was verified on the installed Projects Settings page through Windows UI Automation. The paired Settings, playback and menu suites passed 139 tests.
+
 ## 2026-12-17 — 1.0.532 Settings heading icons and empty Projects alignment
 
 The Settings detail heading reads its icon from the sidebar’s glyph list. The heading remains a level-one screen-reader heading, with a decorative icon before it. The No Open Projects card retains its centered layout and now has native regression checks for the position of the icon, title, and wrapping message.

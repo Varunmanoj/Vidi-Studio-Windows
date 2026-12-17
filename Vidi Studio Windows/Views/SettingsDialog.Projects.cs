@@ -196,7 +196,7 @@ public sealed partial class SettingsDialog
         });
         content.Children.Add(new TextBlock
         {
-            Text = "Open a project to manage its project-specific playback settings.",
+            Text = "Open a project to manage its project-specific settings.",
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
             HorizontalAlignment = HorizontalAlignment.Center,

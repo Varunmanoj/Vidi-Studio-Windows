@@ -92,7 +92,9 @@ def prepare_video(root,p,e):
         e.emit('YouTube details and picture refreshed',progress=1)
         return
     if not p.get('source'):raise ValueError('This project has no local video source.')
-    source=e.local(root,p['source']);e.ensure_supported_local_video(e.analysis_source(root, p))
+    # Probing and thumbnails read the original locally. Check upload limits only
+    # when actually preparing a provider's analysis input.
+    source=e.local(root,p['source'])
     e.emit('Reading video details',progress=.1)
     info=e.probe(source);streams=info['streams'];video=next((s for s in streams if s.get('codec_type')=='video'),None)
     if not video:raise ValueError('The selected file has no video stream.')
@@ -153,7 +155,7 @@ def final_summary(text):
             if len(summary.splitlines())>1 and '\n'.join(summary.splitlines()[1:]).strip(): return summary
             break
         offset+=len(line)
-    raise ValueError('Gemini did not return a finished summary with a title and story text. Existing results were preserved. Regenerate Summary to try again.')
+    raise ValueError('The model did not return a finished summary with a title and story text. Existing results were preserved. Regenerate Summary to try again.')
 
 def prompt_row(row):
     return {key: row[key] for key in ('start', 'end', 'text', 'speaker') if key in row}

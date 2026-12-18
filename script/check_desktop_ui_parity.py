@@ -207,7 +207,12 @@ def validate(source):
         ("Windows/MainWindow.xaml.cs", ('new MenuFlyoutItem { Text = label, Icon = DesktopCommandIcon(synthesisCommand, existing) }',
                                         'synthesizeMenuItem.Click += (_, _) => RequestSynthesis();',
                                         'synthesisRequested && saved',
-                                        'await RunSegmentRowCommandAsync(synthesisCommand, savedCue)')),
+                                        'current.Id == p.Id && current.Folder == p.Folder',
+                                        'current.Cues.FirstOrDefault(item => item.Id == draft.Id)',
+                                        'savedCue.Text == draft.Text',
+                                        'await SynthesizeSegmentNarrationAsync(savedCue)')),
+        ("Windows/MainWindow.Commands.cs", ('case "segment-one-synthesize": await SynthesizeSegmentNarrationAsync(segment)',
+                                            'await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id })')),
     ):
         for marker in markers:
             require(path, marker, "The segment editor synthesis button and menu must share guarded narration after saving")
@@ -339,6 +344,15 @@ def validate(source):
     require('Mac/ContentView.swift', 'geometry.size.height - 180 - dividerHeight', 'reserve height for the active editor section')
     require('Windows/MainWindow.xaml', '<RowDefinition x:Name="PreviewRow" Height="2*" MaxHeight="320"/>', 'share available height between preview and section content')
     require('Windows/MainWindow.xaml.cs', 'PreviewRow.Height = showPreview && !besideTimeline ?', 'return preview space to the active section when hidden')
+    for marker in ('SizeChanged="Segments_SizeChanged"', 'Loaded="SegmentContent_Loaded"', 'Unloaded="SegmentContent_Unloaded"',
+                   'AutomationProperties.Name="{Binding ProviderLabel}"'):
+        require('Windows/MainWindow.xaml', marker, 'keep timed text and its provider accessible in short windows')
+    for marker in ('Segments.ActualHeight < ShortSegmentViewport', 'Grid.SetRow(body, compact ? 0 : 1)',
+                   'Grid.SetRow(details, compact ? 1 : 0)', 'visibleSegmentPanels.Remove((Grid)sender)'):
+        require('Windows/MainWindow.xaml.cs', marker, 'keep timed text and its provider accessible in short windows')
+    for marker in ('speechEngineGroup.Children.Remove(speechEngineRow)', 'narrationGroup.Children.Add(speechEngineRow)',
+                   'speechEngineRow = AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true)'):
+        require('Windows/Views/SettingsDialog.cs', marker, 'retain one labelled speech engine picker across settings rebuilds')
     editor_scene = source['Mac/VidiStudioApp.swift'].split('id: "project-editor"', 1)[1].split('Window("My YouTube Videos"', 1)[0]
     if '.defaultWindowPlacement' not in editor_scene or 'context.defaultDisplay.visibleRect' not in editor_scene:
         raise ValueError('Mac editor must open maximized within the usable display')
@@ -547,7 +561,7 @@ def validate(source):
         ('Windows/Views/ProjectSourcesSettingsControl.cs', 'Action("YouTube Details…", "youtube-details")'),
         ('Mac/YouTubeViews.swift', 'YouTubeService.shared.refreshedProjectVideo('),
         ('Mac/YouTubeInspectorInformationView.swift', 'YouTubeService.shared.refreshedProjectVideo('),
-        ('Windows/MainWindow.YouTube.cs', 'YouTubeService.Shared.RefreshedProjectVideoAsync(id, project)'),
+        ('Windows/MainWindow.YouTube.cs', '(YouTubeMetadataClient ?? YouTubeService.Shared).RefreshedProjectVideoAsync(id, project)'),
     ]:
         require(path, action, 'linked YouTube videos must retain metadata lookup and details')
     for path, action in (

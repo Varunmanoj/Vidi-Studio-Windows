@@ -13,7 +13,7 @@
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <Version>1.0.547</Version>
+    <Version>1.0.553</Version>
     <Product>Vidi Studio</Product>
     <AssemblyTitle>Vidi Studio</AssemblyTitle>
     <PublishProfile>win-$(Platform).pubxml</PublishProfile>
@@ -171,8 +171,9 @@
     <PropertyGroup>
       <SpeechHostWasMissing Condition="!Exists('$(SpeechHostPublishDir)\VidiStudio.SpeechHost.exe')">true</SpeechHostWasMissing>
       <SpeechHostRid>win-$(Platform.ToLowerInvariant())</SpeechHostRid>
-      <!-- Prefer the .NET SDK in Program Files; the dotnet on PATH may be a different bitness. -->
-      <SpeechHostDotnet Condition="'$(SpeechHostDotnet)' == '' and Exists('$(ProgramFiles)\dotnet\dotnet.exe')">$(ProgramFiles)\dotnet\dotnet.exe</SpeechHostDotnet>
+      <!-- A 32-bit MSBuild host can see an x86 runtime without an SDK in ProgramFiles. -->
+      <SpeechHostDotnet Condition="'$(SpeechHostDotnet)' == '' and Exists('$(ProgramW6432)\dotnet\sdk')">$(ProgramW6432)\dotnet\dotnet.exe</SpeechHostDotnet>
+      <SpeechHostDotnet Condition="'$(SpeechHostDotnet)' == '' and Exists('$(ProgramFiles)\dotnet\sdk')">$(ProgramFiles)\dotnet\dotnet.exe</SpeechHostDotnet>
       <SpeechHostDotnet Condition="'$(SpeechHostDotnet)' == ''">dotnet</SpeechHostDotnet>
     </PropertyGroup>
     <Message Importance="high" Text="Publishing the $(Platform) speech helper because its sources changed." />

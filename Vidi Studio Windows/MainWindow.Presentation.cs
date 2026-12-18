@@ -303,9 +303,8 @@ public sealed partial class MainWindow
     {
         videoPlaybackStarted = false;
         originalAudioPlayer.Pause();
-        video.Pause(); speech.Pause(); narrationPlayer.Pause(); onDeviceNarrator.Stop(); readback.Stop();
+        video.Pause(); speech.Pause(); StopLiveNarration(); readback.Stop();
         ClearSegmentPreview();
-        activeCue = null;
         _ = PauseYouTubeAsync();
         UpdatePlaybackControls();
     }

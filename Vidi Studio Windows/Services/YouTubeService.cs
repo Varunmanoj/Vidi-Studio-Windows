@@ -96,11 +96,18 @@ public sealed class YouTubeService
         try { Process.Start(start)?.Dispose(); } catch (System.ComponentModel.Win32Exception) { }
     }
 
-    private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(45) };
+    private readonly HttpClient http;
     private readonly string apiKey;
+
+    internal YouTubeService(HttpClient client, string key)
+    {
+        http = client;
+        apiKey = key;
+    }
 
     public YouTubeService()
     {
+        http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(45) };
         var file = Path.Combine(AppContext.BaseDirectory, "youtube-config.json");
         apiKey = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file))?["apiKey"]?.ToString() ?? "" : "";
     }

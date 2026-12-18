@@ -732,6 +732,36 @@ public sealed partial class MainWindow : Window
             SharedVideoProgress.Visibility = Visibility.Collapsed;
         }
     }
+    // The timeline, inspector and notices can shrink the list independently of
+    // the window. Only rearrange realized rows when the available height changes.
+    private readonly HashSet<Grid> visibleSegmentPanels = new();
+    private const double ShortSegmentViewport = 175;
+
+    private void SegmentContent_Loaded(object sender, RoutedEventArgs args)
+    {
+        var panel = (Grid)sender;
+        visibleSegmentPanels.Add(panel);
+        ArrangeSegmentContent(panel, Segments.ActualHeight < ShortSegmentViewport);
+    }
+
+    private void SegmentContent_Unloaded(object sender, RoutedEventArgs args) => visibleSegmentPanels.Remove((Grid)sender);
+
+    private void Segments_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Height < ShortSegmentViewport;
+        if (compact == (args.PreviousSize.Height < ShortSegmentViewport)) return;
+        foreach (var panel in visibleSegmentPanels) ArrangeSegmentContent(panel, compact);
+    }
+
+    private static void ArrangeSegmentContent(Grid panel, bool compact)
+    {
+        foreach (var child in panel.Children)
+        {
+            if (child is TextBlock body) Grid.SetRow(body, compact ? 0 : 1);
+            if (child is StackPanel details) Grid.SetRow(details, compact ? 1 : 0);
+        }
+    }
+
     private void SegmentContainer_Changing(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer,
@@ -1078,7 +1108,11 @@ public sealed partial class MainWindow : Window
         UpdateCaptions();
         UpdateAvailability();
         UpdateIndicationSound(cue, playing);
-        if (!playing || !Narration.IsOn || cue == null) { narrationPlayer.Pause(); if (activeCue != null) onDeviceNarrator.Stop(); activeCue = null; }
+        if (!playing || !Narration.IsOn || cue == null)
+        {
+            // A saved-result preview can use the same player without an active video cue.
+            if (activeCue != null) StopLiveNarration();
+        }
         else if (activeCue != cue.Id)
         {
             narrationPlayer.Pause(); narrationPlayer.Source = null; onDeviceNarrator.Stop();
@@ -1109,7 +1143,8 @@ public sealed partial class MainWindow : Window
     private async Task SeekAsync(double value)
     {
         if (windowClosed || Model.Project == null) return;
-        value = Math.Clamp(value, 0, Model.Project.Duration); activeCue = null; narrationPlayer.Pause(); onDeviceNarrator.Stop();
+        value = Math.Clamp(value, 0, Model.Project.Duration);
+        StopLiveNarration();
         if (Model.Project.UsesYouTubePlayer && YouTubePlayer.CoreWebView2 != null)
         { youtubePosition = value; await YouTubePlayer.ExecuteScriptAsync($"window.vidiSeek?.({value.ToString(CultureInfo.InvariantCulture)})"); }
         else if (Model.Project.RequiresLocalYouTubePlayback && loadedPlaybackSource == null) youtubePlaybackPosition = value;
@@ -1287,6 +1322,9 @@ public sealed partial class MainWindow : Window
         if (windowClosed) return;
         var playing = IsVideoPlaying();
         if (playing) videoPlaybackStarted = true;
+        // Native controls can pause or buffer between timeline ticks. Detach the
+        // current clip and cancel in-flight speech before showing Play again.
+        else if (activeCue != null) StopLiveNarration();
         VideoStopButton.Visibility = videoPlaybackStarted ? Visibility.Visible : Visibility.Collapsed;
         VideoStopButton.IsEnabled = CanRunDesktopCommand("stop");
         VideoPlayPauseButton.IsEnabled = VideoTransportAvailable && Model.Project is { } project &&
@@ -2318,9 +2356,14 @@ public sealed partial class MainWindow : Window
         var index = target.FindIndex(c => c.Id == draft.Id);
         if (index >= 0) target[index] = draft; else target.Add(draft);
         var saved = await Model.SaveSegmentsAsync(transcript.OrderBy(c => c.Start), cues.OrderBy(c => c.Start));
-        if (synthesisRequested && saved && Model.Project?.Id == p.Id &&
-            Segments.Items.OfType<Segment>().FirstOrDefault(item => item.IsDescription && item.Id == draft.Id) is { } savedCue)
-            await RunSegmentRowCommandAsync(synthesisCommand, savedCue);
+        // The edit can move the cue outside the active filter. Only synthesize
+        // the saved draft in the original project, irrespective of row visibility.
+        if (synthesisRequested && saved && Model.Project is { } current &&
+            current.Id == p.Id && current.Folder == p.Folder &&
+            current.Cues.FirstOrDefault(item => item.Id == draft.Id) is { } savedCue &&
+            savedCue.Text == draft.Text && Math.Abs(savedCue.Start - draft.Start) <= 0.001 &&
+            Math.Abs(savedCue.End - draft.End) <= 0.001)
+            await SynthesizeSegmentNarrationAsync(savedCue);
     }
     private async void DeleteSegments_Click(object sender, RoutedEventArgs e)
     {
@@ -2391,6 +2434,7 @@ public sealed partial class MainWindow : Window
                 "Regenerate All AD Audio")) return;
         }
         else if (!await ConfirmNarrationVoiceChangeAsync()) return;
+        if (windowClosed || !Model.Idle || !ReferenceEquals(Model.Project, narrationProject)) return;
         await Model.RunAsync("synthesize-tts", flags);
         if (!flags.Contains("--regenerate-all") && hadPriorNarration && Model.NarrationVoiceUsageReport() is { HasDifferentVoices: true } voiceReport)
         {

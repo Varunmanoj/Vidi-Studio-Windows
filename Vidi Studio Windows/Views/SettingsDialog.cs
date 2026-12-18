@@ -190,7 +190,11 @@ public sealed partial class SettingsDialog : Window
             // An existing Gemini preference still has to display correctly.
             SpeechDraft["ttsMode"] = "gemini";
             SpeechDraft["narrationPlayback"] = "generated";
+            var retainedRow = speechEngineRow;
             renderSection?.Invoke(2);
+            if (retainedRow == null || speechEngineRow != retainedRow || !retainedRow.Children.Contains(mode) ||
+                speechEngineGroup?.Children.Contains(retainedRow) != true || AutomationProperties.GetName(mode) != "Speech engine")
+                throw new InvalidOperationException("The speech engine picker was lost while restoring a saved profile.");
         }
         void VerifyGeneratedOnly()
         {
@@ -348,6 +352,8 @@ public sealed partial class SettingsDialog : Window
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
     private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => ProviderDisplay.Marked(Label); }
     private sealed record PlaybackOption(string Id, string Label) { public override string ToString() => Label; }
+    private Grid? speechEngineRow;
+    private StackPanel? speechEngineGroup;
     private readonly ProviderComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly VoiceComboBox voice = new() { Header = "Installed voice", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox sapiHost = new() { Header = "Optional SAPI host executable" };
@@ -515,7 +521,7 @@ public sealed partial class SettingsDialog : Window
             // Release retained Narration controls while their nested rows are still
             // attached; after removing the page WinUI may no longer expose Parent.
             ReleaseRetainedVoiceFields();
-            foreach (var control in new FrameworkElement[] { mode, voice, sapiHost, localSpeechControls, piperControls, storageAdvancedControls })
+            foreach (var control in new FrameworkElement[] { voice, sapiHost, localSpeechControls, piperControls, storageAdvancedControls })
                 DetachFromVisualParent(control);
             if (host.Content is Panel oldPanel) oldPanel.Children.Clear();
             host.Content = null;
@@ -835,6 +841,12 @@ public sealed partial class SettingsDialog : Window
     {
         // Collapsed WinUI groups can stop exposing Parent. Detach from the
         // retained logical owners before rebuilding or clearing their page.
+        // Keep the engine picker in its labelled row, including its single
+        // visibility callback, across rapid provider and video-source changes.
+        if (speechEngineGroup != null && speechEngineRow != null) {
+            speechEngineGroup.Children.Remove(speechEngineRow);
+            speechEngineGroup = null;
+        }
         if (nativeVoiceGroup is StackPanel previousVoiceGroup) {
             if (previousVoiceGroup.Children.Contains(piperControls)) previousVoiceGroup.Children.Remove(piperControls);
             foreach (var row in previousVoiceGroup.Children.OfType<Grid>())
@@ -859,7 +871,7 @@ public sealed partial class SettingsDialog : Window
     private void BuildNarration(StackPanel panel)
     {
         ReleaseRetainedVoiceFields();
-        foreach (var element in new FrameworkElement[] { mode, voice, sapiHost, localSpeechControls }) if (element.Parent is Panel parent) parent.Children.Remove(element);
+        foreach (var element in new FrameworkElement[] { voice, sapiHost, localSpeechControls }) if (element.Parent is Panel parent) parent.Children.Remove(element);
         localSpeechControls.Children.Clear();
         BuildVoiceEngineControls();
         // Restoring an existing source is not a user selection. A selection event
@@ -919,7 +931,11 @@ public sealed partial class SettingsDialog : Window
         mode.MinWidth = 0; mode.MaxWidth = 360;
         AutomationProperties.SetAutomationId(mode, "speech-engine");
         mode.ContextFlyout ??= CreateSpeechEngineMenu();
-        AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true);
+        if (speechEngineRow == null)
+            speechEngineRow = AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true);
+        else
+            narrationGroup.Children.Add(speechEngineRow);
+        speechEngineGroup = narrationGroup;
         AddPlaybackChoice(narrationGroup);
         AddSoundPreference(narrationGroup, "Sound when narration is off", "soundWhenNarrationOff", "Boink3", "narration-off-sound", "narration-off-sound-menu");
         AddSoundPreference(narrationGroup, "Sound when synthesized audio is unavailable", "soundWhenNarrationMissing", "ascend", "narration-missing-sound", "narration-missing-sound-menu");

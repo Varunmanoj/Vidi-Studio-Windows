@@ -178,7 +178,10 @@ def selected(cfg, task):
     if (cfg.get('openAIProfile') == 'custom' and task in VIDEO_TASKS and choice in available
             and choice not in policy.CATALOG['models'][task] and task in verified_video_tasks(choice)):
         return choice
-    return policy.openai_model(cfg, task, available)
+    try:
+        return policy.openai_model(cfg, task, available)
+    except ValueError as exc:
+        raise OpenAIError('unavailable', str(exc)) from exc
 
 
 def preflight(cfg, task):
@@ -188,9 +191,9 @@ def preflight(cfg, task):
         selected(cfg, 'local_video')  # alignment is required for portable timed segments
     if task == 'tts_audio':
         if cfg.get('openAIVoice') not in policy.CATALOG['voices']:
-            raise ValueError('Choose an OpenAI voice in Settings > Narration.')
+            raise OpenAIError('voice', 'Choose an OpenAI voice in Settings > Narration.')
     elif any(cfg.get(k) not in policy.CATALOG['levels'] for k in ('openAIReasoning', 'openAIDetail')):
-        raise ValueError('Choose a supported OpenAI reasoning level and output detail in Settings > AI.')
+        raise OpenAIError('settings', 'Choose a supported OpenAI reasoning level and output detail in Settings > AI.')
     return name
 
 

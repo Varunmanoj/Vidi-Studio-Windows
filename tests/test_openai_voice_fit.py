@@ -6,13 +6,42 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from test_engine import engine
+from unittest.mock import patch
+
+if __package__:
+    from .test_engine import engine
+else:
+    from test_engine import engine
 
 import openai_voice
 import provider_policy
 
 
 class OpenAIVoiceTuningTests(unittest.TestCase):
+    def test_only_segment_too_long_uses_shared_report_and_preserves_the_previous_clip(self):
+        # A timing miss is reviewable even when no other segments succeeded.
+        for mode in ("gemini", "openai"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                saved = root / "original.mp3"
+                saved.write_bytes(b"previous recording")
+                cue = dict(id="first", start=1, end=2, text="The gate opens.", audio=saved.name)
+                project = dict(duration=4, transcript=[], cues=[cue])
+                cfg = dict(ttsMode=mode, openAIVoice="marin", openAISpeechModel="gpt-realtime-2.1-mini")
+                with (patch.object(engine, "config", return_value=cfg),
+                      patch.object(engine.openai_adapter, "preflight"),
+                      patch.object(engine.openai_voice, "synthesize") as speak,
+                      patch.object(engine, "gemini_speech") as gemini,
+                      patch.object(engine, "probe", return_value={"format": {"duration": 1.8}}),
+                      patch.object(engine, "save"), patch.object(engine, "emit") as emit):
+                    engine.synthesize(root, project, segment=cue["id"])
+                self.assertEqual((speak if mode == "openai" else gemini).call_args.args[1], cue["text"])
+                report = emit.call_args.kwargs
+                self.assertEqual(report["narrationGenerated"], 0)
+                self.assertEqual(report["narrationFailures"][0]["reason"], engine.narration_fit_error_message(1, 1.8, 1))
+                self.assertEqual(project["cues"][0]["audio"], saved.name)
+                self.assertEqual(saved.read_bytes(), b"previous recording")
+
     def test_source_specific_tuning_and_legacy_signatures(self):
         base = {"ttsMode": "openai", "openAIVoice": "marin", "openAISpeechModel": "gpt-realtime-2.1-mini"}
         legacy = "openai|marin|gpt-realtime-2.1-mini"

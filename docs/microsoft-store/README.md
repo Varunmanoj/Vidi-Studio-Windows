@@ -2,7 +2,7 @@
 
 ## Store packages
 
-Use a staged copy of the desktop workspace. In the Windows copy, run `script/set-store-manifest.ps1` with the staged manifest path, package name, publisher and publisher display name from Partner Center's Product Identity page. Then run `script/build-windows.ps1 -Package -Configuration Release -Store -Platform ARM64` and repeat for x64.
+Use a staged copy of the desktop workspace under a short local path such as `%USERPROFILE%\vs-stage`. Deeply nested engine dependencies can exceed MSBuild’s path limit when copied into the package. In the Windows copy, run `script/set-store-manifest.ps1` with the staged manifest path, package name, publisher and publisher display name from Partner Center's Product Identity page. Then run `script/build-windows.ps1 -Package -Configuration Release -Store -Platform ARM64` and repeat for x64.
 
 The Store build uses the same pinned shared FFmpeg files and self-contained .NET runtime as the direct release. Verify the inner MSIX with `script/verify-windows-package.py --release --platform <arch> --speech-publish runtime/speech/<arch> <package.msix>` before upload.
 

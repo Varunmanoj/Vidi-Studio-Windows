@@ -133,10 +133,23 @@ public sealed partial class SettingsDialog
         var sizes = actions.Children.Cast<FrameworkElement>().Select(b => b.ActualHeight).ToArray();
         if (System.Math.Abs(sizes[0]-sizes[1]) > 2) throw new InvalidOperationException("Gemini key buttons must have matching heights.");
     }
+    private async Task<PasswordBox> LoadedGeminiKeyForSmokeTestAsync()
+    {
+        NavigateForSmokeTest(3);
+        // Navigating here directly creates a new PasswordBox. Wait for the
+        // live control before testing PasswordChanged or measuring its row.
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            layout.UpdateLayout();
+            var field = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
+            if (field.IsLoaded && field.ActualWidth > 0) return field;
+            await Task.Delay(50);
+        }
+        throw new InvalidOperationException("The Gemini key field was not loaded in AI Settings.");
+    }
     internal async Task VerifyGeminiKeyLayoutForSmokeTestAsync(Func<Task> capture)
     {
-        NavigateForSmokeTest(3); await Task.Delay(150); layout.UpdateLayout();
-        var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
+        var key = await LoadedGeminiKeyForSmokeTestAsync();
         var row = key.Parent as Grid ?? throw new InvalidOperationException("Gemini key must use an inline grid.");
         var icon = row.Children.OfType<FontIcon>().Single();
         var trash = row.Children.OfType<Button>().Single();
@@ -994,15 +1007,14 @@ public sealed partial class SettingsDialog
         var originalKeyVerified = DeveloperKeyVerification.Accepts(originalKey);
         try
         {
-            NavigateForSmokeTest(3);
-            var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
+            var key = await LoadedGeminiKeyForSmokeTestAsync();
             model.Settings.ReadDeveloperKey = () => SettingsStore.GetString(draft["apiKey"]);
             async Task EnterKeyAsync(string value) {
                 key.Password = value;
                 for (var attempt = 0; attempt < 100 && SettingsStore.GetString(draft["apiKey"]) != value; attempt++)
                     await Task.Delay(10);
                 if (SettingsStore.GetString(draft["apiKey"]) != value)
-                    throw new InvalidOperationException("The Settings key field did not update the draft.");
+                    throw new InvalidOperationException($"The Gemini key field did not update the draft (loaded={key.IsLoaded}, clearing={value.Length == 0}, control updated={key.Password == value}).");
                 checkDebounceTimer?.Stop();
             }
             void CheckControls(bool allow) {

@@ -9,6 +9,8 @@
     <Platforms>ARM64;x64;x86</Platforms>
     <RuntimeIdentifiers>win-arm64;win-x64;win-x86</RuntimeIdentifiers>
     <AssemblyName>VidiStudio.SpeechHost</AssemblyName>
+    <!-- Release shares the desktop app's precompiled Windows SDK and WinRT assemblies. -->
+    <PublishReadyToRun Condition="'$(Configuration)' == 'Release' and ('$(Platform)' == 'ARM64' or '$(Platform)' == 'x64')">true</PublishReadyToRun>
     <PublishTrimmed>false</PublishTrimmed>
   </PropertyGroup>
 </Project>

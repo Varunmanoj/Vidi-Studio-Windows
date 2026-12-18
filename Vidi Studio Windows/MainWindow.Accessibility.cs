@@ -326,9 +326,7 @@ public sealed partial class MainWindow
                 Math.Min(hoverSize.Height, workArea.Height - 32)));
             AppWindow.Move(new Windows.Graphics.PointInt32(workArea.X + 16, workArea.Y + 16));
             ApplyPreviewVisibility(false);
-            Activate();
-            FocusTooltipTestWindow(window);
-            await Task.Delay(300);
+            await WaitForSmokeEditorFocusAsync();
             Root.UpdateLayout();
             var controls = new[]
             {

@@ -79,6 +79,14 @@ class AnalysisCopyTests(unittest.TestCase):
             self.assertNotIn('hasProcessed', project)
             source = engine.analysis_source(root, project)
             self.assertEqual(source.read_bytes(), self.original_bytes)
+            # Local metadata refresh must work even without a Gemini-sized copy.
+            with patch.object(engine, 'thumbnails', wraps=engine.thumbnails) as refresh:
+                self.command('prepare-video', '--project', root)
+                refresh.assert_called_once()
+            _, refreshed = self.result()
+            self.assertTrue(refreshed['thumbnails'])
+            self.assertEqual(refreshed['videoAnalysisProvider'], 'openai')
+            self.assertEqual(source.read_bytes(), self.original_bytes)
             with self.assertRaisesRegex(ValueError, 'up to 2 GB'):
                 engine.ensure_supported_local_video(source)
 

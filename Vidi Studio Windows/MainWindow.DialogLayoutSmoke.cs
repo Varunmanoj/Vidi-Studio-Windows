@@ -153,12 +153,19 @@ public sealed partial class MainWindow
             void Observe(ContentDialog dialog, Window _) => shown.TrySetResult(dialog);
             Views.WindowedDialog.ReadyToShow += Observe;
             ContentDialog? segmentEditor = null;
+            var filter = segmentFilter;
+            var targetOrigin = cue.Origin == "manual" ? "ai" : "manual";
             try
             {
+                filter.Origins.Add(cue.Origin);
+                RenderSection();
+                if (!Segments.Items.Contains(cue)) throw new InvalidOperationException("Fixture cue missing before edit.");
                 var edit = EditSegment(cue);
                 segmentEditor = await shown.Task.WaitAsync(TimeSpan.FromSeconds(12));
                 var controls = DialogControls((UIElement)segmentEditor.Content).ToArray();
                 controls.OfType<TextBox>().Single(box => box.Header as string == "Audio description text").Text = "Go.";
+                controls.OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == "Provenance").SelectedIndex =
+                    targetOrigin == "manual" ? 4 : 0;
                 await Task.Delay(100);
                 var action = controls.OfType<Button>().Single(button =>
                     AutomationProperties.GetAutomationId(button) == "segment-editor-synthesize-audio");
@@ -168,11 +175,14 @@ public sealed partial class MainWindow
                 var recorded = Model.Project?.Cues.Single(item => item.Id == cue.Id);
                 if (recorded is not { Text: "Go.", AudioReady: true } || recorded.AudioText != "Go.")
                     throw new InvalidOperationException("The edit dialog must save the edited text and synthesize that exact description. " + Model.Status);
+                if (recorded.Origin != targetOrigin || filter.Matches(recorded, hasAudio: true))
+                    throw new InvalidOperationException("The saved recording should belong to a cue outside the original filter.");
                 File.WriteAllText(Path.Combine(Path.GetDirectoryName(report)!, "segment-synthesis-passed.txt"),
-                    "Light and Dark labels, icons, enabled states and cancellation passed. The local Windows voice synthesized saved draft text for the selected cue.");
+                    "Light and Dark labels, icons, enabled states and cancellation passed. The local Windows voice synthesized saved draft text after the edit moved the cue outside its filter.");
             }
             finally
             {
+                filter.Clear();
                 segmentEditor?.Hide();
                 Views.WindowedDialog.ReadyToShow -= Observe;
                 var newAudio = Model.Project?.Cues.FirstOrDefault(item => item.Id == cue.Id)?.Audio;

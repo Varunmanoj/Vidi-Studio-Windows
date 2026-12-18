@@ -40,8 +40,11 @@ def _int(value, low, high):
 def _audio(core, source, start, duration):
     with tempfile.TemporaryDirectory(prefix='vidistudio-audio-') as folder:
         path = Path(folder) / 'clip.wav'
+        # Keep the original timeline. A late audio stream needs leading silence,
+        # and reads after the last audio packet still span the requested interval.
         core.run([core.tool('ffmpeg'), '-nostdin', '-v', 'error', '-ss', f'{start:.6f}',
                   '-i', source, '-t', f'{duration:.6f}', '-vn', '-map', '0:a:0', '-ac', '1',
+                  '-af', f'aresample={AUDIO_RATE}:async=1:first_pts=0,apad',
                   '-ar', str(AUDIO_RATE), '-c:a', 'pcm_s16le', '-map_metadata', '-1', path],
                  timeout=180)
         if not 44 < path.stat().st_size < 25_000_000:
@@ -49,10 +52,17 @@ def _audio(core, source, start, duration):
         return path.read_bytes()
 
 
-def _best_break(audio, maximum):
-    """Trim at a quiet 40 ms window near the end, without skipping/duplicating speech."""
+def _transcript_clip(audio, maximum, *, final):
+    """Skip digital silence and split non-final chunks at a quiet 40 ms window."""
     with wave.open(io.BytesIO(audio), 'rb') as reader:
+        if reader.getnframes() < AUDIO_RATE * .0125:
+            raise ValueError('The audio segment could not be read.')
         frames = reader.readframes(reader.getnframes())
+    # No amplitude threshold: even very quiet speech must still be transcribed.
+    if not frames.strip(b'\0'):
+        return None, maximum
+    if final:
+        return audio, maximum
     samples = array('h', frames)
     if sys.byteorder != 'little':
         samples.byteswap()
@@ -302,12 +312,13 @@ def transcript(video, client, prompt, system, language, editable=(), completed=N
         client.emit(f'Transcribing from {start:.1f} seconds', processingSection='transcript')
         span = min(CHUNK / 2 if smaller else CHUNK, video.right - start)
         raw = _audio(video.core, video.source, start, span)
-        if start + span < video.right - .0125:
-            raw, span = _best_break(raw, span)
-        if span < .0125:
-            raise ValueError('The audio segment could not be read.')
-        words = client.transcribe(raw)
+        raw, span = _transcript_clip(raw, span, final=start + span >= video.right - .0125)
         end = min(video.right, start+span)
+        if raw is None:
+            start = end
+            smaller = False
+            continue
+        words = client.transcribe(raw)
         try:
             rows = align(client, prompt, system, raw, words, start, end, language, editable)
         except openai_adapter.OpenAIError:

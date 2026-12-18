@@ -513,7 +513,7 @@ def imported_mix(root, project, core):
         # Sidechain ducking follows speech energy, not the full duration of a
         # narration-only file (which can contain long silent intervals).
         filters += ['[narration]asplit=2[voice][sidechain]',
-                    '[0:a:0]apad,atrim=duration=' + str(duration) + ',asetpts=PTS-STARTPTS[program]',
+                    f'[0:a:0]{core.PROGRAM_AUDIO_TRACK},atrim=duration={duration},asetpts=PTS-STARTPTS[program]',
                     '[program][sidechain]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=300[ducked]',
                     '[ducked][voice]amix=inputs=2:duration=longest:normalize=0,alimiter=limit=0.95:latency=1[mix]']
     return ['-i', source], filters
@@ -541,7 +541,7 @@ def combine_audio(args, root, project, core):
                 command += core.video_render_args(source) if args.captions == 'open' else ['-c:v', 'copy']
             original = selectable and bool(project.get('hasAudio'))
             if original:
-                command += ['-map', '0:a:0', *core.video_audio_metadata(source=source)]
+                command += ['-map', '0:a:0', '-filter:a:0', core.PROGRAM_AUDIO_TRACK, *core.video_audio_metadata(source=source)]
             command += ['-map', '[mix]']
             command += (core.audio_encoding_args(format) + core.video_audio_metadata(described=True)) if audio_only else [
                 '-c:a', 'aac', '-b:a', '256k', *core.video_audio_metadata(described=True, index=1 if original else 0, default=not original),

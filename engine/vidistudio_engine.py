@@ -1756,7 +1756,7 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             else: raise ValueError('System voices are supported on macOS and Windows.')
             actual = float(probe(output)['format'].get('duration', 0))
             if not math.isfinite(actual) or actual <= 0:
-                raise ValueError('The selected voice produced no audio. Choose an installed Apple or downloaded Piper voice in Settings, then check speech availability.')
+                raise ValueError('The selected voice produced no audio. Check your voice in Settings > Narration and try again.')
             if actual > c['end']-c['start']:
                 raise ValueError(narration_fit_error_message(i+1, actual, c['end']-c['start']))
             if not p.get('narrationVoice'):
@@ -1804,8 +1804,6 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
         finally:
             textfile.unlink(missing_ok=True)
             if raw is not None: raw.unlink(missing_ok=True)
-    if failures and not generated and cfg.get('ttsMode') == 'openai':
-        raise ValueError(failures[0]['reason'])
     if failures:
         emit(f'Narration finished. {len(failures)} of {attempted} description(s) need attention.',
              narrationFailures=failures, narrationGenerated=generated)
@@ -2405,6 +2403,12 @@ def export_captioned_video(root, project, open_captions=False, content='transcri
 EXPORT_DUCKING_LEVEL = 0.2
 
 
+# Align decoded audio to the video clock before ducking, mixing or encoding.
+# Standalone tracks also need silence through the output's bounded -t.
+PROGRAM_AUDIO_ALIGNMENT = 'aresample=async=1:first_pts=0'
+PROGRAM_AUDIO_TRACK = PROGRAM_AUDIO_ALIGNMENT + ',apad'
+
+
 def original_audio_filter(narration_intervals, input_label='[0:a]'):
     """Duck the source only while saved narration is actually audible."""
     if not narration_intervals:
@@ -2431,7 +2435,9 @@ def audio_description_mix(root, p, cues, audio_only=False, program_audio_input=N
         narration_intervals.append((c['start'], min(c['end'], c['start'] + audio_duration)))
     if not audio_only and (p.get('hasAudio') or program_audio_input is not None):
         source_index = 0 if program_audio_input is None else program_audio_input
-        filters.append(original_audio_filter(narration_intervals, f'[{source_index}:a]')); tracks.insert(0,'[original]')
+        filters.append(f'[{source_index}:a:0]{PROGRAM_AUDIO_ALIGNMENT}[program]')
+        filters.append(original_audio_filter(narration_intervals, '[program]'))
+        tracks.insert(0, '[original]')
     if not tracks:
         filters.append('anullsrc=r=48000:cl=stereo[silence]');tracks.append('[silence]')
     filters.append(''.join(tracks)+f'amix=inputs={len(tracks)}:duration=longest:normalize=0,alimiter=limit=0.95,apad,atrim=duration={p["duration"]}[mix]')
@@ -2486,7 +2492,7 @@ def mux_closed_audio_description(root, p, cues, captions='none', content='transc
             tool('ffmpeg'),'-y','-v','error','-i',source,*narration_args,
             *caption_input_args(captions, caption_path, p),
             '-filter_complex',';'.join(filters),
-            '-map','0:v:0',*(['-map','0:a:0'] if has_program_audio else []),'-map','[mix]',
+            '-map','0:v:0',*(['-map','0:a:0','-filter:a:0',PROGRAM_AUDIO_TRACK] if has_program_audio else []),'-map','[mix]',
             *caption_output_args(captions, caption_path, caption_index, content, format),
             *(video_audio_metadata(source=source) if has_program_audio else []),
             *video_audio_metadata(described=True, index=1 if has_program_audio else 0, default=not has_program_audio),
@@ -2562,7 +2568,7 @@ def export_program_audio(root, project, described=False, allow_incomplete=False,
             raise ValueError('The source video has no audio track to export.')
         args = [
             tool('ffmpeg'), '-y', '-v', 'error', '-i', source,
-            '-map', '0:a:0', '-vn', '-af', 'apad', *audio_encoding_args(format), '-t', str(project['duration']),
+            '-map', '0:a:0', '-vn', '-af', PROGRAM_AUDIO_TRACK, *audio_encoding_args(format), '-t', str(project['duration']),
         ]
         export_type = 'Original Video Audio'
     else:
@@ -2782,7 +2788,7 @@ def create_hls_audio_rendition(root, project, destination, name, described=False
         mapping = ['-filter_complex', ';'.join(filters), '-map', '[mix]']
     elif project.get('hasAudio'):
         inputs = ['-i', source]
-        mapping = ['-map', '0:a:0']
+        mapping = ['-map', '0:a:0', '-af', PROGRAM_AUDIO_TRACK]
     else:
         inputs = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
         mapping = ['-map', '0:a:0']
@@ -3589,6 +3595,6 @@ if __name__=='__main__':
     except Exception as exc:
         meta = network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error)
         if isinstance(exc, openai_adapter.OpenAIError):
-            meta.update(provider='openai', keyStatus=exc.status)
+            meta.update(provider='openai', keyStatus=exc.status, aiFailureKind='openai-' + exc.status)
         emit(safe_error(exc), error=True, **meta)
         sys.exit(1)

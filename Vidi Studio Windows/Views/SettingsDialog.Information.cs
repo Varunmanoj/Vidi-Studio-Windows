@@ -602,6 +602,15 @@ public sealed partial class SettingsDialog
         for (var attempt = 0; attempt < 40 && search.FocusState == FocusState.Unfocused; attempt++) await Task.Delay(25);
         if (!reference.IsExpanded || search.FocusState == FocusState.Unfocused)
             throw new InvalidOperationException("Search Shortcuts must open the reference and focus the field.");
+        async Task WaitForShortcutFilterAsync(string query)
+        {
+            // WinUI can dispatch TextChanged after a programmatic edit.
+            for (var attempt = 0; attempt < 80 && (search.Text != query || shortcutSearchQuery != query); attempt++)
+                await Task.Delay(25);
+            if (search.Text != query || shortcutSearchQuery != query)
+                throw new InvalidOperationException($"Shortcut filter did not apply '{query}' (field '{search.Text}', applied '{shortcutSearchQuery}').");
+            groups.UpdateLayout();
+        }
         void VerifyJumpToTimeResult()
         {
             if (!playback.IsExpanded || sections.Count(section => section.Visibility == Visibility.Visible) != 1 ||
@@ -610,20 +619,22 @@ public sealed partial class SettingsDialog
             VerifyBulkState(canExpand: false, canCollapse: true);
         }
         search.Text = "jump to time";
-        await Task.Delay(80);
+        await WaitForShortcutFilterAsync("jump to time");
         VerifyJumpToTimeResult();
         await InvokeAsync(new ButtonAutomationPeer(BulkButton(collapseAll)));
         VerifyBulkState(canExpand: true, canCollapse: false);
         search.Text = "Control + Shift + J";
-        await Task.Delay(80);
+        await WaitForShortcutFilterAsync("Control + Shift + J");
         VerifyJumpToTimeResult();
         search.Text = "no such shortcut";
-        await Task.Delay(80);
+        await WaitForShortcutFilterAsync("no such shortcut");
         if (sections.Any(section => section.Visibility == Visibility.Visible) ||
-            !SpeechItems<TextBlock>(groups).Any(text => text.Text == "No shortcuts found"))
+            !SpeechItems<TextBlock>(groups).Any(text => text.Visibility == Visibility.Visible &&
+                AutomationProperties.GetAutomationId(text) == "settings-shortcut-reference-results" && text.Text == "No shortcuts found"))
             throw new InvalidOperationException("Shortcut search must show an accessible empty state.");
         VerifyBulkState(canExpand: false, canCollapse: false);
         await InvokeAsync(new MenuFlyoutItemAutomationPeer(clearSearch));
+        await WaitForShortcutFilterAsync("");
         if (search.Text != "" || clearSearch.IsEnabled ||
             sections.Any(section => section.Visibility != Visibility.Visible) || playback.IsExpanded || !projects.IsExpanded)
             throw new InvalidOperationException("Clearing the query must restore the previous section expansion.");
@@ -642,6 +653,7 @@ public sealed partial class SettingsDialog
             {
                 var previousCount = announcements.Count;
                 search.Text = query;
+                await WaitForShortcutFilterAsync(query);
                 for (var attempt = 0; attempt < 50 && announcements.Count == previousCount; attempt++) await Task.Delay(25);
                 if (announcements.Count != previousCount + 1 || announcements[^1] != expectedStatus)
                     throw new InvalidOperationException("Shortcut search did not emit the result count for " + query);

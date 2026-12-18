@@ -1084,7 +1084,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         {
             var message = ex.DisplayMessage(Settings.GetBool("developerMode"), Settings.Get("apiKey"));
             Status = ex.IssueTitle is { } title ? $"{title}. {message}" : message;
-            if (usesAIConnection && !ex.IsMediaAccessFailure && requestAIConnection == ActiveAIConnection)
+            if (usesAIConnection && !ex.IsMediaAccessFailure && !ex.IsOpenAIFailure && requestAIConnection == ActiveAIConnection)
             {
                 if (requestAIConnection == AiConnection.Developer && developerRevision == DeveloperKeyVerification.Revision &&
                     (ex.Diagnostic.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||

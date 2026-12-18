@@ -160,6 +160,22 @@ class TestFileExplorerActivation(unittest.TestCase):
         self.assertIn("UpdateAdvancedControlsVisibility", settings)
         self.assertIn("DeveloperModeEnabled", (views / "SettingsDialog.cs").read_text(encoding="utf-8"))
 
+    def test_release_target_and_shared_speech_runtime_do_not_depend_on_build_machine(self):
+        script = (self.root / "script" / "build-windows.ps1").read_text()
+        self.assertIn("$targetRuntime = 'win-' + $Platform.ToLowerInvariant()", script)
+        build = next(line for line in script.splitlines() if line.startswith("& $msbuild "))
+        for arg in ("/restore", "/p:Platform=$Platform", "/p:RuntimeIdentifier=$targetRuntime"):
+            self.assertIn(arg, build)
+        project = ET.parse(self.root / "Vidi Studio Windows" / "Vidi Studio Windows.csproj")
+        hosts = project.findall(".//SpeechHostDotnet")
+        self.assertIn(r"$(ProgramW6432)\dotnet\sdk", hosts[0].attrib["Condition"])
+        self.assertEqual(hosts[-1].text, "dotnet")
+        speech = ET.parse(self.root / "SpeechHost" / "SpeechHost.csproj")
+        ready = speech.find(".//PublishReadyToRun")
+        self.assertEqual(ready.text.lower(), "true")
+        for platform in ("ARM64", "x64"):
+            self.assertIn(platform, ready.attrib["Condition"])
+
     def test_store_build_uses_manifest_registration_and_default_write_virtualization(self):
         project = (self.root / "Vidi Studio Windows" / "Vidi Studio Windows.csproj").read_text()
         build_script = (self.root / "script" / "build-windows.ps1").read_text()

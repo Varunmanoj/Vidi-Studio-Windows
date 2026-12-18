@@ -487,6 +487,13 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { _ = ShowError(ex); }
     }
+    private async Task SynthesizeSegmentNarrationAsync(Segment segment)
+    {
+        if (!desktopEditorVisible || validationShowcaseActive || windowClosed || !Model.Idle ||
+            !segment.IsDescription || !SegmentBelongsToCurrentTab(segment)) return;
+        await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id });
+    }
+
     private async System.Threading.Tasks.Task RunSegmentRowCommandAsync(string id, Segment segment)
     {
         if (!CanRunRowCommand(id, segment)) return;
@@ -498,7 +505,7 @@ public sealed partial class MainWindow
             case "segment-one-skip": StopProjectPlayback(); Seek(segment.Start); break;
             case "segment-one-preview": SegmentPreview_Click(new Button { Tag = segment }, new RoutedEventArgs()); break;
             case "segment-one-preview-stop": StopSegmentPreview(); break;
-            case "segment-one-synthesize": await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id }); break;
+            case "segment-one-synthesize": await SynthesizeSegmentNarrationAsync(segment); break;
             case "segment-one-rewrite": await Model.RunAsync("rewrite-cue", new[] { "--segment", segment.Id }); break;
             case "segment-one-import-audio": await ImportSegmentNarrationAsync(segment); break;
             case "segment-one-delete-audio":

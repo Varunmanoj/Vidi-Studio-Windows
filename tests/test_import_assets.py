@@ -526,6 +526,7 @@ class CombineTests(unittest.TestCase):
         root = self.root
 
         class Core:
+            PROGRAM_AUDIO_TRACK = 'aresample=async=1:first_pts=0,apad'
             AUDIO_EXPORT_FORMATS = ('wav', 'mp3', 'm4a')
             VIDEO_EXPORT_FORMATS = ('mkv', 'mp4', 'mov', 'm4v')
 

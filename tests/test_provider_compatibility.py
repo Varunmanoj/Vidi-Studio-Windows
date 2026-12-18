@@ -174,6 +174,20 @@ class ProviderPolicyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'unavailable'):
             policy.openai_model(retired, 'summary', {'gpt-4o', *catalog['models']['summary']})
 
+    def test_model_errors_are_classified_and_shared_errors_do_not_assume_gemini(self):
+        from unittest.mock import patch
+        import output_languages
+        import parity
+
+        with patch.object(openai_adapter, 'available_models', return_value=set()):
+            with self.assertRaises(openai_adapter.OpenAIError) as failure:
+                openai_adapter.selected({}, 'summary')
+        self.assertEqual(failure.exception.status, 'unavailable')
+        with self.assertRaisesRegex(ValueError, 'The model did not return a finished summary'):
+            parity.final_summary('partial answer')
+        with self.assertRaisesRegex(ValueError, 'Settings > AI'):
+            output_languages.selected({'outputLanguages': {'summary': 'bad-code'}}, 'summary')
+
     def test_packaged_key_check_never_uses_a_key_from_settings_or_model_cache(self):
         command = ([os.environ['VIDISTUDIO_TEST_ENGINE']] if os.environ.get('VIDISTUDIO_TEST_ENGINE')
                    else [sys.executable, ROOT/'engine/vidistudio_engine.py'])
@@ -189,6 +203,19 @@ class ProviderPolicyTests(unittest.TestCase):
             self.assertEqual(event['keyStatus'], 'missing')
             self.assertNotIn('keyValid', event)
             self.assertEqual(json.loads(settings.read_text()), doc)
+
+            # An actual command must deliver provider metadata to the native
+            # error handler even if Gemini credentials are configured too.
+            settings.write_text(json.dumps(dict(ttsMode='openai', openAIKeyValid=False)))
+            output = Path(work)/'sample.wav'
+            preview = subprocess.run([*command, 'preview-tts', '--text', 'Sample', '--output', output],
+                                     env=env, capture_output=True, timeout=60)
+            self.assertNotEqual(preview.returncode, 0)
+            failure = json.loads(preview.stdout.splitlines()[-1])
+            self.assertEqual(failure['provider'], 'openai')
+            self.assertIn(failure['keyStatus'], ('missing', 'unchecked'))
+            self.assertEqual(failure['aiFailureKind'], 'openai-' + failure['keyStatus'])
+            self.assertFalse(output.exists())
 
 
 class EarlierVersionTests(unittest.TestCase):

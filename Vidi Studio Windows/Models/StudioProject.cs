@@ -13,6 +13,25 @@ namespace Vidi_Studio_Windows.Models;
 
 public sealed class Segment : INotifyPropertyChanged
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public ProcessingRefs? Processing { get; set; }
+    [JsonIgnore] public string TextProvider { get; set; } = "unknown";
+    [JsonIgnore] public string NarrationProvider { get; set; } = "missing";
+    [JsonIgnore] public string ProviderCaption => ProviderDisplay.Marked(ProviderLabel);
+    [JsonIgnore] public string ProviderLabel => "Text · " + SegmentProvider.Title(TextProvider) +
+        (!IsDescription ? "" : HasAudioFile
+            ? "\nVoice · " + SavedNarrationLabel
+            : "\nVoice for generation · " + configuredNarrationVoice);
+    [JsonIgnore] internal string? RecordedNarrationVoice { get; set; }
+    private string configuredNarrationVoice = "Unknown voice";
+
+    internal void SetConfiguredNarrationVoice(string label)
+    {
+        if (configuredNarrationVoice == label) return;
+        configuredNarrationVoice = label;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderLabel)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ProviderCaption)));
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SegmentAnnouncement)));
+    }
     private bool isActive;
     public event PropertyChangedEventHandler? PropertyChanged;
     [JsonIgnore] public bool IsActive
@@ -68,14 +87,16 @@ public sealed class Segment : INotifyPropertyChanged
             return raw.StartsWith("default:", StringComparison.OrdinalIgnoreCase) ? "System default" : raw;
         }
     }
-    [JsonIgnore] public string? NarrationVoiceSummary => string.IsNullOrEmpty(Audio)
-        ? null
-        : NarrationVoiceFormatting.CombinedLabel(ResolvedAudioVoice ?? "System default", ResolvedAudioEngine ?? "windows-core");
+    [JsonIgnore] public string SavedNarrationLabel =>
+        AudioOrigin == "imported" || NarrationProvider == "imported"
+            ? "Imported audio" + (string.IsNullOrEmpty(AudioSourceName) ? "" : " · " + AudioSourceName)
+            : NarrationVoiceFormatting.CombinedLabel(ResolvedAudioVoice ?? RecordedNarrationVoice ?? "Unknown voice",
+                ResolvedAudioEngine ?? NarrationProvider);
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
     [JsonIgnore] public string StartAnnouncement => "Start time: " + NarrationTimeFormat.SpokenTime(Start);
     [JsonIgnore] public string EndAnnouncement => "End time: " + NarrationTimeFormat.SpokenTime(End);
     [JsonIgnore] public string TimingAnnouncement => StartAnnouncement + ", " + EndAnnouncement + ", " + DurationAnnouncement;
-    [JsonIgnore] public string SegmentAnnouncement => $"{SegmentNumberLabel}, {TimingAnnouncement}, {Text}";
+    [JsonIgnore] public string SegmentAnnouncement => $"{SegmentNumberLabel}, {TimingAnnouncement}, {Text}. {ProviderLabel}";
     [JsonIgnore] public string Timing => $"{NarrationTimeFormat.Timestamp(Start)} – {NarrationTimeFormat.Timestamp(End)}";
     [JsonIgnore] public bool IsDescription { get; set; }
     [JsonIgnore] public bool ShowKind { get; set; }
@@ -187,15 +208,11 @@ public sealed class Segment : INotifyPropertyChanged
     [JsonIgnore] public bool AudioReady => HasAudioFile && NarrationUpdateReasons.Count == 0;
     [JsonIgnore] public string AdPrefix => AdNumber > 0 ? $"AD {AdNumber} · " : "";
     [JsonIgnore] public string AudioStatusGlyph => IsNarrating ? "\uE767" : IsQueuedForNarration ? "\uE823" : AudioReady ? "\uE73E" : AudioNeedsRegeneration ? "\uE72C" : "\uE767";
-    [JsonIgnore] public string AudioStatus => IsNarrating
-        ? $"{AdPrefix}Generating narration audio…" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-        : IsQueuedForNarration
-            ? $"{AdPrefix}Queued for narration generation…"
-            : AudioReady
-                ? $"{AdPrefix}Synchronized audio generated" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-                : AudioNeedsRegeneration
-                    ? $"{AdPrefix}Narration needs updating" + (string.IsNullOrEmpty(NarrationVoiceSummary) ? "" : $" · {NarrationVoiceSummary}")
-                    : $"{AdPrefix}Narration not generated";
+    [JsonIgnore] public string AudioStatus => AdPrefix + (IsNarrating
+        ? "Generating narration audio…"
+        : IsQueuedForNarration ? "Queued for narration generation…"
+        : AudioReady ? "Synchronized audio generated"
+        : AudioNeedsRegeneration ? "Narration needs updating" : "Synchronized audio not generated");
     [JsonIgnore] public string AudioStatusColor => IsNarrating ? "#0078D4" : AudioReady ? "#209447" : "#9B701B";
     [JsonIgnore] public bool AudioNeedsRegeneration => HasAudioFile && NarrationUpdateReasons.Count > 0;
     public override string ToString() => $"{Timing}  {(IsDescription ? "AD: " : "")}{Text}";
@@ -264,12 +281,14 @@ public sealed class StudioProject : INotifyPropertyChanged
             var rows = new List<LanguageResult>();
             foreach (var kind in new[] { "transcript", "summary", "descriptions", "adAudio" }) {
                 var populated = kind switch { "transcript" => Transcript.Count > 0, "summary" => !string.IsNullOrWhiteSpace(Summary), "descriptions" => Cues.Count > 0 || ImportedADTranscript?.Segments.Count > 0, _ => ImportedAudioDescription != null };
+                if (kind != "adAudio" && Extra?.TryGetValue(kind + "Generated", out var generated) == true &&
+                    generated.ValueKind == JsonValueKind.True) populated = true;
                 if (!populated) continue;
                 var assetKind = kind == "descriptions" ? (ImportedADTranscript?.Mode == "combined" ? "combined" : "narration") : kind;
                 rows.Add(new LanguageResult { Id = Id + "-legacy-" + kind, Kind = kind,
                     Origin = kind == "summary" ? SummaryOrigin ?? "unknown" : "unknown",
                     SourceAsset = ImportedAssets?.GetValueOrDefault(assetKind) ?? default,
-                    Payload = JsonSerializer.SerializeToElement(new { transcript = Transcript, summary = Summary, summaryOriginSource = SummaryOriginSource, cues = Cues, narrationEngine = NarrationEngine, importedAudioDescription = ImportedAudioDescription, importedADTranscript = ImportedADTranscript }, Json.Options) });
+                    Payload = JsonSerializer.SerializeToElement(new { transcript = Transcript, summary = Summary, summaryOrigin = SummaryOrigin, summaryOriginSource = SummaryOriginSource, cues = Cues, narrationEngine = NarrationEngine, narrationVoice = NarrationVoice, importedAudioDescription = ImportedAudioDescription, importedADTranscript = ImportedADTranscript }, Json.Options) });
             }
             return rows;
         }
@@ -283,8 +302,8 @@ public sealed class StudioProject : INotifyPropertyChanged
     {
         get
         {
-            var providers = SavedResults.Select(result => result.AnalysisProvider)
-                .OfType<string>().Where(provider => provider != "none").ToHashSet();
+            var providers = SavedResults.SelectMany(result => result.AnalysisProviders())
+                .Where(provider => provider != "none").ToHashSet();
             if (IntegrityPlaceholder) providers.Add("unknown");
             if (providers.Count == 0) providers.Add("none");
             return providers;
@@ -308,6 +327,8 @@ public sealed class StudioProject : INotifyPropertyChanged
                 if (data.TryGetProperty("narrationVoice", out var voice)) result.NarrationVoice = voice.GetString();
                 if (data.TryGetProperty("importedADTranscript", out var imported)) result.ImportedADTranscript = JsonSerializer.Deserialize<ImportedADTranscript>(imported.GetRawText(), Json.Options);
             }
+            if (kind is "transcript" or "descriptions")
+                record.ApplyProviders(result, kind == "transcript" ? result.Transcript : result.Cues);
             if (kind == "adAudio" && data.TryGetProperty("importedAudioDescription", out var audio)) result.ImportedAudioDescription = JsonSerializer.Deserialize<ImportedAudioDescription>(audio.GetRawText(), Json.Options);
         }
         var flagged = result.DescriptionTimingAudit?.Segments.Select(s => s.Id).ToHashSet() ?? new HashSet<string?>();
@@ -333,6 +354,7 @@ public sealed class StudioProject : INotifyPropertyChanged
     public string Name { get; set; } = "";
     public string Source { get; set; } = "";
     public Dictionary<string, string>? OriginalCloudVideo { get; set; }
+    public string? VideoAnalysisProvider { get; set; }
     public AnalysisVideoCopy? AnalysisCopy { get; set; }
     public bool UseAnalysisCopy { get; set; }
     [JsonIgnore] public bool CanManageAnalysisCopy => !IsYouTube && (AnalysisCopy != null || (CloudVideo == null && HasLocalSource));
@@ -362,6 +384,7 @@ public sealed class StudioProject : INotifyPropertyChanged
             : null);
     [JsonPropertyName("youtubeCaptionSource")] public JsonElement? YouTubeCaptionSource { get; set; }
     public string? YoutubeURL { get; set; }
+    [JsonPropertyName("youtubeVideoID")] public string? YoutubeVideoID { get; set; }
     public YouTubePlaybackVideoAsset? YouTubePlaybackVideo { get; set; }
     public OriginalAudioAsset? OriginalAudio { get; set; }
     public AudioSourceSettings? AudioSources { get; set; }
@@ -456,7 +479,9 @@ public sealed class StudioProject : INotifyPropertyChanged
     [JsonIgnore] public string DurationLabel => NarrationTimeFormat.ProjectDuration(Duration);
     [JsonIgnore] public string DurationAnnouncement => "Duration: " + NarrationTimeFormat.SpokenProjectDuration(Duration);
     [JsonIgnore] public string ProjectSubtitleAnnouncement => $"{DurationAnnouncement}, {Cues.Count} descriptions";
-    [JsonIgnore] public string ProjectAnnouncement => $"{Name}, {ProjectSubtitleAnnouncement}, {TranscriptStatus}, {SummaryStatus}, {NarrationStatus}, {ExportsStatus}";
+    [JsonIgnore] public string SourceAnnouncement => IsYouTube ? "YouTube video" : CloudVideo != null ? "Cloud Storage video" : "Local video";
+    [JsonIgnore] public string AccessibleProjectName => $"{Name}, {SourceAnnouncement}";
+    [JsonIgnore] public string ProjectAnnouncement => $"{AccessibleProjectName}, {ProjectSubtitleAnnouncement}, {TranscriptStatus}, {SummaryStatus}, {NarrationStatus}, {ExportsStatus}";
     [JsonIgnore] public string AdSegmentLabel => Cues.Count.ToString();
     // Match Swift's displayed-character count, including whitespace and punctuation.
     [JsonIgnore] public int DescriptionCharacterCount => Cues.Sum(c => new StringInfo(c.Text).LengthInTextElements);
@@ -585,6 +610,12 @@ public sealed class StudioProject : INotifyPropertyChanged
             cue.IsTimingFlagged = flagged.Contains(cue.Id);
         }
         for (var i = 0; i < project.Transcript.Count; i++) { var item = project.Transcript[i]; item.IsDescription = false; item.ProjectFolder = project.Folder; item.SegmentNumber = i + 1; }
+        foreach (var kind in new[] { "transcript", "descriptions" })
+        {
+            var id = project.ActiveResultID(kind);
+            project.SavedResults.FirstOrDefault(r => r.Id == id && r.State == "saved")
+                ?.ApplyProviders(project, kind == "transcript" ? project.Transcript : project.Cues);
+        }
         return project;
     }
 
@@ -893,7 +924,8 @@ public static class NarrationVoiceFormatting
     {
         "elevenlabs" => "ElevenLabs Voices",
         "sarvam" => "Sarvam Voices",
-        "gemini" => "Gemini Voices",
+        "gemini" or "gemini-developer" => "Gemini Voices",
+        "openai" => "OpenAI Voices",
         "system" => "Apple Voices",
         "windows-core" => "Windows OneCore",
         "sapi5" => "Windows SAPI 5",
@@ -935,8 +967,12 @@ public static class NarrationVoiceFormatting
         return trimmed;
     }
 
-    public static string CombinedLabel(string? voice, string? engine) =>
-        $"{VoiceDisplayName(voice)} ({EngineDisplayName(engine)})";
+    public static string CombinedLabel(string? voice, string? engine)
+    {
+        var name = VoiceDisplayName(voice);
+        if (engine == "openai") name = CultureInfo.InvariantCulture.TextInfo.ToTitleCase(name);
+        return $"{name} ({EngineDisplayName(engine)})";
+    }
 
     public static bool IsSystemDefaultVoice(string voice)
     {

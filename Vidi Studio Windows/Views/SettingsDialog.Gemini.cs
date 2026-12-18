@@ -1,3 +1,4 @@
+using Vidi_Studio_Windows.Models;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -16,7 +17,7 @@ using Windows.UI;
 
 namespace Vidi_Studio_Windows.Views;
 
-internal sealed record GeminiModelOption(string Id, string Label)
+internal sealed record GeminiModelOption(string Id, string Label, string? Capability = null)
 {
     public override string ToString() => Label;
 }
@@ -94,8 +95,10 @@ public sealed partial class SettingsDialog
     {
         layout.UpdateLayout();
         var cards = SpeechItems<Border>(currentSectionPanel!).Where(b => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(b).StartsWith("gemini-section-",StringComparison.Ordinal)).ToArray();
-        var expected = new[] { "language", "connect-to-gemini", "gemini-files",
-            "account-plan", "local-video", "youtube-video", "advanced" }.Select(id => "gemini-section-" + id);
+        var expected = new[] { "ai-processing", "connect-to-openai" }
+            .Concat(new[] { "openai-·-local-video" })
+            .Concat(new[] { "connect-to-gemini", "gemini-files",
+            "account-plan", "local-video", "youtube-video", "advanced" }).Select(id => "gemini-section-" + id);
         if (!cards.Select(AutomationProperties.GetAutomationId).SequenceEqual(expected))
             throw new InvalidOperationException("Gemini Developer API must show its labeled groups without Cloud controls.");
         foreach (var card in cards) {
@@ -104,8 +107,20 @@ public sealed partial class SettingsDialog
             if (((FrameworkElement)Content).ActualTheme == ElementTheme.Dark && (c.R+c.G+c.B)/3.0*c.A/255.0 + 32*(1-c.A/255.0) > 120)
                 throw new InvalidOperationException("Gemini cards must follow dark mode.");
         }
+        foreach (var (row, picker) in modelSelectorRows)
+        {
+            if (AutomationProperties.GetAutomationId(picker) != "gemini-model-" + row.Id ||
+                AutomationProperties.GetName(picker) != row.Label || picker.ContextFlyout is not MenuFlyout choices)
+                throw new InvalidOperationException($"Gemini task {row.Id} missing identity, label or choices menu. Found {AutomationProperties.GetAutomationId(picker)}, {AutomationProperties.GetName(picker)}, {picker.ContextFlyout?.GetType().Name ?? "no menu"}.");
+            var visible = picker.Items.OfType<GeminiModelOption>().ToArray();
+            if (!visible.Select(o => Models.AIModelDisplay.Name(o.Id)).SequenceEqual(visible.Select(o => o.Label)) ||
+                !visible.Select(o => o.Label).SequenceEqual(choices.Items.OfType<ToggleMenuFlyoutItem>().Select(o => o.Text)) ||
+                visible.Any(o => IsRollingAlias(o.Id) || o.Label.Contains("Latest")))
+                throw new InvalidOperationException("Gemini task and menu names must keep the actual model version.");
+        }
         var language = SpeechItems<ComboBox>(currentSectionPanel!).Single(c => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(c) == "gemini-output-language");
-        foreach (var field in modelSelectorRows.Select(r => r.Selector).Append(language)) {
+        var youtubeLanguage = SpeechItems<ComboBox>(currentSectionPanel!).Single(c => AutomationProperties.GetAutomationId(c) == "youtube-output-language");
+        foreach (var field in modelSelectorRows.Select(r => r.Selector).Append(language).Append(youtubeLanguage)) {
             if (field.Header != null || field.Parent is not Grid row) throw new InvalidOperationException("Gemini labels must share aligned rows with their fields.");
             var label = row.Children.OfType<TextBlock>().First();
             var l = label.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point());
@@ -113,15 +128,28 @@ public sealed partial class SettingsDialog
             if (row.ActualWidth >= 480 && (f.X <= l.X || System.Math.Abs((l.Y+label.ActualHeight/2)-(f.Y+field.ActualHeight/2)) > 2))
                 throw new InvalidOperationException("Gemini labels and selectors must appear beside one another.");
         }
-        var actions = SpeechItems<CompactActionsPanel>(currentSectionPanel!).Single();
+        var actions = SpeechItems<CompactActionsPanel>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-key-actions");
         if (actions.Children.OfType<Button>().Count() != 2) throw new InvalidOperationException("Gemini key actions must use matching native buttons.");
         var sizes = actions.Children.Cast<FrameworkElement>().Select(b => b.ActualHeight).ToArray();
         if (System.Math.Abs(sizes[0]-sizes[1]) > 2) throw new InvalidOperationException("Gemini key buttons must have matching heights.");
     }
+    private async Task<PasswordBox> LoadedGeminiKeyForSmokeTestAsync()
+    {
+        NavigateForSmokeTest(3);
+        // Navigating here directly creates a new PasswordBox. Wait for the
+        // live control before testing PasswordChanged or measuring its row.
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            layout.UpdateLayout();
+            var field = SpeechItems<PasswordBox>(currentSectionPanel!).Single(item => AutomationProperties.GetAutomationId(item) == "gemini-api-key");
+            if (field.IsLoaded && field.ActualWidth > 0) return field;
+            await Task.Delay(50);
+        }
+        throw new InvalidOperationException("The Gemini key field was not loaded in AI Settings.");
+    }
     internal async Task VerifyGeminiKeyLayoutForSmokeTestAsync(Func<Task> capture)
     {
-        NavigateForSmokeTest(3); await Task.Delay(150); layout.UpdateLayout();
-        var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+        var key = await LoadedGeminiKeyForSmokeTestAsync();
         var row = key.Parent as Grid ?? throw new InvalidOperationException("Gemini key must use an inline grid.");
         var icon = row.Children.OfType<FontIcon>().Single();
         var trash = row.Children.OfType<Button>().Single();
@@ -142,20 +170,6 @@ public sealed partial class SettingsDialog
         sectionHost.ChangeView(null,0,null,true); await Task.Delay(150); await capture();
     }
 #endif
-
-    private static string CleanModelName(string id, string rawName)
-    {
-        if (id == "gemini-3.5-transcribe") return "Gemini 3.5 Transcribe";
-        if (id == "gemini-3.8-flash") return "Gemini Flash — Latest";
-        if (id == "gemini-3.8-flash-lite") return "Gemini Flash-Lite — Latest";
-        if (id == "gemini-3.8-flash-lite-tts") return "Gemini 3.8 Flash-Lite TTS";
-        if (id == "gemini-3.8-pro") return "Gemini Pro — Latest";
-        if (id == "gemini-2.5-flash") return "Gemini 2.5 Flash";
-        if (id == "gemini-2.5-pro") return "Gemini 2.5 Pro";
-        if (id == "gemini-2.5-flash-lite") return "Gemini 2.5 Flash-Lite";
-        if (!string.IsNullOrWhiteSpace(rawName) && rawName != id) return rawName;
-        return id;
-    }
 
     private async Task<List<Services.EngineEvent>> QueryGeminiCatalogAsync(string command, CancellationToken cancellation, string? search = null)
     {
@@ -203,22 +217,75 @@ public sealed partial class SettingsDialog
         }
     }
 
-    private void BuildOutputLanguages(StackPanel panel)
+    internal static void AttachLanguageChoices(ComboBox field)
     {
-        var group = AddGeminiGroup(panel, "Language");
-        var legacy = draft["outputLanguages"] as JsonObject;
-        var existing = new[] { "transcript", "summary", "audio_descriptions" }.Select(k => SettingsStore.GetString(legacy?[k], "auto")).Distinct().ToList();
-        var selected = SettingsStore.GetString(draft["defaultOutputLanguage"], existing.Count == 1 ? existing[0] : "auto");
-        var field = new ComboBox { Header = "Default Language for New Projects", DisplayMemberPath = "Title", ItemsSource = Vidi_Studio_Windows.Models.OutputLanguage.Options };
-        field.SelectedItem = Vidi_Studio_Windows.Models.OutputLanguage.Options.FirstOrDefault(v => v.Id == selected);
-        field.SelectionChanged += (_, _) => {
-            if (field.SelectedItem is Vidi_Studio_Windows.Models.OutputLanguage choice) {
-                draft["defaultOutputLanguage"] = choice.Id;
+        var menu = MenuAccessKeys.Create();
+        menu.Opening += (_, _) =>
+        {
+            menu.Items.Clear();
+            foreach (var language in field.Items.OfType<OutputLanguage>())
+            {
+                var item = new ToggleMenuFlyoutItem
+                {
+                    Text = language.Title, Icon = MenuIcons.Create("Project Language"),
+                    IsChecked = Equals(field.SelectedItem, language), IsEnabled = field.IsEnabled
+                };
+                item.Click += (_, _) =>
+                {
+                    if (field.IsEnabled && field.Items.Contains(language)) field.SelectedItem = language;
+                };
+                menu.Items.Add(item);
             }
         };
-        field.Header = null; field.Width = 280;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(field,"gemini-output-language");
-        AddGeminiRow(group,"Default Language for New Projects",field);
+        field.ContextFlyout = menu;
+    }
+
+    private Action BuildOutputLanguages(StackPanel group)
+    {
+        string StoredLocalLanguage()
+        {
+            var legacy = draft["outputLanguages"] as JsonObject;
+            var existing = ProviderRouting.ForCommand("analyze").Select(task => SettingsStore.GetString(legacy?[task], "auto"))
+                .Distinct().ToArray();
+            return SettingsStore.GetString(draft["defaultOutputLanguage"], existing.Length == 1 ? existing[0] : "auto");
+        }
+        bool updating = false;
+        ComboBox BuildPicker(string title, string id, Action<string> apply)
+        {
+            var field = new ComboBox { DisplayMemberPath = "Title", Width = 280 };
+            AutomationProperties.SetAutomationId(field, id);
+            AutomationProperties.SetName(field, title);
+            field.SelectionChanged += (_, _) =>
+            {
+                if (!updating && field.SelectedItem is OutputLanguage choice) apply(choice.Id);
+            };
+            AttachLanguageChoices(field);
+            AddGeminiRow(group, title, field);
+            return field;
+        }
+        var local = BuildPicker("Default Language for New Local Projects", "gemini-output-language", id =>
+        {
+            draft["defaultYouTubeOutputLanguage"] ??= JsonValue.Create(StoredLocalLanguage());
+            draft["defaultOutputLanguage"] = id;
+        });
+        var youtube = BuildPicker("Default Language for New YouTube Projects", "youtube-output-language",
+            id => draft["defaultYouTubeOutputLanguage"] = id);
+        void Refresh()
+        {
+            updating = true;
+            try
+            {
+                var localChoices = OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(draft));
+                local.ItemsSource = localChoices;
+                local.SelectedItem = localChoices.FirstOrDefault(language => language.Id == StoredLocalLanguage()) ?? localChoices[0];
+                youtube.ItemsSource = OutputLanguage.Options;
+                var youtubeLanguage = SettingsStore.GetString(draft["defaultYouTubeOutputLanguage"], StoredLocalLanguage());
+                youtube.SelectedItem = OutputLanguage.Options.FirstOrDefault(language => language.Id == youtubeLanguage) ?? OutputLanguage.Options[0];
+            }
+            finally { updating = false; }
+        }
+        Refresh();
+        return Refresh;
     }
 
     private void BuildGemini(StackPanel panel, bool vertexVerified = false, string vertexMessage = "")
@@ -235,7 +302,7 @@ public sealed partial class SettingsDialog
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(titleCard,"gemini-title-card");
         panel.Children.Add(titleCard);
 
-        BuildOutputLanguages(panel);
+        BuildOpenAI(panel);
         var topStack = AddGeminiGroup(panel,"Connect to Gemini");
 
         var keyRow = new Grid { ColumnSpacing = 8 };
@@ -433,20 +500,23 @@ public sealed partial class SettingsDialog
         modelSelectorRows.Clear();
         foreach (var group in VertexPolicy.Value.ProjectModelGroups.Where(group => !group.SignInOnly))
         {
-            var projectRows = AddGeminiGroup(panel, group.Title);
+            var projectRows = AddGeminiGroup(panel, "Gemini · " + group.Title, group.Title);
             foreach (var row in group.Rows)
                 AddModelSelector(projectRows, row);
         }
 
         // Advanced group
         var advanced = new StackPanel { Spacing = 0 };
-        var version = new TextBox { Text = SettingsStore.GetString(draft["apiVersion"],"v1beta"), Width = 280 };
-        version.TextChanged += (_,_) => draft["apiVersion"] = version.Text;
+        var version = new TextBlock
+        {
+            Text = SettingsStore.GetString(draft["apiVersion"], "v1beta"),
+            TextWrapping = TextWrapping.Wrap
+        };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(version,"gemini-api-version");
-        AddGeminiRow(advanced,"API version",version,true);
+        AddSettingsRow(advanced, "API version", version, stackBelow: 320);
         var processing = new ComboBox
         {
-            Header = "Video processing",
+            MinWidth = 0,
             ItemsSource = new[] { "Agentic", "Static" },
             SelectedIndex = SettingsStore.GetString(draft["videoProcessing"], "agentic") == "static" ? 1 : 0
         };
@@ -455,22 +525,55 @@ public sealed partial class SettingsDialog
         {
             if (processing.SelectedIndex >= 0) draft["videoProcessing"] = processing.SelectedIndex == 0 ? "agentic" : "static";
         };
-        processing.Header = null; processing.Width = 280;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(processing,"gemini-video-processing");
-        AddGeminiRow(advanced,"Video processing",processing);
-        var latest = new Button { Content = "Use latest available models" };
+        advanced.Children.Add(GeminiRowDivider());
+        AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320);
+        void RefreshGeminiControls() => processing.IsEnabled = CanSelectProvider("gemini-developer");
+        updateOpenAIKeyControls += RefreshGeminiControls;
+        RefreshGeminiControls();
+        var processingMenu = MenuAccessKeys.Create();
+        foreach (var option in new[] { "Agentic", "Static" })
+        {
+            var item = new ToggleMenuFlyoutItem { Text = option, Icon = MenuIcons.Create("AI Processing") };
+            item.Click += (_, _) => { if (processing.IsEnabled && CanSelectProvider("gemini-developer")) processing.SelectedItem = option; };
+            processingMenu.Opening += (_, _) => {
+                item.IsEnabled = processing.IsEnabled;
+                item.IsChecked = Equals(processing.SelectedItem, option);
+            };
+            processingMenu.Items.Add(item);
+        }
+        processing.ContextFlyout = processingMenu;
+        const string latestTitle = "Use latest available models";
+        var latest = new Button { HorizontalAlignment = HorizontalAlignment.Center };
+        IconButtonContent.Set(latest, latestTitle, Symbol.Refresh);
+        AutomationProperties.SetName(latest, latestTitle);
+        AutomationProperties.SetAutomationId(latest, "gemini-use-latest");
+        var latestMenu = MenuAccessKeys.Create();
+        var latestItem = new MenuFlyoutItem { Text = latestTitle, Icon = new SymbolIcon(Symbol.Refresh) };
+        latestMenu.Opening += (_, _) => latestItem.IsEnabled = latest.IsEnabled;
+        latestItem.Click += (_, _) => { if (latest.IsEnabled) SelectLatestModels(); };
+        latestMenu.Items.Add(latestItem);
+        latest.ContextFlyout = latestMenu;
         latestModelsButton = latest;
         latest.IsEnabled = false;
         latest.Click += (_, _) => SelectLatestModels();
         latest.Padding = new Thickness(12,6,12,6);
         advanced.Children.Add(GeminiRowDivider()); advanced.Children.Add(latest);
         var advancedRows = new StackPanel();
-        advancedRows.Children.Add(new Expander { Header = "Advanced", Content = advanced, HorizontalAlignment = HorizontalAlignment.Stretch });
+        advancedRows.Children.Add(new Expander
+        {
+            Header = "Advanced",
+            Content = advanced,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Stretch
+        });
         var advancedCard = GeminiSettingsCard(advancedRows);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(advancedCard,"gemini-section-advanced");
         panel.Children.Add(advancedCard);
 
-        // Initialize status card based on initial key
+        // Initialize the disabled model rows and paired menus even when a saved
+        // key has not finished its launch check or there is no key.
+        ApplyGeminiModelChoices();
         var initialHasKey = !string.IsNullOrWhiteSpace(key.Password);
         if (initialHasKey)
         {
@@ -484,7 +587,7 @@ public sealed partial class SettingsDialog
                 var savedPlan = SettingsStore.GetString(draft["apiPlan"], "free").ToLowerInvariant();
                 UpdatePlanDisplay(draft["apiKeyValid"] == null ? null : true, savedPlan, availableModels.Count);
             }
-            _ = CheckApiKeyAndPlanAsync();
+            ApplyLaunchGeminiCatalog(false);
         }
         else
         {
@@ -590,11 +693,66 @@ public sealed partial class SettingsDialog
         }
     }
 
+    internal void ApplyLaunchGeminiCatalog(bool invalid)
+    {
+        if (closed || checkingApiKey || checkPlanButton == null) return;
+        var key = SettingsStore.GetString(draft["apiKey"]).Trim();
+        if (key != model.Settings.Get("apiKey").Trim()) return;
+        if (invalid)
+        {
+            verifiedDeveloperCatalogRevision = null;
+            availableModels.Clear();
+            draft["apiKeyValid"] = false;
+            draft["apiPlan"] = "invalid";
+            UpdatePlanDisplay(false, "invalid", 0, "The Gemini API key was rejected.");
+        }
+        else if (DeveloperKeyVerification.Accepts(key) && DeveloperKeyVerification.Catalog is { } catalog)
+        {
+            ReadGeminiCatalog(catalog);
+            UpdatePlanDisplay(true, detectedPlan, availableModels.Count);
+        }
+        else return;
+        ApplyGeminiModelChoices();
+        updateOpenAIKeyControls?.Invoke();
+        updateGeminiFilesSettings?.Invoke();
+    }
+
+    private void ReadGeminiCatalog(EngineEvent found)
+    {
+        availableModels.Clear();
+        var hasPro = false;
+        if (found.Data.TryGetProperty("models", out var modelsElem) && modelsElem.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in modelsElem.EnumerateArray())
+            {
+                var id = item.GetProperty("name").GetString();
+                if (!string.IsNullOrWhiteSpace(id))
+                {
+                    var capability = item.TryGetProperty("capability", out var kind) ? kind.GetString() : null;
+                    availableModels.Add(new GeminiModelOption(id, Models.AIModelDisplay.Name(id), capability));
+                    if (id.Contains("pro", StringComparison.OrdinalIgnoreCase)) hasPro = true;
+                }
+            }
+        }
+
+        if (found.Data.TryGetProperty("detectedPlan", out var dpElem))
+            detectedPlan = dpElem.GetString() ?? (hasPro ? "paid" : "free");
+        else if (found.Data.TryGetProperty("plan", out var pElem))
+            detectedPlan = pElem.GetString() ?? (hasPro ? "paid" : "free");
+        else
+            detectedPlan = hasPro ? "paid" : "free";
+
+        verifiedDeveloperCatalogRevision = apiKeyCheckRevision;
+        draft["apiKeyValid"] = true;
+        draft["apiPlan"] = detectedPlan;
+    }
+
     private async Task CheckApiKeyAndPlanAsync()
     {
         if (closed) return;
         checkDebounceTimer?.Stop();
         var keyRevision = DeveloperKeyVerification.Invalidate();
+        updateOpenAIKeyControls?.Invoke();
         var revision = ++apiKeyCheckRevision;
         ApplyGeminiModelChoices();
         var enteredKey = SettingsStore.GetString(draft["apiKey"]).Trim();
@@ -642,33 +800,8 @@ public sealed partial class SettingsDialog
 
             if (!DeveloperKeyVerification.HasVerifiedCatalog(found))
                 throw new InvalidDataException("Google did not return a verified model catalog.");
-            availableModels.Clear();
-            var hasPro = false;
-            if (found.Data.TryGetProperty("models", out var modelsElem) && modelsElem.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in modelsElem.EnumerateArray())
-                {
-                    var id = item.GetProperty("name").GetString();
-                    if (!string.IsNullOrWhiteSpace(id))
-                    {
-                        var rawName = item.GetProperty("displayName").GetString() ?? id;
-                        availableModels.Add(new GeminiModelOption(id, CleanModelName(id, rawName)));
-                        if (id.Contains("pro", StringComparison.OrdinalIgnoreCase)) hasPro = true;
-                    }
-                }
-            }
-
-            if (found.Data.TryGetProperty("detectedPlan", out var dpElem))
-                detectedPlan = dpElem.GetString() ?? (hasPro ? "paid" : "free");
-            else if (found.Data.TryGetProperty("plan", out var pElem))
-                detectedPlan = pElem.GetString() ?? (hasPro ? "paid" : "free");
-            else
-                detectedPlan = hasPro ? "paid" : "free";
-
-            verifiedDeveloperCatalogRevision = revision;
-            draft["apiKeyValid"] = true;
-            draft["apiPlan"] = detectedPlan;
-            DeveloperKeyVerification.Accept(enteredKey, keyRevision);
+            ReadGeminiCatalog(found);
+            DeveloperKeyVerification.Accept(enteredKey, keyRevision, found);
             model.ClearAiIssue();
 
             // Automatically select values based on the detected plan without requiring user to choose them
@@ -746,31 +879,37 @@ public sealed partial class SettingsDialog
         if (rows.Children.Count > 0) rows.Children.Add(GeminiRowDivider());
         return AddSettingsRow(rows,label,control,stretch);
     }
-    private static StackPanel AddGeminiGroup(StackPanel panel, string title)
+    private static StackPanel AddGeminiGroup(StackPanel panel, string title, string? stableID = null)
     {
-        panel.Children.Add(ScreenReaderHeading.Mark(new TextBlock { Text = title, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) }));
+        var heading = ScreenReaderHeading.Mark(new TextBlock { Text = Models.ProviderDisplay.Marked(title), TextWrapping = TextWrapping.Wrap, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 14, Margin = new Thickness(0,12,0,4) });
+        AutomationProperties.SetName(heading, title);
+        panel.Children.Add(heading);
         var rows = new StackPanel { Spacing = 0 };
         var card = GeminiSettingsCard(rows);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(card,"gemini-section-"+title.Replace(" ","-").ToLowerInvariant());
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(card,"gemini-section-"+(stableID ?? title).Replace(" ","-").ToLowerInvariant());
         panel.Children.Add(card);
         return rows;
     }
 
+    // Do not offer a rolling alias as a model. Historical IDs are still displayed by AIModelDisplay.
+    private static bool IsRollingAlias(string id) =>
+        id.Split('/').Last().Split('-').Contains("latest", StringComparer.OrdinalIgnoreCase);
+
     private bool SupportsModelStage(string stage, string id)
     {
-        bool Contains(string term) => id.Contains(term, StringComparison.OrdinalIgnoreCase);
-        if (stage == "tts_audio") return Contains("tts");
-        if (stage == "transcript") return Contains("transcribe") && !Contains("live");
-        return !new[] { "tts", "transcribe", "image", "embedding", "live", "computer-use", "robotics", "research" }.Any(Contains);
+        if (IsRollingAlias(id)) return false;
+        var policy = VertexPolicy.Value;
+        var capability = policy.Stages.GetValueOrDefault(stage, "multimodal");
+        return policy.Preferred[capability].Contains(id)
+            || availableModels.Any(option => option.Id == id && option.Capability == capability);
     }
 
     private static readonly string[] DeveloperGroupTitles =
-        { "Latest", "Flash", "Flash-Lite", "Pro", "Gemini 4", "Omni", "Speech and transcription", "Other models" };
+        { "Flash", "Flash-Lite", "Pro", "Gemini 4", "Omni", "Speech and transcription", "Other models" };
 
     private static string DeveloperModelGroup(string id)
     {
         if (Regex.IsMatch(id, @"^(?:models/)?gemini-4(?:[.-]|$)")) return "Gemini 4";
-        if (id.Contains("latest")) return "Latest";
         if (id.Contains("tts") || id.Contains("transcribe")) return "Speech and transcription";
         if (id.Contains("flash-lite")) return "Flash-Lite";
         if (id.Contains("pro")) return "Pro";
@@ -787,7 +926,7 @@ public sealed partial class SettingsDialog
 
     private void ApplyGeminiModelChoices()
     {
-        if (latestModelsButton != null) latestModelsButton.IsEnabled = CanChooseDeveloperModels && availableModels.Count > 0;
+        if (latestModelsButton != null) latestModelsButton.IsEnabled = CanChooseDeveloperModels && availableModels.Any(option => !IsRollingAlias(option.Id));
         foreach (var (row, selector) in modelSelectorRows)
         {
             var current = SettingsStore.GetString(draft["models"]?[row.Id]);
@@ -809,25 +948,20 @@ public sealed partial class SettingsDialog
                 }
             }
             selector.ContextFlyout = menu;
-            var preferred = row.Stage switch
-            {
-                "transcript" => new[] { "gemini-3.5-transcribe" },
-                "tts_audio" => new[] { "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview", "gemini-2.5-flash-preview-tts" },
-                _ => Array.Empty<string>()
-            };
-            selector.SelectedItem = choices.FirstOrDefault(option => option.Id == current)
-                ?? choices.FirstOrDefault(option => option.Id == inherited)
-                ?? preferred.Concat(new[] { "gemini-3.8-flash", "gemini-3.5-flash", "gemini-2.5-flash" })
-                    .Select(id => choices.FirstOrDefault(option => option.Id == id)).FirstOrDefault(option => option != null)
-                ?? choices.FirstOrDefault();
-            selector.PlaceholderText = choices.Count == 0 ? "No suitable models available" : "Choose a model";
-
+            var expected = current.Length > 0 ? current : inherited;
+            selector.SelectedItem = choices.FirstOrDefault(option => option.Id == expected);
+            selector.PlaceholderText = IsRollingAlias(expected) ? "Choose a model"
+                : !CanChooseDeveloperModels && expected.Length > 0 ? Models.AIModelDisplay.Name(expected)
+                : choices.Count == 0 ? "No suitable models available"
+                : expected.Length == 0 ? "Choose a model" : "Replace " + Models.AIModelDisplay.Name(expected);
         }
     }
 
     private void AddModelSelector(StackPanel panel, VertexModelRow row)
     {
         var selector = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch, MinWidth = 0, IsEnabled = false };
+        AutomationProperties.SetAutomationId(selector, "gemini-model-" + row.Id);
+        AutomationProperties.SetName(selector, row.Label);
         modelSelectors.Add(row.Id, selector);
         modelSelectorRows.Add((row, selector));
         selector.SelectionChanged += (_, _) =>
@@ -843,17 +977,17 @@ public sealed partial class SettingsDialog
     private void SelectLatestModels()
     {
         if (!CanChooseDeveloperModels || availableModels.Count == 0) return;
-        static (int Major, int Minor, int Patch, int Alias) Rank(string id)
+        static (int Major, int Minor, int Patch) Rank(string id)
         {
             var version = Regex.Match(id, @"gemini-(\d+)(?:\.(\d+))?(?:\.(\d+))?");
             int Parse(Group group) => int.TryParse(group.Value, out var number) ? number : 0;
-            return (Parse(version.Groups[1]), Parse(version.Groups[2]), Parse(version.Groups[3]), id.Contains("latest", StringComparison.OrdinalIgnoreCase) ? 1 : 0);
+            return (Parse(version.Groups[1]), Parse(version.Groups[2]), Parse(version.Groups[3]));
         }
         foreach (var (row, selector) in modelSelectorRows)
         {
             var options = selector.Items.OfType<GeminiModelOption>().Where(item => availableModels.Any(available => available.Id == item.Id)).ToList();
             if (options is not { Count: > 0 }) continue;
-            var latest = options.OrderByDescending(option => Rank(option.Id)).First();
+            var latest = options.OrderByDescending(option => Rank(option.Id)).ThenBy(option => option.Id, StringComparer.Ordinal).First();
             selector.SelectedItem = latest;
             draft["models"]!.AsObject()[row.Id] = latest.Id;
         }
@@ -873,15 +1007,14 @@ public sealed partial class SettingsDialog
         var originalKeyVerified = DeveloperKeyVerification.Accepts(originalKey);
         try
         {
-            NavigateForSmokeTest(3);
-            var key = SpeechItems<PasswordBox>(currentSectionPanel!).Single();
+            var key = await LoadedGeminiKeyForSmokeTestAsync();
             model.Settings.ReadDeveloperKey = () => SettingsStore.GetString(draft["apiKey"]);
             async Task EnterKeyAsync(string value) {
                 key.Password = value;
                 for (var attempt = 0; attempt < 100 && SettingsStore.GetString(draft["apiKey"]) != value; attempt++)
                     await Task.Delay(10);
                 if (SettingsStore.GetString(draft["apiKey"]) != value)
-                    throw new InvalidOperationException("The Settings key field did not update the draft.");
+                    throw new InvalidOperationException($"The Gemini key field did not update the draft (loaded={key.IsLoaded}, clearing={value.Length == 0}, control updated={key.Password == value}).");
                 checkDebounceTimer?.Stop();
             }
             void CheckControls(bool allow) {
@@ -907,7 +1040,7 @@ public sealed partial class SettingsDialog
             var oldCheck = CheckApiKeyAndPlanAsync();
             CheckControls(false);
             await EnterKeyAsync("settings-test-second");
-            var ids = new[] { "gemini-3.8-flash", "gemini-3.5-transcribe", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" };
+            var ids = new[] { "gemini-3.8-flash", "gemini-transcribe-1", "gemini-3.8-flash-lite-tts", "gemini-image", "gemini-embedding", "gemini-live", "gemini-computer-use", "gemini-robotics", "gemini-research" };
             var success = new List<EngineEvent> { new("Verified", null, JsonSerializer.SerializeToElement(new {
                 keyValid = true, models = ids.Select(id => new { name = id, displayName = id }) })) };
             pending.SetResult(success);
@@ -931,23 +1064,26 @@ public sealed partial class SettingsDialog
             foreach (var (stage, selector) in modelSelectors)
             {
                 var capabilityStage = modelSelectorRows.Single(row => row.Selector == selector).Row.Stage;
-                var expected = capabilityStage == "transcript" ? "gemini-3.5-transcribe" :
+                var expected = capabilityStage == "transcript" ? "gemini-transcribe-1" :
                     capabilityStage == "tts_audio" ? "gemini-3.8-flash-lite-tts" : "gemini-3.8-flash";
                 var choices = selector.Items.OfType<GeminiModelOption>().ToList();
-                if (choices.Count != 1 || choices[0].Id != expected || (selector.SelectedItem as GeminiModelOption)?.Id != expected)
+                if (choices.Count != 1 || choices[0].Id != expected)
                     throw new InvalidOperationException("Unsuitable Gemini model offered for " + stage);
+                if (stage is "transcript" or "summary" &&
+                    (selector.SelectedItem != null || !selector.PlaceholderText.StartsWith("Replace ")))
+                    throw new InvalidOperationException("Reload must preserve an unavailable saved choice for " + stage);
             }
             SelectLatestModels();
-            if (SettingsStore.GetString(draft["models"]?["transcript"]) != "gemini-3.5-transcribe")
+            if (SettingsStore.GetString(draft["models"]?["transcript"]) != "gemini-transcribe-1")
                 throw new InvalidOperationException("Latest model selection bypassed transcription filtering.");
-            foreach (var id in new[] { "gemini-4-neon", "gemini-4-argon" })
-                availableModels.Add(new GeminiModelOption(id, CleanModelName(id, id)));
+            foreach (var id in new[] { "gemini-4-neon", "gemini-4-carbon" })
+                availableModels.Add(new GeminiModelOption(id, Models.AIModelDisplay.Name(id)));
             ApplyGeminiModelChoices();
             var summary = modelSelectors["summary"];
             var groupItems = summary.Items.Cast<object>().SkipWhile(item =>
                 item is not ComboBoxItem { Content: TextBlock { Text: "Gemini 4" } }).Skip(1).TakeWhile(item => item is GeminiModelOption)
                 .Cast<GeminiModelOption>().Select(option => option.Id);
-            if (!groupItems.SequenceEqual(new[] { "gemini-4-argon", "gemini-4-neon" }) ||
+            if (!groupItems.SequenceEqual(new[] { "gemini-4-carbon", "gemini-4-neon" }) ||
                 modelSelectors["transcript"].Items.OfType<GeminiModelOption>().Any(option => option.Id.StartsWith("gemini-4-")) ||
                 summary.ContextFlyout is not MenuFlyout groupedMenu || !groupedMenu.Items.OfType<MenuFlyoutItem>().Any(item => item.Text == "Gemini 4"))
                 throw new InvalidOperationException("Developer Gemini 4 grouping or task filtering differs.");

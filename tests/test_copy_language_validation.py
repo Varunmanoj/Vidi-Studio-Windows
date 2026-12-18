@@ -17,11 +17,18 @@ class CopyLanguageValidation(unittest.TestCase):
         if sys.platform != 'darwin': self.skipTest('Swift SDK required')
         source = (MAC/'VidiStudio/LanguageResults.swift').read_text()
         predicate = method(source, '    private var canSubmit: Bool').replace('private ', '')
-        harness = '''class Studio { var hasValidApiKey = true }
+        harness = '''class Studio {
+    var hasValidApiKey = true
+    func readyForAI(_ command: String, project: String) -> Bool {
+        precondition(command == "translate-results" && project == "source")
+        return hasValidApiKey
+    }
+}
 struct Check {
     var source = "en", target = "hi", translateText = true, allowed = true
     var included = ["transcript"]
     var studio = Studio()
+    let project = "source"
     func canCopy() -> Bool { allowed }
 ''' + predicate + '''
 }

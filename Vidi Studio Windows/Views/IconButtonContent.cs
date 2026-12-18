@@ -12,11 +12,15 @@ internal static class IconButtonContent
 
     internal static void Set(Button button, string text, Symbol symbol)
     {
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var content = new Grid { ColumnSpacing = 6 };
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        content.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var icon = new SymbolIcon(symbol) { VerticalAlignment = VerticalAlignment.Center };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(icon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
         content.Children.Add(icon);
-        content.Children.Add(new TextBlock { Text = text, VerticalAlignment = VerticalAlignment.Center });
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(label, 1);
+        content.Children.Add(label);
         button.Content = content;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
     }

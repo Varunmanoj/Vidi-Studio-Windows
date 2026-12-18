@@ -53,10 +53,14 @@ public sealed class EngineClient
             if (draft.RootElement.TryGetProperty("ttsMode", out var provider)) narrationProvider = provider.GetString();
             if (draft.RootElement.TryGetProperty("aiProvider", out var ai)) aiProvider = ai.GetString() ?? aiProvider;
         }
-        var geminiKey = (apiKey ?? settings.Get("apiKey")).Trim();
-        var snapshot = configPath == null && OnlineRequirements.RequiresAIConnection(requestArguments[0],
-            (narrationProvider ?? settings.Get("ttsMode")) is "gemini") ? settings.Data.DeepClone().AsObject() : null;
         var required = OnlineRequirements.Services(requestArguments[0], project, settings, requestArguments, narrationProvider);
+        var geminiKey = required.Contains(OnlineService.Gemini) ? (apiKey ?? settings.Get("apiKey")).Trim() : "";
+        var openAIKey = required.Contains(OnlineService.OpenAI) ? OpenAIKeyVerification.Key : "";
+        var keyRevision = OpenAIKeyVerification.Revision;
+        var sarvamKey = required.Contains(OnlineService.Sarvam) ? settings.Get("sarvamApiKey").Trim() : "";
+        var elevenlabsKey = required.Contains(OnlineService.ElevenLabs) ? settings.Get("elevenlabsApiKey").Trim() : "";
+        var snapshot = configPath == null && (OnlineRequirements.RequiresAIConnection(requestArguments[0], true) ||
+            ProviderRouting.ForCommand(requestArguments[0]).Length > 0) ? settings.Data.DeepClone().AsObject() : null;
         foreach (var service in required) ConnectivityService.Shared.Require(service);
         await gate.WaitAsync(cancellation);
         string? cancellationFile = null;
@@ -76,24 +80,21 @@ public sealed class EngineClient
             foreach (var argument in requestArguments) start.ArgumentList.Add(argument);
             if (snapshot != null)
             {
-                foreach (var key in new[] { "apiKey", "elevenlabsApiKey", "sarvamApiKey", "azureSpeechKey" }) snapshot.Remove(key);
+                foreach (var key in new[] { "apiKey", "openAIKey", "openAIApiKey", "elevenlabsApiKey", "sarvamApiKey", "azureSpeechKey" }) snapshot.Remove(key);
                 Directory.CreateDirectory(SettingsStore.DirectoryPath);
                 temporaryConfig = Path.Combine(SettingsStore.DirectoryPath, "ai-request-" + Guid.NewGuid() + ".json");
                 File.WriteAllText(temporaryConfig, snapshot.ToJsonString(Models.Json.Options));
             }
             start.Environment["VIDISTUDIO_CONFIG"] = configPath ?? temporaryConfig ?? SettingsStore.ConfigPath;
-            // The Gemini key is held in Windows Credential Manager and handed to the engine per
-            // process in the environment; it is never written to the config file on disk.
-            start.Environment.Remove("VIDISTUDIO_API_KEY");
+            // Credentials are never put into command arguments or the request settings.
+            foreach (var name in new[] { "VIDISTUDIO_API_KEY", "VIDISTUDIO_OPENAI_API_KEY", "VIDISTUDIO_VERTEX_KEY",
+                "VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS", "VIDISTUDIO_SARVAM_API_KEY", "VIDISTUDIO_ELEVENLABS_API_KEY",
+                "OPENAI_API_KEY", "GOOGLE_API_KEY", "GEMINI_API_KEY" })
+                start.Environment.Remove(name);
             if (geminiKey.Length > 0) start.Environment["VIDISTUDIO_API_KEY"] = geminiKey;
-            start.Environment.Remove("VIDISTUDIO_VERTEX_KEY");
-            start.Environment.Remove("VIDISTUDIO_USE_GOOGLE_CLOUD_ANALYSIS");
-            var sarvamKey = settings.Get("sarvamApiKey").Trim();
-            var elevenlabsKey = settings.Get("elevenlabsApiKey").Trim();
+            if (openAIKey.Length > 0) start.Environment["VIDISTUDIO_OPENAI_API_KEY"] = openAIKey;
             if (sarvamKey.Length > 0) start.Environment["VIDISTUDIO_SARVAM_API_KEY"] = sarvamKey;
-            start.Environment.Remove("VIDISTUDIO_ELEVENLABS_API_KEY");
-            if (settings.Get("ttsMode") == "elevenlabs" && elevenlabsKey.Length > 0)
-                start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = elevenlabsKey;
+            if (elevenlabsKey.Length > 0) start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"] = elevenlabsKey;
             start.Environment["VIDISTUDIO_SPEECH_HOST"] = SpeechHost;
             start.Environment["VIDISTUDIO_PIPER_PATH"] = PiperService.RuntimePath;
             start.Environment["VIDISTUDIO_PIPER_VOICES"] = PiperService.VoicesPath;
@@ -120,6 +121,14 @@ public sealed class EngineClient
                 {
                     using var doc = JsonDocument.Parse(line);
                     var root = doc.RootElement.Clone();
+                    if (requestArguments[0] != "check-openai-key" && openAIKey.Length > 0 &&
+                        root.TryGetProperty("provider", out var aiSource) && aiSource.GetString() == "openai" &&
+                        root.TryGetProperty("keyStatus", out var keyStatus) && keyStatus.GetString() == "invalid" &&
+                        keyRevision == OpenAIKeyVerification.Revision && openAIKey == OpenAIKeyVerification.Key)
+                    {
+                        OpenAIKeyVerification.Invalidate(settings.Data);
+                        settings.Save();
+                    }
                     if (root.TryGetProperty("elevenlabsKeyStatus",out var elevenStatus) && elevenlabsKey == settings.Get("elevenlabsApiKey").Trim()) { settings.Set("elevenlabsKeyStatus",elevenStatus.GetString() ?? "unavailable");settings.Save(); }
                     if (root.TryGetProperty("narrationProvider", out var provider) && provider.GetString() == "sarvam" && sarvamKey == settings.Get("sarvamApiKey").Trim() && root.TryGetProperty("sarvamKeyStatus", out var status)) { settings.Set("sarvamKeyStatus", status.GetString() ?? "unverified"); settings.Save(); }
                     var message = root.TryGetProperty("message", out var m) ? m.GetString() ?? "Processing" : "Processing";
@@ -181,6 +190,8 @@ public sealed class EngineClient
 
     public void Log(string detail)
     {
+        var openAIKey = OpenAIKeyVerification.Key;
+        if (openAIKey.Length > 0) detail = detail.Replace(openAIKey, "[redacted]");
         var key = settings.Get("apiKey");
         if (!string.IsNullOrEmpty(key)) detail = detail.Replace(key, "[redacted]");
         var sarvamKey = settings.Get("sarvamApiKey");

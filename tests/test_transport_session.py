@@ -2,11 +2,13 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import declaration, MAC, WIN
 
 
 class TransportSession(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_video_session_survives_pause_and_clears_on_stop(self):
         source=(MAC/'VidiStudio/PlaybackModel.swift').read_text()
         methods='\n'.join(declaration(source,marker) for marker in ('    var playing = false', '    var buffering = false', '    func pausePlayback()', '    func stopPlayback()'))
@@ -45,7 +47,10 @@ class Check { var videoPlaybackStarted = false; var time = 3.0; var indicatedSeg
         self.assertGreaterEqual(row.count('Divider()'),5)
         self.assertIn('if row.isDescription && activePreviewCueID == row.segment.id {',row)
         self.assertIn('id == "segment-one-preview-stop" && !ReferenceEquals(previewingSegment, segment)',win)
-        self.assertIn('"segment-one-delete-audio" or "segment-one-reanalyze"',win)
+        menu = declaration(win, '    private MenuFlyout SegmentMenu(')
+        self.assertIn('moreActionsOnly ? id == "segment-one-delete-audio"', menu)
+        self.assertIn('or "segment-one-reanalyze" or "segment-one-delete")', menu)
+        self.assertIn('deletion.Items.Add(CreateRowItem("segment-one-delete-audio"));', menu)
         xaml=(WIN/'Vidi Studio Windows/MainWindow.xaml').read_text()
         self.assertIn('Click="SegmentPreviewStop_Click"',xaml)
         self.assertIn('Visibility="{Binding IsPreviewing, Converter={StaticResource VisibleWhenTrue}}"',xaml)

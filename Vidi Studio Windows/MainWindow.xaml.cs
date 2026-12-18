@@ -98,6 +98,7 @@ public sealed partial class MainWindow : Window
         InitializeEditorShortcutTooltips();
         Model.ConfirmCloudAction = Confirm;
         Model.ConfirmRegeneration = ConfirmRegenerationAsync;
+        Model.ChooseLargeVideoAction = ChooseLargeVideoActionAsync;
         Root.SizeChanged += (_, _) => UpdateNoticeViewport();
         EditorWorkspace.RegisterPropertyChangedCallback(UIElement.VisibilityProperty, (_, _) => UpdateNoticeViewport());
         EditorSearch.TextChanging += (_, _) => UpdateEditorSearch();
@@ -285,7 +286,7 @@ public sealed partial class MainWindow : Window
     }
     private void UpdateStatusFooter(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName is nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.Project) or nameof(Model.Busy))
+        if (e.PropertyName is nameof(Model.HasApiKey) or nameof(Model.ActiveAIProcessing) or nameof(Model.ProcessingSection) or nameof(Model.Project) or nameof(Model.Busy))
             UpdateInspectorAIProcessing();
         if (e.PropertyName == nameof(Model.ProjectFilterAIProviders)) UpdateDesktopMenuStates();
         if (e.PropertyName == nameof(Model.ProjectFilterLanguages)) { RefreshLanguageFilters(); UpdateDesktopMenuStates(); }
@@ -501,6 +502,35 @@ public sealed partial class MainWindow : Window
             == ContentDialogResult.Primary;
     }
 
+    private async Task<LargeVideoAction> ChooseLargeVideoActionAsync(bool available)
+    {
+        const string copy = "Create Smaller AI Copy", openAI = "Use OpenAI Instead";
+        var message = "Create a smaller AI copy for Gemini or switch this project to OpenAI and continue." +
+            (available ? "" : "\n\nCheck the OpenAI key, models and connection in Settings > AI.");
+        var dialog = new ContentDialog {
+            Title = "Video Is Too Large for Gemini", Content = DialogMessage(message),
+            PrimaryButtonText = copy, SecondaryButtonText = Models.ProviderDisplay.OpenAI + " " + openAI, IsSecondaryButtonEnabled = available,
+            CloseButtonText = "Cancel", DefaultButton = ContentDialogButton.Close
+        };
+        var menu = new MenuFlyout();
+        var choice = ContentDialogResult.None;
+        void Add(string label, string icon, ContentDialogResult result, bool enabled)
+        {
+            var item = new MenuFlyoutItem { Text = label, Icon = Views.MenuIcons.Create(icon), IsEnabled = enabled };
+            item.Click += (_, _) => { if (item.IsEnabled) { choice = result; dialog.Hide(); } };
+            menu.Items.Add(item);
+        }
+        Add(copy, "regenerate-ai-copy", ContentDialogResult.Primary, true);
+        Add(openAI, openAI, ContentDialogResult.Secondary, available);
+        dialog.ContextFlyout = menu;
+        var result = await Views.WindowedDialog.ShowAsync(dialog, this, 720, 350);
+        return (result == ContentDialogResult.None ? choice : result) switch {
+            ContentDialogResult.Primary => LargeVideoAction.CreateCopy,
+            ContentDialogResult.Secondary when available => LargeVideoAction.UseOpenAI,
+            _ => LargeVideoAction.Cancel
+        };
+    }
+
     private async Task CreateOrRegenerateAnalysisCopyAsync()
     {
         if (Model.Project is not { } project) return;
@@ -609,11 +639,27 @@ public sealed partial class MainWindow : Window
             }
             if (choice == Views.NewProjectDialog.VideoImportChoice.Cancel) return null;
             if (Model.ExistingProjectForVideo(candidate) is { } replacementProject) return replacementProject.Folder;
-            const string command = "import-video";
-            var imported = await RunImportWithWarningsAsync(command,
-                new[] { "--video", candidate, "--library", Model.Settings.Get("libraryPath") }.Concat(choice == Views.NewProjectDialog.VideoImportChoice.Reduce ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
-            return imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
+            return await ImportLocalVideoAsync(candidate, Model.Settings.Get("libraryPath"), choice);
         });
+    }
+
+    private async Task<string?> ImportLocalVideoAsync(string path, string library, Views.NewProjectDialog.VideoImportChoice choice)
+    {
+        var args = new List<string> { "--video", path, "--library", library };
+        if (choice == Views.NewProjectDialog.VideoImportChoice.OpenAI)
+        {
+            if (!OpenAIKeyVerification.Ready(Model.Settings.Data))
+            {
+                await ShowErrorMessage("OpenAI Unavailable", "Verify the OpenAI API key in Settings > AI.");
+                return null;
+            }
+            args.Add("--openai-original");
+        }
+        else if (choice == Views.NewProjectDialog.VideoImportChoice.Reduce) args.Add("--smaller-ai-copy");
+        var imported = await RunImportWithWarningsAsync("import-video", args, needsProject: false);
+        var folder = imported.LastOrDefault(item => item.Data.TryGetProperty("project", out _))?.Data.GetProperty("project").GetString();
+        if (folder == null || Model.Project?.Folder != ProjectFolderIdentity.Normalize(folder)) return null;
+        return folder;
     }
 
     public async Task OpenYouTubeUrlAsync(string url)
@@ -686,6 +732,36 @@ public sealed partial class MainWindow : Window
             SharedVideoProgress.Visibility = Visibility.Collapsed;
         }
     }
+    // The timeline, inspector and notices can shrink the list independently of
+    // the window. Only rearrange realized rows when the available height changes.
+    private readonly HashSet<Grid> visibleSegmentPanels = new();
+    private const double ShortSegmentViewport = 175;
+
+    private void SegmentContent_Loaded(object sender, RoutedEventArgs args)
+    {
+        var panel = (Grid)sender;
+        visibleSegmentPanels.Add(panel);
+        ArrangeSegmentContent(panel, Segments.ActualHeight < ShortSegmentViewport);
+    }
+
+    private void SegmentContent_Unloaded(object sender, RoutedEventArgs args) => visibleSegmentPanels.Remove((Grid)sender);
+
+    private void Segments_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        var compact = args.NewSize.Height < ShortSegmentViewport;
+        if (compact == (args.PreviousSize.Height < ShortSegmentViewport)) return;
+        foreach (var panel in visibleSegmentPanels) ArrangeSegmentContent(panel, compact);
+    }
+
+    private static void ArrangeSegmentContent(Grid panel, bool compact)
+    {
+        foreach (var child in panel.Children)
+        {
+            if (child is TextBlock body) Grid.SetRow(body, compact ? 0 : 1);
+            if (child is StackPanel details) Grid.SetRow(details, compact ? 1 : 0);
+        }
+    }
+
     private void SegmentContainer_Changing(ListViewBase sender, ContainerContentChangingEventArgs args)
     {
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(args.ItemContainer,
@@ -741,7 +817,10 @@ public sealed partial class MainWindow : Window
                     finally { if (metadata != null) File.Delete(metadata); }
             }
             else if (dialog.VideoPath is { } path)
-                created = await RunImportWithWarningsAsync("import-video", new[] { "--video", path, "--library", dialog.LibraryPath }.Concat(dialog.SmallerAICopy ? new[] { "--smaller-ai-copy" } : Array.Empty<string>()), needsProject: false);
+            {
+                if (await ImportLocalVideoAsync(path, dialog.LibraryPath, dialog.VideoChoice) == null) return;
+                projectToOpen = Model.Project;
+            }
             else return;
             // Cancelled processing returns no events and leaves the previous project selected.
             // Never apply the new files to that previous project.
@@ -1029,16 +1108,20 @@ public sealed partial class MainWindow : Window
         UpdateCaptions();
         UpdateAvailability();
         UpdateIndicationSound(cue, playing);
-        if (!playing || !Narration.IsOn || cue == null) { narrationPlayer.Pause(); if (activeCue != null) onDeviceNarrator.Stop(); activeCue = null; }
+        if (!playing || !Narration.IsOn || cue == null)
+        {
+            // A saved-result preview can use the same player without an active video cue.
+            if (activeCue != null) StopLiveNarration();
+        }
         else if (activeCue != cue.Id)
         {
             narrationPlayer.Pause(); narrationPlayer.Source = null; onDeviceNarrator.Stop();
             activeCue = cue.Id;
-            if (Model.Settings.Get("narrationPlayback") == "ondevice") await onDeviceNarrator.SpeakAsync(cue.Text);
+            if (Model.Settings.SpeechValue("narrationPlayback") == "ondevice") await onDeviceNarrator.SpeakAsync(cue.Text);
             else if (cue.AudioReady && cue.Audio is { } audio)
             { narrationPlayer.Source = MediaSource.CreateFromUri(new Uri(Model.Project.Resolve(audio))); narrationPlayer.PlaybackSession.Position = TimeSpan.FromSeconds(Math.Max(0, Position - cue.Start)); narrationPlayer.Play(); }
         }
-        if (playing && Model.Settings.Get("narrationPlayback") == "ondevice" && Model.Settings.Get("ttsMode") == "piper")
+        if (playing && Model.Settings.SpeechValue("narrationPlayback") == "ondevice" && Model.Settings.SpeechValue("ttsMode") == "piper")
         {
             // Render the next cue while the current one plays so Piper starts on time.
             var nextCue = Model.Project.Cues.FirstOrDefault(c => c.Start > Position && c.Start < Position + 20);
@@ -1060,7 +1143,8 @@ public sealed partial class MainWindow : Window
     private async Task SeekAsync(double value)
     {
         if (windowClosed || Model.Project == null) return;
-        value = Math.Clamp(value, 0, Model.Project.Duration); activeCue = null; narrationPlayer.Pause(); onDeviceNarrator.Stop();
+        value = Math.Clamp(value, 0, Model.Project.Duration);
+        StopLiveNarration();
         if (Model.Project.UsesYouTubePlayer && YouTubePlayer.CoreWebView2 != null)
         { youtubePosition = value; await YouTubePlayer.ExecuteScriptAsync($"window.vidiSeek?.({value.ToString(CultureInfo.InvariantCulture)})"); }
         else if (Model.Project.RequiresLocalYouTubePlayback && loadedPlaybackSource == null) youtubePlaybackPosition = value;
@@ -1238,6 +1322,9 @@ public sealed partial class MainWindow : Window
         if (windowClosed) return;
         var playing = IsVideoPlaying();
         if (playing) videoPlaybackStarted = true;
+        // Native controls can pause or buffer between timeline ticks. Detach the
+        // current clip and cancel in-flight speech before showing Play again.
+        else if (activeCue != null) StopLiveNarration();
         VideoStopButton.Visibility = videoPlaybackStarted ? Visibility.Visible : Visibility.Collapsed;
         VideoStopButton.IsEnabled = CanRunDesktopCommand("stop");
         VideoPlayPauseButton.IsEnabled = VideoTransportAvailable && Model.Project is { } project &&
@@ -1276,7 +1363,7 @@ public sealed partial class MainWindow : Window
             return;
         }
         if (Model.OnlineReason(command) is { } reason) { await ShowError(new ConnectivityException(reason)); return; }
-        if (!Model.CanUseAI && command != "prepare-video")
+        if (!Model.CanUse(command) && command != "prepare-video")
         {
             await ShowSettingsSectionAsync(3);
             return;
@@ -1446,13 +1533,12 @@ public sealed partial class MainWindow : Window
         ProjectIntegrityDetailsButton.IsEnabled = Model.Idle;
         ProjectIntegrityFinderButton.Visibility = report.CanShowInFinder ? Visibility.Visible : Visibility.Collapsed;
 
-        var narration = report.CanRegenerateNarration
-            && (Model.CanNarrate);
         var videoArtifacts = report.CanRegenerateVideoArtifacts;
+        var narration = report.CanRegenerateNarration && (Model.CanNarrate || !videoArtifacts);
         ProjectIntegrityRegenerateButton.Visibility = narration || videoArtifacts ? Visibility.Visible : Visibility.Collapsed;
         ProjectIntegrityRegenerateButton.Content = narration ? "Regenerate missing narration" : "Regenerate video details & pictures";
         ProjectIntegrityRegenerateButton.Tag = narration ? "narration" : "video";
-        ProjectIntegrityRegenerateButton.IsEnabled = Model.Idle;
+        ProjectIntegrityRegenerateButton.IsEnabled = Model.Idle && (!narration || Model.CanNarrate);
         ProjectIntegrityBar.IsOpen = dismissedFileWarningFolder == null;
     }
 
@@ -1868,18 +1954,20 @@ public sealed partial class MainWindow : Window
         var ocrButton = new Button
         {
             Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { new FontIcon { Glyph = "\uE7BA", FontSize = 13 }, new TextBlock { Text = "Read Frame Text at Start" } } },
-            IsEnabled = Model.CanUseAI
+            IsEnabled = Model.CanUse("capture-frame")
         };
-        ToolTipService.SetToolTip(ocrButton, Model.CanUseAI ? "Read text from the video frame at the segment start time and use it as the description" : "Connect an AI provider or use Vidi credits to read frame text");
+        ToolTipService.SetToolTip(ocrButton, Model.CanUse("capture-frame") ? "Read text from the video frame at the segment start time and use it as the description" : "Check the selected provider in Settings > AI to read frame text");
         ocrPanel.Children.Add(ocrStatus);
         ocrPanel.Children.Add(ocrButton);
+        var readingFrame = false;
         ocrButton.Click += async (_, _) =>
         {
-            if (!Model.CanUseAI)
+            if (!Model.CanUse("capture-frame"))
             {
                 await ShowSettingsSectionAsync(3);
                 return;
             }
+            readingFrame = true;
             ocrButton.IsEnabled = false;
             ocrStatus.Visibility = Visibility.Visible;
             ocrStatus.Text = "Reading frame text…";
@@ -1905,13 +1993,14 @@ public sealed partial class MainWindow : Window
             }
             finally
             {
+                readingFrame = false;
                 ocrButton.IsEnabled = true;
             }
         };
 
         var hintBox = new TextBox
         {
-            Header = "Optional hint for Gemini",
+            Header = "Re-analysis hint",
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MinHeight = 65,
@@ -1930,7 +2019,7 @@ public sealed partial class MainWindow : Window
         contentStack.Children.Add(originPicker);
         if (isDescription) contentStack.Children.Add(ocrPanel);
 
-        contentStack.Children.Add(new TextBlock { Text = "Hint for Gemini (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
+        contentStack.Children.Add(new TextBlock { Text = "Re-analysis hint (Optional)", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, FontSize = 15 });
         contentStack.Children.Add(hintBox);
 
         var scrollViewer = new ScrollViewer
@@ -1948,9 +2037,39 @@ public sealed partial class MainWindow : Window
         dialogLayout.RowDefinitions.Add(new RowDefinition());
         dialogLayout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         dialogLayout.Children.Add(scrollViewer);
-        Grid.SetRow(showIssue, 1);
-        dialogLayout.Children.Add(showIssue);
+        var editActions = new Grid { ColumnSpacing = 8 };
+        editActions.ColumnDefinitions.Add(new ColumnDefinition());
+        editActions.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        Grid.SetColumn(showIssue, 1);
+        editActions.Children.Add(showIssue);
+        Grid.SetRow(editActions, 1);
+        dialogLayout.Children.Add(editActions);
         var dialog = Dialog(title, dialogLayout, "Save Segment");
+        const string synthesisCommand = "segment-one-synthesize";
+        Button? synthesize = null;
+        MenuFlyoutItem? synthesizeMenuItem = null;
+        var synthesisRequested = false;
+        if (existing?.IsDescription == true)
+        {
+            var label = existing.HasAudioFile ? "Resynthesize Audio" : "Synthesize Audio";
+            synthesize = new Button
+            {
+                HorizontalAlignment = HorizontalAlignment.Left,
+                Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6,
+                    Children = { DesktopCommandIcon(synthesisCommand, existing), new TextBlock { Text = label } } }
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(synthesize, label);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(synthesize, "segment-editor-synthesize-audio");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(synthesize, "Saves your edits and generates narration for this segment.");
+            var menu = Views.MenuAccessKeys.Create();
+            synthesizeMenuItem = new MenuFlyoutItem { Text = label, Icon = DesktopCommandIcon(synthesisCommand, existing) };
+            menu.Items.Add(synthesizeMenuItem);
+            AssignMenuAccessKeys(menu.Items);
+            synthesize.ContextFlyout = menu;
+            synthesize.Click += (_, _) => RequestSynthesis();
+            synthesizeMenuItem.Click += (_, _) => RequestSynthesis();
+            editActions.Children.Insert(0, synthesize);
+        }
         dialog.SecondaryButtonText = "Re-Analyze This Segment";
 
         string PreciseTimecode(double sec) => TimeSpan.FromSeconds(Math.Max(0, sec)).ToString(@"hh\:mm\:ss\.fff");
@@ -2033,6 +2152,33 @@ public sealed partial class MainWindow : Window
         var validationSound = new MediaPlayer { AudioCategory = MediaPlayerAudioCategory.SoundEffects };
         var previousErrors = new HashSet<string>();
         var lastValidationSound = DateTime.MinValue;
+        bool CanSynthesizeDraft() =>
+            existing?.IsDescription == true && Model.Project?.Id == p.Id && !readingFrame
+            && CanRunRowCommand(synthesisCommand, existing)
+            && !string.IsNullOrWhiteSpace(textBox.Text)
+            && ValidateTiming(startPicker.Value, endPicker.Value).Count == 0
+            && (!existing.AudioReady || existing.Text.Trim() != textBox.Text.Trim()
+                || Math.Abs(existing.Start - startPicker.Value) > 0.001
+                || Math.Abs(existing.End - endPicker.Value) > 0.001);
+
+        void RequestSynthesis()
+        {
+            if (!CanSynthesizeDraft()) return;
+            synthesisRequested = true;
+            dialog.Hide();
+        }
+
+        void UpdateSynthesisState()
+        {
+            if (synthesize != null)
+                synthesizeMenuItem!.IsEnabled = synthesize.IsEnabled = CanSynthesizeDraft();
+        }
+
+        void OnSynthesisAvailabilityChanged(object? sender, EventArgs e)
+        {
+            dialog.DispatcherQueue.TryEnqueue(UpdateSynthesisState);
+        }
+
         void UpdateDialogState()
         {
             var s = startPicker.Value;
@@ -2068,6 +2214,7 @@ public sealed partial class MainWindow : Window
             }
 
             dialog.IsSecondaryButtonEnabled = Model.Idle && double.IsFinite(s) && double.IsFinite(e) && s >= 0 && e > s && e <= maxDuration;
+            UpdateSynthesisState();
         }
 
         startPicker.ValueChanged += (_, _) => UpdateDialogState();
@@ -2075,6 +2222,12 @@ public sealed partial class MainWindow : Window
         textBox.TextChanged += (_, _) => UpdateDialogState();
         UpdateDialogState();
 
+        var ocrEnabledToken = ocrButton.RegisterPropertyChangedCallback(Control.IsEnabledProperty, (_, _) => UpdateSynthesisState());
+        if (synthesize != null)
+        {
+            ConnectivityService.Shared.Changed += OnSynthesisAvailabilityChanged;
+            Model.PropertyChanged += OnSynthesisAvailabilityChanged;
+        }
         ContentDialogResult result;
         try
         {
@@ -2144,10 +2297,20 @@ public sealed partial class MainWindow : Window
                 }
             } while (Model.Project?.Id == p.Id);
         }
-        finally { validationSound.Dispose(); }
+        finally
+        {
+            if (synthesize != null)
+            {
+                ConnectivityService.Shared.Changed -= OnSynthesisAvailabilityChanged;
+                Model.PropertyChanged -= OnSynthesisAvailabilityChanged;
+            }
+            ocrButton.UnregisterPropertyChangedCallback(Control.IsEnabledProperty, ocrEnabledToken);
+            validationSound.Dispose();
+        }
 
-        if (result == ContentDialogResult.None) return;
-        if (ValidateTiming(startPicker.Value, endPicker.Value).Count > 0) return;
+        if (result == ContentDialogResult.None && !synthesisRequested) return;
+        if (ValidateTiming(startPicker.Value, endPicker.Value).Count > 0 || Model.Project?.Id != p.Id || !Model.Idle) return;
+        if (synthesisRequested && !CanSynthesizeDraft()) return;
 
         if (result == ContentDialogResult.Secondary)
         {
@@ -2180,12 +2343,27 @@ public sealed partial class MainWindow : Window
         draft.Origin = selectedOrigin;
         draft.OriginOverride = true;
 
+        if (synthesisRequested && existing != null &&
+            draft.Start == existing.Start && draft.End == existing.End && draft.Text == existing.Text && draft.Origin == existing.Origin)
+        {
+            await RunSegmentRowCommandAsync(synthesisCommand, existing);
+            return;
+        }
+
         var transcript = p.Transcript.ToList();
         var cues = p.Cues.ToList();
         var target = isDescription ? cues : transcript;
         var index = target.FindIndex(c => c.Id == draft.Id);
         if (index >= 0) target[index] = draft; else target.Add(draft);
-        await Model.SaveSegmentsAsync(transcript.OrderBy(c => c.Start), cues.OrderBy(c => c.Start));
+        var saved = await Model.SaveSegmentsAsync(transcript.OrderBy(c => c.Start), cues.OrderBy(c => c.Start));
+        // The edit can move the cue outside the active filter. Only synthesize
+        // the saved draft in the original project, irrespective of row visibility.
+        if (synthesisRequested && saved && Model.Project is { } current &&
+            current.Id == p.Id && current.Folder == p.Folder &&
+            current.Cues.FirstOrDefault(item => item.Id == draft.Id) is { } savedCue &&
+            savedCue.Text == draft.Text && Math.Abs(savedCue.Start - draft.Start) <= 0.001 &&
+            Math.Abs(savedCue.End - draft.End) <= 0.001)
+            await SynthesizeSegmentNarrationAsync(savedCue);
     }
     private async void DeleteSegments_Click(object sender, RoutedEventArgs e)
     {
@@ -2256,6 +2434,7 @@ public sealed partial class MainWindow : Window
                 "Regenerate All AD Audio")) return;
         }
         else if (!await ConfirmNarrationVoiceChangeAsync()) return;
+        if (windowClosed || !Model.Idle || !ReferenceEquals(Model.Project, narrationProject)) return;
         await Model.RunAsync("synthesize-tts", flags);
         if (!flags.Contains("--regenerate-all") && hadPriorNarration && Model.NarrationVoiceUsageReport() is { HasDifferentVoices: true } voiceReport)
         {
@@ -2283,7 +2462,7 @@ public sealed partial class MainWindow : Window
     { if (((sender as FrameworkElement)?.Tag as Segment ?? Segments.SelectedItem as Segment) is { IsDescription: true } c && await Confirm("Delete narration", "Remove this segment's saved audio?", "Delete")) { StopSegmentPreview(); await Model.RunAsync("delete-segment-audio", new[] { "--segment", c.Id }); } }
     private async void Ocr_Click(object sender, RoutedEventArgs e)
     {
-        if (!Model.CanUseAI) { await ShowSettingsSectionAsync(3); return; }
+        if (!Model.CanUse("capture-frame")) { await ShowSettingsSectionAsync(3); return; }
         video.Pause();
         var result = await Model.RunAsync("capture-frame", new[] { "--timestamp", Position.ToString(CultureInfo.InvariantCulture) });
         var evt = result.FirstOrDefault(x => x.Data.TryGetProperty("screenText", out _));
@@ -2462,6 +2641,8 @@ public sealed partial class MainWindow : Window
             if (Model.Project is { } project) RenderTimelineThumbnails(project);
         }
         if (changed.Contains("libraryPath") || changed.Contains("projectLocations")) Filter();
+        if (changed.Contains("localAIProvider") || changed.Contains("localProviderOverrides"))
+            RefreshAnalysisProviderFields();
         UpdateApiKeyUi();
         UpdateCaptions();
         UpdateSectionPresentation();
@@ -2473,6 +2654,8 @@ public sealed partial class MainWindow : Window
         if (openSettings != null)
         {
             openSettings.SetProjectTarget(project ?? SettingsProject);
+            if (section == 2 && (project ?? SettingsProject) is { } target)
+                openSettings.SelectNarrationSource(target.IsYouTube);
             openSettings.SelectSection(section);
             openSettings.PresentFrom(this);
             return;
@@ -2486,7 +2669,7 @@ public sealed partial class MainWindow : Window
     {
         var section = ((sender as FrameworkElement)?.Tag as string) switch
         {
-            "Projects" => 1, "Narration" => 2, "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,
+            "Projects" => 1, "Narration" => 2, "AI" or "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,
             "Storage" => 5, "Help" => 6, "About" => 7, _ => 0
         };
         await ShowSettingsSectionAsync(section);
@@ -2650,7 +2833,7 @@ public sealed partial class MainWindow : Window
                 if (developer && revision == DeveloperKeyVerification.Revision && key == Model.Settings.Get("apiKey") &&
                     events.Any(DeveloperKeyVerification.HasVerifiedCatalog))
                 {
-                    DeveloperKeyVerification.Accept(key, revision);
+                    DeveloperKeyVerification.Accept(key, revision, events.Last(DeveloperKeyVerification.HasVerifiedCatalog));
                     Model.ClearAiIssue();
                 }
                 else if (!developer && events.Any(item => item.Data.TryGetProperty("vertexModels", out _)))
@@ -2667,7 +2850,13 @@ public sealed partial class MainWindow : Window
     {
         Model.RefreshConnectivity();
         if (!ready) return;
-        UpdateApiKeyUi(); UpdateDesktopMenuStates(); UpdatePlaybackControls(); UpdateSummaryControls();
+        RefreshAnalysisProviderFields();
+        UpdateApiKeyUi();
+        UpdateBulkActionState();
+        UpdateProjectIntegrityUi();
+        UpdateDesktopMenuStates();
+        UpdatePlaybackControls();
+        UpdateSummaryControls();
     }
 
     private void UpdateEditorGenerationTooltip()
@@ -2678,10 +2867,9 @@ public sealed partial class MainWindow : Window
         if (!GenerateCurrent.IsEnabled)
         {
             reason = Model.Project?.RequiresLocalYouTubePlayback == true ? YouTubeVideo.PrivateAnalysisMessage
-                : (command is { } id ? Model.OnlineReason(id) : null) ?? (Model.IsApiKeyInvalid
-                ? "Update your Gemini API key in Settings."
-                : !Model.HasApiKey ? "Configure an AI provider in Settings."
-                : Model.AiIssueTitle ?? "Available when processing finishes.");
+                : command is { } id && !Model.CanUse(id)
+                    ? Model.OnlineReason(id) ?? "Check the selected provider, API key and model in Settings > AI."
+                    : Model.Busy ? "Available when processing finishes." : "Check the required source results.";
         }
         var label = command == null ? action : ShortcutTooltip(command, action);
         if (reason != null) label += " " + reason;
@@ -2698,8 +2886,14 @@ public sealed partial class MainWindow : Window
     {
         UpdateEditorProjectButtons();
         var hasKey = Model.HasApiKey;
-        var isInvalid = Model.IsApiKeyInvalid;
-        var canUseAi = Model.CanUseAI && Model.Idle;
+        var needsGemini = Model.Project == null
+            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) != "openai"
+            : ProviderRouting.Tasks.Any(task => !ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id));
+        var needsOpenAI = (Model.Project == null
+            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) == "openai"
+            : ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id))) &&
+                !OpenAIKeyVerification.Ready(Model.Settings.Data);
+        var isInvalid = needsGemini && Model.IsApiKeyInvalid;
         var privateYouTube = desktopEditorVisible && Model.Project?.RequiresLocalYouTubePlayback == true;
         try { Services.ShellIntegration.UpdateContextMenuState(); } catch { }
 
@@ -2711,18 +2905,18 @@ public sealed partial class MainWindow : Window
 
         if (ApiKeyWarningBar != null)
         {
-            var needsKey = !Model.Settings.HasPersonalGeminiKey;
+            var needsKey = needsOpenAI || needsGemini && !Model.Settings.HasPersonalGeminiKey;
             ApiKeyWarningBar.IsOpen = !privateYouTube && (isInvalid || needsKey);
             ApiKeyWarningBar.Severity = isInvalid ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
             ApiKeyWarningBar.Title = isInvalid ? "Gemini API key invalid" : "AI access required";
             ApiKeyWarningBar.Message = isInvalid ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
-                "Enter a Gemini API key in AI Settings.";
+                needsOpenAI ? "Verify your OpenAI key in Settings > AI." : "Verify your Gemini key in Settings > AI.";
             SetAiAccessAction(AiAccessSettingsAction, "AI Settings…", "settings", () => _ = ShowSettingsSectionAsync(3));
         }
 
         if (AiWarningBar != null)
         {
-            AiWarningBar.IsOpen = Model.AiIssueMessage != null && Model.AiProcessingBlocked && !privateYouTube;
+            AiWarningBar.IsOpen = needsGemini && Model.AiIssueMessage != null && Model.AiProcessingBlocked && !privateYouTube;
             AiWarningBar.Title = Model.AiIssueTitle ?? "Gemini AI Processing Paused";
             AiWarningBar.Message = (Model.AiIssueMessage ?? "Gemini AI processing is paused.") +
                 " Existing transcripts, descriptions, narration, and exports are unchanged.";
@@ -2739,11 +2933,24 @@ public sealed partial class MainWindow : Window
             GalleryEmptySubtitle.Text = "Import a video or add a public YouTube link to begin.";
         }
 
-        var missingKeyTooltip = Model.OnlineReason("transcribe") ?? (isInvalid
-            ? "Your Gemini API key is invalid. Enter a valid API key in Settings (Gemini API tab) to enable this feature."
-            : "Configure your Gemini API key in Settings (Gemini API tab) to enable this feature.");
+        var missingKeyTooltip = "Check your selected provider and model in Settings > AI.";
 
         var project = Model.Project;
+        var analysisWarning = "";
+        if (project is { RequiresLocalYouTubePlayback: false } && CurrentGenerationCommand is { } command &&
+            ProviderRouting.ForCommand(command).FirstOrDefault() is { } task && !Model.CanUse(command))
+            analysisWarning = ProviderRouting.OpenAI(Model.Settings.Data, project, task)
+                ? "Check OpenAI in Settings > AI." : "Check Gemini in Settings > AI.";
+        InspectorProviderWarning.Text = analysisWarning;
+        InspectorProviderWarning.Visibility = analysisWarning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        var voiceWarning = project != null && !Model.CanNarrate ? Model.CurrentNarrationEngine() switch
+        {
+            "openai" => "Check OpenAI in Settings > AI.",
+            "gemini" => "Check Gemini in Settings > AI.",
+            _ => ""
+        } : "";
+        InspectorVoiceWarning.Text = voiceWarning;
+        InspectorVoiceWarning.Visibility = voiceWarning.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         if (OverviewReviewNarrationButton != null)
         {
             OverviewReviewNarrationButton.IsEnabled = Model.Idle && project != null && project.OverviewMatchesEditingResult;
@@ -2755,14 +2962,11 @@ public sealed partial class MainWindow : Window
             ToolTipService.SetToolTip(OverviewReviewNarrationVoicesButton, "Review how many segments use each voice, which segments use a different voice, and segment timing details");
         }
 
-        void SetAiButton(Button? button, string normalTooltip = "", bool available = true, string? unavailableTooltip = null)
+        void SetAiButton(Button? button, string normalTooltip, bool available)
         {
             if (button == null) return;
-            button.IsEnabled = canUseAi && available;
-            var tooltip = !hasKey ? missingKeyTooltip
-                : !available ? (unavailableTooltip ?? normalTooltip)
-                : normalTooltip;
-            ToolTipService.SetToolTip(button, string.IsNullOrEmpty(tooltip) ? null : tooltip);
+            button.IsEnabled = Model.Idle && available;
+            ToolTipService.SetToolTip(button, available ? normalTooltip : missingKeyTooltip);
         }
 
         GenerateCurrent.IsEnabled = InspectorGenerate.IsEnabled = CurrentGenerationCommand is { } generation && CanRunDesktopCommand(generation);
@@ -2782,10 +2986,10 @@ public sealed partial class MainWindow : Window
             button.IsEnabled = CanRunDesktopCommand("synthesize-changed");
             ToolTipService.SetToolTip(button, "After audio has been generated, repair missing or changed audio while keeping current audio");
         }
-        SetAiButton(InspectorRewriteButton, "Rewrite description text to fit available gap duration");
-        SetAiButton(PrepareAnalysisButton, "Upload and prepare video on Gemini File API for full multimodal analysis");
-        SetAiButton(RefreshAnalysisButton, "Refresh Gemini video analysis availability status");
-        SetAiButton(OcrFrameButton, "Read on-screen text from current video frame using Gemini vision");
+        SetAiButton(InspectorRewriteButton, "Rewrite description text to fit available gap duration", Model.CanUseTextAI);
+        SetAiButton(PrepareAnalysisButton, "Upload and prepare video on Gemini File API for full multimodal analysis", Model.CanUseGeminiFiles);
+        SetAiButton(RefreshAnalysisButton, "Refresh Gemini video analysis availability status", Model.CanUseGeminiFiles);
+        SetAiButton(OcrFrameButton, "Read on-screen text from the current video frame", Model.CanUse("capture-frame"));
         InspectorExportButton.IsEnabled = Model.Idle && Model.Project != null;
         SetShortcutTooltip(InspectorExportButton, "export", "Open export dialog to produce video, audio, or caption outputs");
 

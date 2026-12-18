@@ -24,10 +24,17 @@ class InspectorFooter(unittest.TestCase):
         self.assertNotIn('TopOpenFolderButton', self.names)
         toggle = self.names['TopInspectorToggle']
         self.assertEqual(toggle.get('Tag'), 'show-inspector')
-        self.assertEqual(toggle.get('Click'), 'TopInspectorToggle_Click')
+        self.assertTrue(toggle.tag.endswith('}ToggleButton'))
+        self.assertEqual(toggle.get('Checked'), 'PanelVisibilityToggle_Changed')
+        self.assertEqual(toggle.get('Unchecked'), 'PanelVisibilityToggle_Changed')
+        actions_source = XAML.with_name('MainWindow.Commands.cs').read_text(encoding='utf-8')
+        handler = actions_source.split('void PanelVisibilityToggle_Changed(', 1)[1].split('\n    }', 1)[0]
+        self.assertIn('button.IsChecked == true', handler)
+        self.assertIn('RunDesktopCommandAsync(projects ? "show-projects" : "show-inspector")', handler)
+        self.assertIn('finally { SyncPanelVisibilityToggles(); }', handler)
         self.assertEqual(toggle.get('AutomationProperties.AutomationId'), 'show-inspector')
         actions = next(parent for parent in self.tree.iter() if toggle in list(parent))
-        self.assertEqual(actions.get('Grid.Column'), '2')
+        self.assertEqual(actions.get('Grid.Column'), '1')
         self.assertEqual(actions.get('HorizontalAlignment'), 'Right')
 
     def test_inspector_footer_keeps_folder_and_configuration_actions(self):

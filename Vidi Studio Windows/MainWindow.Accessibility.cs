@@ -61,14 +61,31 @@ public sealed partial class MainWindow
                 : new[] { ProjectMenu(project) };
             foreach (var context in contexts)
             {
-                context.ShowAt(Root); await Task.Delay(150);
-                VerifyKeys(context.Items);
-                if (!Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled)
-                    throw new InvalidOperationException("Context menu did not display native access-key tips.");
-                foreach (var item in context.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible))
-                    if (string.IsNullOrWhiteSpace(FrameworkElementAutomationPeer.CreatePeerForElement(item)?.GetAccessKey()))
-                        throw new InvalidOperationException("Context action does not expose its access key to UIA: " + item.Text);
-                context.Hide(); Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+                // Wait for this popup and its dispatcher work. The previous popup can
+                // otherwise close after the next one has requested native key tips.
+                var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                void ObserveOpen(object? _, object __) => opened.TrySetResult();
+                context.Opened += ObserveOpen;
+                try
+                {
+                    context.ShowAt(Root);
+                    await opened.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                    VerifyKeys(context.Items);
+                    for (var attempt = 0; attempt < 100 && context.IsOpen &&
+                         !Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled; attempt++)
+                        await Task.Delay(30);
+                    if (!context.IsOpen || !Microsoft.UI.Xaml.Input.AccessKeyManager.IsDisplayModeEnabled)
+                        throw new InvalidOperationException("Context menu did not display native access-key tips.");
+                    foreach (var item in context.Items.OfType<MenuFlyoutItem>().Where(item => item.Visibility == Visibility.Visible))
+                        if (string.IsNullOrWhiteSpace(FrameworkElementAutomationPeer.CreatePeerForElement(item)?.GetAccessKey()))
+                            throw new InvalidOperationException("Context action does not expose its access key to UIA: " + item.Text);
+                }
+                finally
+                {
+                    context.Opened -= ObserveOpen;
+                    await WaitForMenuCloseAsync(context);
+                    Microsoft.UI.Xaml.Input.AccessKeyManager.ExitDisplayMode();
+                }
             }
         }
     }
@@ -115,7 +132,9 @@ public sealed partial class MainWindow
         {
             var settingsPanel = BuildLanguageResultsPanel(project, settingsContext: true, editingSettings: editing);
             if (settingsPanel.Children.OfType<Button>().Any(button => button.Content as string == "Keep All Sections in Sync") ||
-                settingsPanel.Children.OfType<ComboBox>().Any(picker => picker.Header?.ToString()?.EndsWith(" Generation Language") == true))
+                settingsPanel.Children.OfType<ComboBox>().Any(picker =>
+                    picker.Header?.ToString()?.EndsWith("Project Language") == true ||
+                    picker.Header?.ToString()?.EndsWith(" Generation Language") == true))
                 throw new InvalidOperationException("Project Settings must share the same single language.");
         }
         ShowGallery_Click(this, new RoutedEventArgs());
@@ -284,6 +303,7 @@ public sealed partial class MainWindow
         if (!GetTooltipTestCursor(out var original)) throw new InvalidOperationException("Cannot read the Windows test pointer.");
         var window = WinRT.Interop.WindowNative.GetWindowHandle(this);
         var originalPosition = AppWindow.Position;
+        var hoverSize = AppWindow.Size;
         var originalPreview = PreviewPanel.Visibility == Visibility.Visible;
         var workArea = Microsoft.UI.Windowing.DisplayArea.GetFromWindowId(AppWindow.Id, Microsoft.UI.Windowing.DisplayAreaFallback.Primary).WorkArea;
         TooltipTestPoint Hover(FrameworkElement element)
@@ -300,11 +320,13 @@ public sealed partial class MainWindow
 
         try
         {
+            // The preceding layout matrix can leave a scaled window extending behind
+            // the taskbar. Keep the native hover targets within the working display.
+            AppWindow.Resize(new Windows.Graphics.SizeInt32(Math.Min(hoverSize.Width, workArea.Width - 32),
+                Math.Min(hoverSize.Height, workArea.Height - 32)));
             AppWindow.Move(new Windows.Graphics.PointInt32(workArea.X + 16, workArea.Y + 16));
             ApplyPreviewVisibility(false);
-            Activate();
-            FocusTooltipTestWindow(window);
-            await Task.Delay(300);
+            await WaitForSmokeEditorFocusAsync();
             Root.UpdateLayout();
             var controls = new[]
             {
@@ -342,6 +364,7 @@ public sealed partial class MainWindow
         finally
         {
             ApplyPreviewVisibility(originalPreview);
+            AppWindow.Resize(hoverSize);
             AppWindow.Move(originalPosition);
             MoveTooltipTestCursor(original.X, original.Y);
         }
@@ -393,9 +416,9 @@ public sealed partial class MainWindow
                         }
                         if (index == 4)
                         {
-                            var panels = new[] { OverviewProjectDetails, OverviewTranscript, OverviewSummary, OverviewStatistics, OriginStatistics };
-                            var groups = new[] { OverviewProjectGroup, OverviewTranscriptGroup, OverviewSummaryGroup, OverviewDescriptionGroup, OverviewOriginGroup };
-                            var names = new[] { "Project details", "Transcript", "Summary", "Audio description details", "Description origins" };
+                            var panels = new[] { OverviewProjectDetails, OverviewTranscript, OverviewSummary, OverviewProcessingRows, OverviewStatistics, OriginStatistics };
+                            var groups = new[] { OverviewProjectGroup, OverviewTranscriptGroup, OverviewSummaryGroup, OverviewProcessingGroup, OverviewDescriptionGroup, OverviewOriginGroup };
+                            var names = new[] { "Project details", "Transcript", "Summary", "Saved processing by task", "Audio description details", "Description origins" };
                             for (int i = 0; i < panels.Length; i++)
                             {
                                 if (FrameworkElementAutomationPeer.CreatePeerForElement(groups[i])?.GetName() != names[i] || panels[i].ActualWidth <= 0 ||
@@ -578,6 +601,34 @@ public sealed partial class MainWindow
             }
         }
         finally { Section.SelectedIndex = previous; RenderSection(); RefreshLanguagePanel(); }
+    }
+
+    internal async Task VerifyGalleryProjectSourcesForSmokeTestAsync(string name, (string Folder, string Source)[] expected)
+    {
+        var wasGrid = GalleryGrid.Visibility == Visibility.Visible;
+        try
+        {
+            foreach (var grid in new[] { true, false })
+            {
+                if ((GalleryGrid.Visibility == Visibility.Visible) != grid) GalleryLayout_Click(this, new RoutedEventArgs());
+                ListViewBase list = grid ? GalleryGrid : GalleryList;
+                foreach (var (folder, source) in expected)
+                {
+                    var project = Model.Projects.Single(item => string.Equals(item.Folder, folder, StringComparison.OrdinalIgnoreCase));
+                    list.ScrollIntoView(project);
+                    await Task.Delay(150);
+                    Root.UpdateLayout();
+                    if (list.ContainerFromItem(project) is not FrameworkElement container ||
+                        FrameworkElementAutomationPeer.CreatePeerForElement(container)?.GetName()?.StartsWith(
+                            $"{name}, {source}, ", StringComparison.Ordinal) != true)
+                        throw new InvalidOperationException($"The gallery {(grid ? "grid" : "list")} must expose the {source} source to UI Automation.");
+                }
+            }
+        }
+        finally
+        {
+            if ((GalleryGrid.Visibility == Visibility.Visible) != wasGrid) GalleryLayout_Click(this, new RoutedEventArgs());
+        }
     }
 
     private async Task VerifyAccessibleMediaForSmokeTestAsync()

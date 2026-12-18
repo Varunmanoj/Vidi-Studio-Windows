@@ -49,14 +49,52 @@ class ImportDecisions(unittest.TestCase):
                         *extra, str(target)], check=True, capture_output=True)
         return target
 
+    def test_youtube_manual_imports_without_provider_keys(self):
+        config = self.root / 'settings.json'
+        config.write_text(json.dumps({'localAIProvider': 'openai'}), encoding='utf-8')
+        project = json.loads(self.manifest.read_text(encoding='utf-8'))
+        project.update(cues=[], summary='', duration=2)
+        self.manifest.write_text(json.dumps(project), encoding='utf-8')
+        transcript = self.root / 'speech.srt'
+        transcript.write_text('1\n00:00:00,000 --> 00:00:00,800\nHello\n', encoding='utf-8')
+        summary = self.root / 'summary.md'
+        summary.write_text('A short greeting.', encoding='utf-8')
+        descriptions = self.root / 'descriptions.srt'
+        descriptions.write_text('1\n00:00:01,000 --> 00:00:01,900\nA wave.\n', encoding='utf-8')
+        audio = self.media(self.root / 'narration.wav', 'sine=frequency=440')
+        env = dict(os.environ, VIDISTUDIO_CONFIG=str(config), VIDISTUDIO_API_KEY='', VIDISTUDIO_OPENAI_API_KEY='')
+        for action, path in [('import-transcript', transcript), ('import-summary', summary),
+                             ('import-ad-transcript', descriptions), ('import-ad-audio', audio)]:
+            result = subprocess.run([*ENGINE, action, '--project', str(self.folder), '--input', str(path)],
+                                    env=env, capture_output=True, encoding='utf-8', timeout=60)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        saved = json.loads(self.manifest.read_text(encoding='utf-8'))
+        self.assertEqual(saved['sourceType'], 'youtube')
+        self.assertEqual(saved['transcript'][0]['text'], 'Hello')
+        self.assertEqual(saved['summary'], 'A short greeting.')
+        self.assertEqual(saved['cues'][0]['text'], 'A wave.')
+        self.assertTrue((self.folder / saved['importedAudioDescription']['path']).is_file())
+
+        # Starting at any stage must require Gemini even with a local OpenAI default.
+        for action, flags in [('analyze', ['--start-stage', stage]) for stage in
+                              ('transcribe', 'generate-summary', 'generate-ad-cues')] + [('regenerate-all', [])]:
+            with self.subTest(action=action, flags=flags):
+                denied = subprocess.run([*ENGINE, action, '--project', str(self.folder), *flags],
+                                        env=env, capture_output=True, encoding='utf-8', timeout=60)
+                self.assertNotEqual(denied.returncode, 0)
+                self.assertIn('Verify the Gemini API key', denied.stdout, denied.stderr)
+                after = json.loads(self.manifest.read_text(encoding='utf-8'))
+                for field in ('transcript', 'summary', 'cues', 'importedAudioDescription'):
+                    self.assertEqual(after[field], saved[field], field)
+
     def test_partial_youtube_captions_and_scope_of_confirmation(self):
         captions = self.root / 'captions.srt'
         good = '1\n00:00:00,000 --> 00:00:01,500\nKeep this\n'
         invalid = '\n2\n00:00:05,000 --> 00:00:06,000\nBeyond video\n'
         captions.write_text(good + invalid, encoding='utf-8')
-        provenance = self.root / 'captions.json'
-        provenance.write_text(json.dumps(dict(videoID='dQw4w9WgXcQ', language='en')), encoding='utf-8')
-        args = ('--input', captions, '--caption-provenance', provenance)
+        # Import a local subtitle file on a YouTube project. The retired
+        # remote caption command must never override its actual source.
+        args = ('--input', captions)
         warning = self.warning('import-transcript', *args)
         old_token = warning['token']
         self.assertIn('1 usable row(s)', warning['message'])
@@ -66,7 +104,12 @@ class ImportDecisions(unittest.TestCase):
         self.run_cli('import-transcript', *args, '--accept-import-warning', changed['token'])
         project = json.loads(self.manifest.read_text(encoding='utf-8'))
         self.assertEqual([row['text'] for row in project['transcript']], ['Changed since review'])
-        self.assertEqual(project['youtubeCaptionSource']['language'], 'en')
+        self.assertNotIn('youtubeCaptionSource', project)
+        self.assertEqual(project['transcriptAudioSource']['origin'], 'text')
+        self.assertEqual(project['transcriptAudioSource']['sourceName'], captions.name)
+        saved = next(r for r in project['languageResults'] if r['kind'] == 'transcript')
+        self.assertEqual(saved['aiProcessing']['text']['provider'], 'imported')
+        self.assertEqual(saved['payload']['transcript'][0]['origin'], 'imported')
         self.assertEqual(project['lastImportReport']['rowsOmittedAfterVideo'], 1)
 
     def test_ad_track_and_segment_narration_can_continue_with_known_outcomes(self):

@@ -31,8 +31,8 @@ public sealed partial class MainWindow
     private bool desktopPlaybackWasStarted;
     private static readonly (string Title, string[] Commands)[] ShortcutReferenceGroups =
     {
-        ("Projects and Windows", new[] { "new-project", "open-project", "youtube-open-browser", "settings", "project-settings", "close-window", "help" }),
-        ("Editor Navigation", new[] { "focus-search", "show-projects", "show-inspector", "project-list", "project-grid", "transcript", "summary", "descriptions", "ad-transcript", "ad-overview" }),
+        ("Projects and Windows", new[] { "new-project", "open-project", "youtube-open-browser", "settings", "project-settings", "ai-provider-settings", "narration-settings", "close-window", "help" }),
+        ("Editor Navigation", new[] { "focus-search", "show-projects", "show-inspector", "show-processing-history", "project-list", "project-grid", "transcript", "summary", "descriptions", "ad-transcript", "ad-overview" }),
         ("Video Playback", new[] { "preview", "fullscreen", "play", "stop", "back", "forward", "jump-to-time", "narration" }),
         ("Transcript Overlay", new[] { "caption-cycle", "caption-off", "caption-transcript", "caption-ad-transcript" }),
         ("Summary Reading", new[] { "summary-play", "summary-pause", "summary-stop", "summary-previous-sentence", "summary-next-sentence", "summary-previous-paragraph", "summary-next-paragraph", "summary-zoom-in", "summary-zoom-out", "summary-zoom-reset" }),
@@ -162,6 +162,8 @@ public sealed partial class MainWindow
                 Submenu("Editor Sections", Command("transcript"), Command("summary"), Command("descriptions"), Command("ad-transcript"), Command("ad-overview")), Separator(),
                 ProjectLanguageMenu(), Separator(), SavedResultsMenu(), Separator(),
                 Command("preview"),
+                Submenu("Transcript Overlay", Command("caption-cycle"), Separator(),
+                    Command("caption-off"), Command("caption-transcript"), Command("caption-ad-transcript")),
                 Submenu("Video Player", Command("play-original-video"), Command("play-smaller-ai-copy"), Separator(), Command("regenerate-ai-copy"), Command("use-youtube-player"), Command("use-local-video-player"), Separator(), Command("choose-playback-video"), Command("remove-playback-video")),
                 Command("fullscreen"),
                 Command("toggle-timeline"), Command("toggle-thumbnail-images"),
@@ -187,6 +189,7 @@ public sealed partial class MainWindow
                 Submenu("Segments", Command("segment-edit-mode"), Command("add"), Separator(), Command("reanalyze-selection"),
                     Command("segment-select-all"), Command("segment-deselect-all"), Command("segment-edit-selected"), Command("segment-delete-selected"), Separator(),
                     Command("follow"), Command("undo"), Command("redo")),
+                Submenu("AI Processing", Command("ai-provider-settings"), Command("narration-settings"), Command("show-processing-history")),
                 Submenu("Analysis", Command("analyze"), Separator(), Command("prepare-video"), Command("transcribe"), Command("generate-summary"), Command("generate-ad-cues", libraryOnly: true)),
                 Submenu("YouTube", Command("youtube-details"), Command("youtube-refresh")),
                 Submenu("Narration",
@@ -216,7 +219,7 @@ public sealed partial class MainWindow
         GalleryList.SelectionChanged += (_, _) => UpdateDesktopMenuStates();
         ProjectList.SelectionChanged += (_, _) => { UpdateDesktopMenuStates(); UpdateEditorProjectButtons(); };
         ProjectGrid.SelectionChanged += (_, _) => { UpdateDesktopMenuStates(); UpdateEditorProjectButtons(); };
-        Segments.SelectionChanged += (_, _) => { UpdateDesktopMenuStates(); UpdateBulkActionState(); };
+        Segments.SelectionChanged += (_, _) => { UpdateDesktopMenuStates(); UpdateBulkActionState(); RefreshSelectedProcessingHistory(announce: true); };
         Narration.Toggled += (_, _) => UpdateDesktopMenuStates();
         Follow.Toggled += (_, _) => UpdateDesktopMenuStates();
         InitializeMenuAccessKeys();
@@ -291,6 +294,9 @@ public sealed partial class MainWindow
         ["help"] = (VirtualKey.F1, VirtualKeyModifiers.None, "F1"),
         ["preview"] = (VirtualKey.V, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "Ctrl+Shift+V"),
         ["show-projects"] = (VirtualKey.B, VirtualKeyModifiers.Control, "Ctrl+B"),
+        ["ai-provider-settings"] = (VirtualKey.P, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+P"),
+        ["narration-settings"] = (VirtualKey.V, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+V"),
+        ["show-processing-history"] = (VirtualKey.H, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+H"),
         ["show-inspector"] = (VirtualKey.B, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, "Ctrl+Shift+B"),
         ["project-list"] = (VirtualKey.Number1, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+1"),
         ["project-grid"] = (VirtualKey.Number2, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu, "Ctrl+Alt+2"),
@@ -565,6 +571,8 @@ public sealed partial class MainWindow
                 if (item.Text != title) item.Text = title;
                 var nextIcon = DesktopCommandIcon(id);
                 if (!SameMenuIcon(item.Icon, nextIcon)) item.Icon = nextIcon;
+                if (id is "caption-off" or "caption-transcript" or "caption-ad-transcript")
+                    AutomationProperties.SetItemStatus(item, (nextIcon as FontIcon)?.Glyph == "\uE73E" ? "Selected" : "");
                 var enabled = CanRunDesktopCommand(id);
                 if (item.IsEnabled != enabled) item.IsEnabled = enabled;
                 if (item is ToggleMenuFlyoutItem choice)
@@ -632,6 +640,11 @@ public sealed partial class MainWindow
                 ? (name is "Filter Projects by Source" or "Sort Projects" ? Visibility.Collapsed : Visibility.Visible)
                 : (name is "Filter Projects by Source" or "Sort Projects" or "Analysis" ? Visibility.Visible : Visibility.Collapsed);
             if (name is "Filter Projects by Source" or "Sort Projects") group.IsEnabled = !desktopEditorVisible;
+            if (name == "AI Processing")
+            {
+                group.Visibility = Visibility.Visible;
+                group.IsEnabled = CanRunDesktopCommand("ai-provider-settings");
+            }
             if (name == "Analysis" && !desktopEditorVisible) group.IsEnabled = SelectedGalleryProject() != null && Model.Idle;
             if (name == "Summary Reading") {
                 group.Visibility = desktopEditorVisible && Section.SelectedIndex == 1 && !summaryEditMode ? Visibility.Visible : Visibility.Collapsed;
@@ -668,6 +681,11 @@ public sealed partial class MainWindow
                 foreach (var group in menu.Items.OfType<MenuFlyoutSubItem>().Where(g => g.Tag as string is "project-language" or "saved-results"))
                     group.Visibility = Visibility.Visible;
             }
+            if (menu.Title == "View" && Section.SelectedIndex != 0)
+            {
+                var overlay = menu.Items.OfType<MenuFlyoutSubItem>().Single(item => item.Text.StartsWith("Transcript Overlay:", StringComparison.Ordinal));
+                overlay.Visibility = Visibility.Collapsed;
+            }
             NormalizeMenuSeparators(menu.Items);
             AssignMenuAccessKeys(menu.Items);
         }
@@ -692,6 +710,7 @@ public sealed partial class MainWindow
         if (desktopEditorVisible) return !id.StartsWith("projects-", StringComparison.Ordinal) && id != "open-selected-project" && EditorCommandVisible(id);
         return id is "new-project" or "open-project"
             or "export" or "delete-project" or "delete-content" or "remove-from-list" or "settings" or "project-settings"
+            or "ai-provider-settings" or "narration-settings"
             or "close-window" or "help" or "website" or "about" or "project-list" or "project-grid" or "open-selected-project" or "open-gallery-window" or "generate-ad-cues"
             or "analyze" or "prepare-video" or "transcribe" or "generate-summary" or "show-in-finder" or "open-configuration"
             or "rename-project" or "trash-project" || id.StartsWith("projects-", StringComparison.Ordinal);
@@ -778,11 +797,11 @@ public sealed partial class MainWindow
             "generate-summary" or "import-summary" or "delete-summary" => Section.SelectedIndex == 1,
             "generate-ad-cues" or "import-descriptions" or "delete-descriptions" => Section.SelectedIndex == 2,
             "synthesize-tts" or "synthesize-changed" or "review-narration-issues" or "review-narration-voices" or "delete-narration" => Section.SelectedIndex is 2 or 3 or 4,
-            "import-ad-audio" or "narration" or "caption-ad-transcript" => Section.SelectedIndex is 2 or 3,
+            "import-ad-audio" or "narration" => Section.SelectedIndex is 2 or 3,
             "add" or "reanalyze-selection" or "undo" or "redo" => Section.SelectedIndex is 0 or 2,
             "segment-select-all" or "segment-deselect-all" or "segment-edit-selected" or "segment-delete-selected" or "follow"
                 or "filter-segments" or "clear-segment-filter" or "sort-segments" or "clear-segment-sort" or "sort-start" or "sort-duration-asc" or "sort-duration-desc" or "sort-origin"
-                or "caption-cycle" or "caption-off" or "caption-transcript" => Section.SelectedIndex is 0 or 2 or 3,
+                or "caption-cycle" or "caption-off" or "caption-transcript" or "caption-ad-transcript" => Section.SelectedIndex is 0 or 2 or 3,
             "copy-to" or "segment-edit-mode" => Section.SelectedIndex is 0 or 1 or 2 or 3,
             "delete-current" => Section.SelectedIndex is 0 or 1 or 2,
             "youtube-details" or "youtube-refresh" => Model.Project?.IsYouTube == true,
@@ -838,7 +857,7 @@ public sealed partial class MainWindow
             "segment-one-play" => VideoTransportAvailable && Model.Project is { } playbackProject &&
                 (!playbackProject.UsesYouTubePlayer || ConnectivityService.Shared.Available(OnlineService.YouTube)),
             "segment-one-skip" => VideoTransportAvailable && (Model.Project?.UsesYouTubePlayer != true || ConnectivityService.Shared.Available(OnlineService.YouTube)),
-            "segment-one-reanalyze" => Model.CanUseAI,
+            "segment-one-reanalyze" => Model.CanUse(segment.IsDescription ? "reanalyze-segment" : "reanalyze-transcript-segment"),
             "segment-one-rewrite" => Model.CanUseTextAI,
             "segment-one-synthesize" => Model.CanNarrate,
             "segment-one-preview" => segment.AudioReady || ReferenceEquals(previewingSegment, segment),
@@ -859,7 +878,7 @@ public sealed partial class MainWindow
             "segment-one-preview" => segment != null && ReferenceEquals(previewingSegment, segment) ? (segmentPreviewPaused ? "Resume Narration" : "Pause Narration") : "Play Narration",
             "segment-one-preview-stop" => "Stop Narration",
             "segment-one-synthesize" => segment?.Audio != null ? "Regenerate Segment Narration" : "Synthesize This Segment",
-            "segment-one-rewrite" => "Rewrite to Fit", "segment-one-import-audio" => "Import Narration Audio…",
+            "segment-one-rewrite" => "Rewrite to Fit", "segment-one-import-audio" => "Import Segment Audio…",
             "segment-one-delete-audio" => "Delete Segment Audio…", "segment-one-reanalyze" => "Re-Analyze This Segment…",
             "segment-one-delete" => "Delete Segment…", _ => id
         };
@@ -915,6 +934,8 @@ public sealed partial class MainWindow
         // App information stays reachable while an editor is preparing or processing.
         // Each window has its own model; the gallery's idle state must not determine access.
         if (id is "settings" or "help" or "about") return true;
+        if (id is "ai-provider-settings" or "narration-settings") return true;
+        if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null;
         if (!Model.Idle) return false;
         if (id == "project-settings") return ProjectManagementTarget() is { IntegrityPlaceholder: false } settingsProject && settingsProject.Integrity?.ManifestUnreadable != true && settingsProject.Integrity?.FolderMissing != true;
         if (OnlineRequirements.Services(id, ProjectManagementTarget(), Model.Settings).Any(service => ConnectivityService.Shared.Reason(service) != null)) return false;
@@ -925,8 +946,8 @@ public sealed partial class MainWindow
             if (selected.IntegrityPlaceholder || selected.Integrity?.ManifestUnreadable == true || selected.Integrity?.FolderMissing == true) return false;
             return id switch {
                 "delete-content" => selected.SavedResults.Count > 0 || selected.Exports.Count > 0 || selected.Thumbnails.Count > 0 || selected.Cues.Count > 0 || selected.HasTranscript || selected.HasSummary || (selected.IsYouTube && (selected.OriginalAudio != null || selected.YouTubePlaybackVideo != null)),
-                "analyze" or "transcribe" or "generate-summary" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected),
-                "generate-ad-cues" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected) && selected.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && selected.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
+                "analyze" or "transcribe" or "generate-summary" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected, id),
+                "generate-ad-cues" => !selected.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(selected, id) && selected.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && selected.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
                 "prepare-video" => !selected.IsYouTube || ConnectivityService.Shared.Available(OnlineService.YouTube),
                 _ => true
             };
@@ -946,7 +967,8 @@ public sealed partial class MainWindow
         var timed = Section.SelectedIndex is 0 or 2 or 3;
         var hasTranscript = p.HasTranscript || ExtraFlag(p, "transcriptGenerated");
         var canDescribe = p.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && p.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved");
-        var ai = Model.CanUseAI;
+        var ai = Model.CanUse(id == "reanalyze-selection"
+            ? Section.SelectedIndex == 0 ? "reanalyze-transcript-segment" : "reanalyze-segment" : id);
         var tts = Model.CanNarrate;
         switch (id)
         {
@@ -966,7 +988,7 @@ public sealed partial class MainWindow
             case "reveal-ai-copy-file": return p.AnalysisCopy is { } copy && ProjectVideoFile(p, copy.Path, isCopy: true) != null;
             case "play-original-video": return Model.Idle && p.AnalysisCopy != null && p.HasLocalSource;
             case "play-smaller-ai-copy": return Model.Idle && p.HasAnalysisCopyFile;
-            case "regenerate-ai-copy": return Model.Idle && p.CanManageAnalysisCopy && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;
+            case "regenerate-ai-copy": return Model.Idle && ShowAnalysisCopyAction(p) && OriginalExceedsAnalysisCopyLimit(p) && !summaryEditMode;
             case "use-youtube-player": case "use-local-video-player": return p.CanChooseYouTubePlayer && CanChangeYouTubePlayback(p);
             case "choose-playback-video": return CanChooseYouTubePlaybackVideo(p);
             case "remove-playback-video": return p.YouTubePlaybackVideo != null && CanChangeYouTubePlayback(p);
@@ -1092,6 +1114,9 @@ public sealed partial class MainWindow
             "delete-descriptions" => "Delete Descriptions…",
             "delete-current" => Section.SelectedIndex switch { 0 => "Delete Transcript…", 1 => "Delete Summary…", 2 => "Delete Descriptions…", _ => "Delete Current Page…" },
             "project-settings" => "Open Project Settings…",
+            "ai-provider-settings" => "AI Provider Settings…",
+            "narration-settings" => "Narration Settings…",
+            "show-processing-history" => "Show Processing History",
             "youtube-details" => "Video Details…", "youtube-refresh" => "Refresh YouTube Details", "youtube-open-browser" => "Open in YouTube",
             "import-transcript" => "Import Transcript…", "import-summary" => "Import Summary…",
             "import-descriptions" => "Import Descriptions…", "import-assets" => "Import Existing Assets…",
@@ -1131,7 +1156,7 @@ public sealed partial class MainWindow
         if (id.StartsWith("segment-one-", StringComparison.Ordinal)) return Views.MenuIcons.Create(id switch {
             "segment-one-edit" => "Edit segment", "segment-one-play" => "Play from segment", "segment-one-skip" => "Skip to segment",
             "segment-one-preview" => "Preview narration", "segment-one-preview-stop" => "Pause", "segment-one-synthesize" => "Synthesize this segment", "segment-one-rewrite" => "Rewrite description to fit",
-            "segment-one-import-audio" => "Import narration audio…", "segment-one-delete-audio" => "Delete narration", "segment-one-reanalyze" => "Re-Analyze this segment",
+            "segment-one-import-audio" => "Import Segment Audio…", "segment-one-delete-audio" => "Delete narration", "segment-one-reanalyze" => "Re-Analyze this segment",
             _ => "Delete segment"
         });
 
@@ -1166,6 +1191,8 @@ public sealed partial class MainWindow
             "focus-search" => "Search", "clear-search" => "Clear Search", "open-search-result" => "Open Result",
             "toggle-thumbnail-images" => "Show / hide thumbnail images",
             "show-projects" => "Show / hide projects", "show-inspector" => "Show / hide inspector",
+            "AI Processing" => "AI Processing", "ai-provider-settings" => "AI Provider Settings…",
+            "narration-settings" => "Narration Settings…", "show-processing-history" => "Show Processing History",
             "project-list" => "Project list", "project-grid" => "List / Grid projects",
             "youtube-refresh" => "Refresh video details",
             "youtube-details" => "Video Details…", "youtube-open-browser" => "Open in YouTube",
@@ -1292,6 +1319,9 @@ public sealed partial class MainWindow
             case "delete-content": await ShowLanguageDeletionAsync(); break;
             case "export": Export_Click(this, e); break;
             case "settings": Settings_Click(this, e); break;
+            case "ai-provider-settings": await ShowSettingsSectionAsync(3); break;
+            case "narration-settings": await ShowSettingsSectionAsync(2, ProjectManagementTarget()); break;
+            case "show-processing-history": ShowProcessingHistory(); break;
             case "project-settings": if (ProjectManagementTarget() is { } settingsProject) await ShowSettingsSectionAsync(1, settingsProject); break;
             case "help": HelpSettings_Click(this, e); break;
             case "website": await Launcher.LaunchUriAsync(new Uri("https://vidistudio.varunmanojkumar.in/")); break;
@@ -1440,7 +1470,10 @@ public sealed partial class MainWindow
 
     private void SetCaptionMode(string mode)
     {
-        Model.Settings.Set("captionDisplayMode", mode); Model.Settings.Save(); UpdateCaptions();
+        Model.Settings.Set("captionDisplayMode", mode);
+        UpdateCaptions();
+        UpdateDesktopMenuStates();
+        Model.Settings.Save();
     }
     private void SetProjectLayout(bool grid)
     {

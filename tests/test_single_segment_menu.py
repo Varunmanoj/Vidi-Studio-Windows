@@ -19,14 +19,18 @@ class SingleSegmentMenu(unittest.TestCase):
         methods += ''.join(declaration(player_source, marker) for marker in ('    private void ToggleSegmentPreviewPause(', '    private void ClearSegmentPreview(', '    private void StopSegmentPreview('))
         harness = '''using System; using System.Linq; using System.Collections.Generic; using Segment=Models.Segment;
 namespace Models { class Segment { public string Id = "same-id"; public bool IsDescription, AudioReady, IsPreviewing, PreviewPaused; public string? Audio; }
-class Project { public bool IsYouTube; public List<Segment> Cues = new(), Transcript = new(); } }
+class Project { public bool IsYouTube; public bool UsesYouTubePlayer => IsYouTube; public List<Segment> Cues = new(), Transcript = new(); } }
 enum OnlineService { YouTube }
 class ConnectivityService { public static ConnectivityService Shared = new(); public bool Available(OnlineService s) => true; }
-class ModelState { public Models.Project? Project = new(); public bool Idle = true, CanUseAI = true, CanNarrate = true; public string Engine = "local"; public string CurrentNarrationEngine() => Engine; }
+class ModelState {
+ public bool CanUseTextAI => CanUseAI;
+ public bool TranscriptAllowed = true;
+ public bool CanUse(string command) => CanUseAI && command=="reanalyze-transcript-segment" && TranscriptAllowed;
+ public Models.Project? Project = new(); public bool Idle = true, CanUseAI = true, CanNarrate = true; public string Engine = "local"; public string CurrentNarrationEngine() => Engine; }
 class Picker { public int SelectedIndex; }
 class Rows { public List<object> SelectedItems = new(), Items = new(); }
 class Speech { public int Plays, Pauses; public object? Source; public void Play() { Plays++; } public void Pause() { Pauses++; } }
-class Check { Speech speech = new(); Models.Segment? previewingSegment; bool segmentPreviewPaused; void UpdateDesktopMenuStates() {}
+class Check { bool VideoTransportAvailable = true; Speech speech = new(); Models.Segment? previewingSegment; bool segmentPreviewPaused; void UpdateDesktopMenuStates() {}
 ModelState Model = new(); Picker Section = new(); Rows Segments = new();
 bool desktopEditorVisible = true, validationShowcaseActive, windowClosed, editMode;
 ''' + methods + '''
@@ -48,6 +52,10 @@ static void Main() {
  }
  }}}
  c.Section.SelectedIndex=3;c.editMode=true;c.Segments.SelectedItems.Clear();c.Segments.SelectedItems.Add(description);
+ c.Model.TranscriptAllowed = false;
+ if(c.CanRunRowCommand("segment-one-reanalyze",transcript))throw new Exception("Combined tab must use the transcript provider");
+ c.Model.TranscriptAllowed = true;
+ if(!c.CanRunRowCommand("segment-one-reanalyze",transcript))throw new Exception("Description settings must not block transcript reanalysis");
  c.Model.CanUseAI=false;c.Model.CanNarrate=false;c.Model.Engine="gemini";description.Audio=null;description.AudioReady=false;
  foreach(var action in new[]{"segment-one-rewrite","segment-one-synthesize","segment-one-delete-audio","segment-one-preview"})if(c.CanRunSingleSegmentCommand(action))throw new Exception("prerequisite");
  c.previewingSegment=description;description.IsPreviewing=true;

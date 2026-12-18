@@ -12,6 +12,12 @@ from pathlib import Path
 def options():
     return json.loads(Path(__file__).with_name('ai-defaults.json').read_text())['outputLanguageOptions']
 
+@lru_cache(maxsize=1)
+def openai_codes():
+    """Vidi Studio's curated output choices for the OpenAI workflow."""
+    defaults = json.loads(Path(__file__).with_name('ai-defaults.json').read_text())
+    return frozenset(defaults['openAIOutputLanguageCodes'])
+
 def selected(cfg, stage):
     stage = {'youtube_transcript': 'transcript', 'text_rewrite': 'audio_descriptions'}.get(stage, stage)
     if stage not in ('transcript', 'summary', 'audio_descriptions'):
@@ -19,7 +25,7 @@ def selected(cfg, stage):
     saved = cfg.get('outputLanguages') or {}
     code = saved.get(stage, 'auto') if isinstance(saved, dict) else 'auto'
     if code != 'auto' and code not in options():
-        raise ValueError('Choose a supported output language or Auto in Settings > Gemini.')
+        raise ValueError('Choose a supported output language or Auto in Settings > AI.')
     return code
 
 def instruction(cfg, stage):

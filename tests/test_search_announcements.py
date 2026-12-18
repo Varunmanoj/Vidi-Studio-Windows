@@ -2,11 +2,13 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import MAC, declaration
 
 
 class SearchAnnouncements(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_native_announcement_debounce_clear_and_cancellation(self):
         source = (MAC / 'VidiStudio/ProjectSearchResultsView.swift').read_text()
         scheduler = declaration(source, 'final class SearchAnnouncementDebouncer')

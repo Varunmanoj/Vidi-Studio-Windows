@@ -5,6 +5,11 @@ import signal
 import queue
 import threading
 import network_activity
+import openai_adapter
+import openai_media
+import openai_voice
+import provider_policy
+import model_catalog
 import sarvam_tts
 import elevenlabs_tts
 import gemini_voices
@@ -67,7 +72,31 @@ def config_path():
     return base / 'VidiStudio/config.json'
 
 
+_job_settings = None
+
+
+@contextlib.contextmanager
+def project_settings_snapshot():
+    """Keep routing stable for one command, including all its processing stages."""
+    global _job_settings
+    previous = _job_settings
+    _job_settings = _read_config()
+    try:
+        yield
+    finally:
+        # A caller may run another command in the same process after cancellation.
+        _job_settings = previous
+
+
 def config():
+    resolved = dict(_job_settings) if _job_settings is not None else _read_config()
+    selected_language = os.environ.get('VIDISTUDIO_OUTPUT_LANGUAGE')
+    if selected_language:
+        resolved['outputLanguages'] = {key: selected_language for key in ('transcript', 'summary', 'audio_descriptions')}
+    return resolved
+
+
+def _read_config():
     p = Path(os.environ.get('VIDISTUDIO_CONFIG', config_path()))
     defaults = json.loads(Path(__file__).with_name('ai-defaults.json').read_text())
     saved = json.loads(p.read_text()) if p.exists() else {}
@@ -79,7 +108,18 @@ def config():
             # Only untouched built-in text advances; preserve each custom field.
             if value not in legacy.get(field,[]):
                 pair[field] = value
-    resolved = defaults | {k:v for k,v in saved.items() if k not in ('models','prompts')}
+    # A named profile owns all six analysis tasks. Older settings can contain
+    # stale individual choices from a previous Custom selection.
+    preset = defaults['providerCatalog']['presets'].get(saved.get('openAIProfile'))
+    if preset:
+        defaults['openAIModels'] = preset['models'].copy()
+        saved['openAIReasoning'] = preset['reasoning']
+        saved['openAIDetail'] = preset['detail']
+    else:
+        defaults['openAIModels'].update(saved.get('openAIModels', {}) or {})
+    protected = ('models', 'prompts', 'apiKey', 'openAIKey', 'openAIApiKey', 'openAIModels',
+                 'providerCatalog', 'vertexModelPolicy')
+    resolved = defaults | {k:v for k,v in saved.items() if k not in protected}
     # The Gemini API key lives in the OS credential store and is injected per process in the
     # environment. Never read it from the on-disk config, so it is not stored in plaintext.
     env_key = (os.environ.get('VIDISTUDIO_API_KEY') or '').strip()
@@ -90,9 +130,6 @@ def config():
     if resolved.get('aiProvider') in ('vertex', 'vidi'):
         resolved['aiProvider'] = 'developer'
     resolved['vertexConnected'] = False
-    selected_language = os.environ.get('VIDISTUDIO_OUTPUT_LANGUAGE')
-    if selected_language:
-        resolved['outputLanguages'] = {key: selected_language for key in ('transcript', 'summary', 'audio_descriptions')}
     return resolved
 
 
@@ -106,14 +143,9 @@ def safe_error(exc):
     if 'API_KEY_INVALID' in str(exc) or 'API key not valid' in raw_message:
         return 'API key not valid. Please check your Gemini API key in Settings.'
     message = str(exc)
-    try:
-        key = config().get('apiKey')
-        if key: message = message.replace(key, '[redacted]')
-        sarvam_key = os.environ.get('VIDISTUDIO_SARVAM_API_KEY', '')
-        if sarvam_key: message = message.replace(sarvam_key, '[redacted]')
-        elevenlabs_key = os.environ.get('VIDISTUDIO_ELEVENLABS_API_KEY', '')
-        if elevenlabs_key: message = message.replace(elevenlabs_key, '[redacted]')
-    except Exception: pass
+    for name, value in os.environ.items():
+        if name.upper().endswith(('_API_KEY', '_VERTEX_KEY')) and value.strip():
+            message = message.replace(value.strip(), '[redacted]')
     return message
 
 
@@ -133,7 +165,8 @@ def run(args, timeout=3600, export_progress=None, progress_key="exportProgress")
         process_control.check_cancelled()
         args = [args[0], '-progress', 'pipe:1', '-nostats', '-stats_period', '0.25', *args[1:]]
     process = subprocess.Popen([str(x) for x in args], stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, text=True, start_new_session=os.name != 'nt')
+                               stderr=subprocess.PIPE, text=True, start_new_session=os.name != 'nt',
+                               env=process_control.child_environment())
     readers = []
     try:
         if export_progress:
@@ -378,7 +411,7 @@ def save(root, p):
 DUPLICATE_PROJECT_MESSAGE = ('This project already exists. Please continue with the existing project '
                              'or delete the existing project before continuing.')
 MAX_LOCAL_VIDEO_SIZE_BYTES = 2_000_000_000
-LOCAL_VIDEO_SIZE_MESSAGE = 'Video File projects support files up to 2 GB. Choose a smaller video or use Cloud Storage.'
+LOCAL_VIDEO_SIZE_MESSAGE = 'Gemini supports files up to 2 GB. Choose a smaller video, create a smaller AI copy or use OpenAI.'
 
 
 def library_projects(library):
@@ -494,6 +527,14 @@ def save_segments(p, transcript, cues):
     """Atomically replace editable transcript and AD rows in one project update."""
     transcript = validate_authored_transcript(transcript, p.get('transcript', []), p['duration'])
     cues = validate_authored_cues(cues, p.get('cues', []), p['duration'], transcript)
+    # Native hosts may omit unknown optional project fields. Only trust stored references.
+    for rows, key in ((transcript, 'transcript'), (cues, 'cues')):
+        previous_rows = {row['id']: row for row in p.get(key, [])}
+        for row in rows:
+            row.pop('processing', None)
+            previous = previous_rows.get(row['id'], {})
+            if previous.get('processing'):
+                row['processing'] = previous['processing']
     # Older narration has no timing snapshot. Preserve its pre-edit timing on
     # the first save, so later status checks can detect a timing-only change.
     previous_cues = {cue['id']: cue for cue in p.get('cues', [])}
@@ -583,6 +624,10 @@ def ai_retry_delay_seconds(attempt):
 
 
 def is_retryable_ai_error(exc):
+    if isinstance(exc, openai_adapter.OpenAIError):
+        return exc.status == 'service'
+    if isinstance(exc, ValueError) and ('OpenAI' in str(exc) or 'Settings > AI' in str(exc)):
+        return False
     if isinstance(exc, ProcessingCancelled) or network_activity.transport_failure(exc):
         return False
     # Repeating a rejected request cannot repair its parameters or permissions.
@@ -652,16 +697,33 @@ def client_and_model(kind, project=None):
     if key.startswith('youtube_') and key != 'youtube_transcript':
         key = key.removeprefix('youtube_')
     stage = project_model_stage(cfg, key, project)
-    groups = cfg['vertexModelPolicy']['projectModelGroups']
-    row = next((row for group in groups if not group.get('signInOnly')
-                for row in group['rows'] if row['id'] == stage), {})
-    fallback = row.get('fallback', row.get('stage', stage))
-    model = cfg['models'].get(stage) or cfg['models'].get(fallback)
-    if not model:
-        raise ValueError('Choose a Gemini model in Settings first.')
-    if row.get('stage', stage) == 'youtube_transcript' and any(token in model.lower() for token in ('transcribe', 'tts')):
-        raise ValueError('Choose a video model in Settings > AI for the video source.')
-    return gemini_client(), model
+    if provider_policy.provider(cfg, key, project) == 'openai':
+        client = openai_adapter.Client(cfg, key, project, emit)
+        return client, client.model
+    model = provider_policy.gemini_model(cfg, stage)
+    client = gemini_client()
+    language_results.note_ai_provider('gemini-developer', model)
+    emit('Using Gemini · ' + model, activeAIProcessingProvider='gemini-developer', activeAIProcessingModel=model)
+    return client, model
+
+
+def preflight_analysis(args, root, project):
+    if args.command not in ('analyze', 'regenerate-all'):
+        return
+    stages = ['transcribe', 'generate-summary', 'generate-ad-cues']
+    start = 'transcribe' if args.command == 'regenerate-all' else args.start_stage
+    source = youtube_playback.analysis_settings(root, project, SimpleNamespace(**globals()))
+    cfg = config()
+    for stage in stages[stages.index(start):]:
+        task = provider_policy.ALIASES[stage]
+        if provider_policy.provider(cfg, task, source) == 'openai':
+            openai_adapter.preflight(cfg, task)
+        else:
+            if not cfg.get('apiKey'):
+                raise ValueError('Verify the Gemini API key in Settings > AI before starting analysis.')
+            code = args.language or language_results.effective_language(project, language_results.PRODUCERS[stage][0])
+            settings = cfg | {'outputLanguages': {task: code}}
+            provider_policy.gemini_model(cfg, project_model_stage(settings, task, source))
 
 
 def detect_gemini_plan(client, available_names=None):
@@ -710,22 +772,32 @@ def list_models():
     client = gemini_client()
     try:
         available = []
+        # An account can list paid-only models outside our supported generation choices.
+        # Use them for the existing plan indicator without exposing them as selectable.
+        active_names = set()
+        supported = {name for ids in provider_policy.DEFAULTS['vertexModelPolicy']['preferred'].values() for name in ids}
+        additional = {}
         for model in client.models.list():
             name = str(getattr(model, 'name', '') or '').removeprefix('models/')
-            actions = [str(action) for action in (getattr(model, 'supported_actions', None) or [])]
-            normalized_actions = {action.replace('_', '').lower() for action in actions}
-            if not name.startswith('gemini-') or 'generatecontent' not in normalized_actions:
+            if getattr(model, 'shutdown_date', None) or getattr(model, 'deprecated', False):
                 continue
-            available.append({
+            active_names.add(name)
+            actions = [str(action) for action in (getattr(model, 'supported_actions', None) or [])]
+            option = {
                 'name': name,
                 'displayName': str(getattr(model, 'display_name', '') or name),
                 'supportedActions': actions,
-            })
+            }
+            if name in supported:
+                available.append(option)
+            elif name.startswith('gemini-') and (not actions or 'generateContent' in actions or 'interactions' in actions):
+                additional[name] = option
+        for name, capability in model_catalog.discover_gemini_models(additional).items():
+            available.append(dict(additional[name], capability=capability))
         available.sort(key=lambda model: (model['displayName'].lower(), model['name']))
         if not available:
             raise ValueError('No compatible Gemini models are available for this API key.')
-        available_names = {m['name'] for m in available}
-        plan = detect_gemini_plan(client, available_names)
+        plan = detect_gemini_plan(client, active_names)
         try:
             p = Path(os.environ.get('VIDISTUDIO_CONFIG', config_path()))
             saved = json.loads(p.read_text()) if p.exists() else {}
@@ -831,8 +903,17 @@ def reusable_video(root,p,client):
     return f
 
 
+def replacement_id(row, tokens):
+    value = row.get('id')
+    if not value:
+        return str(uuid.uuid4())
+    if not isinstance(value, str) or value not in tokens:
+        raise ValueError('Only reuse a supplied editable ID. Use null for a new segment.')
+    return tokens[value]
+
+
 def reanalyze_segment(root,p,draft):
-    """Ask Gemini to reconcile a bounded neighborhood; commit only a valid proposal."""
+    """Reconcile a bounded neighborhood with the selected provider; commit only a valid proposal."""
     import copy
     validate_analysis_prerequisites('generate-ad-cues',root,p)
     start,end=float(draft['start']),float(draft['end'])
@@ -853,10 +934,11 @@ def reanalyze_segment(root,p,draft):
         if c['end']<=start: left=max(left,c['end'])
         elif c['start']>=end: right=min(right,c['start'])
     hint=str(draft.get('hint','')).strip()
-    draft_description={key:value for key,value in draft.items() if key!='hint'}
+    draft_description=parity.prompt_row(draft)
+    tokens = {f's{i}': row['id'] for i, row in enumerate(affected)}
     context=dict(selectedRange=dict(start=start,end=end),editableRange=dict(start=left,end=right),
-        editableIDs=sorted(editable),draftDescription=draft_description,userHint=hint,
-        existingDescriptions=existing)
+        editableIDs=list(tokens),draftDescription=draft_description,userHint=hint,
+        existingDescriptions=parity.prompt_rows(existing, tokens))
     cfg=config();pair=parity.media_prompt_pair(cfg,'audio_descriptions')
     prompt=(parity.render(pair['user_prompt'],p)+parity.description_context(p)
         +'\nRe-analyze the selected range in greater visual detail. Reconcile its descriptions and '
@@ -874,15 +956,21 @@ def reanalyze_segment(root,p,draft):
         +json.dumps(context,ensure_ascii=False))
     client,model=client_and_model('audio_descriptions',p)
     try:
-        if p.get('sourceType')=='youtube':
+        if isinstance(client, openai_adapter.Client):
+            video = openai_media.Video(root, p, SimpleNamespace(**globals()), left, right)
+        elif p.get('sourceType')=='youtube':
             uri=p['youtubeURL'];mime=None
         else:
             f=reusable_video(root,p,client);uri=f.uri;mime=f.mime_type
         failure=''
         for attempt in range(3):
             emit('Taking a closer look and fitting descriptions around dialogue',processingSection='descriptions')
-            raw=gemini_adapter.video_interaction(client,model,uri,mime,prompt+failure,
-                pair.get('system_instruction',''),processing=dict(type='static',start_offset=f'{left:g}s',end_offset=f'{right:g}s',fps=4))
+            if isinstance(client, openai_adapter.Client):
+                schema = openai_adapter.rows_schema('audioDescriptions', id=['string','null'], start='number', end='number', text='string')
+                raw = client.respond(prompt+failure, pair.get('system_instruction',''), schema=schema, video=video)
+            else:
+                raw=gemini_adapter.video_interaction(client,model,uri,mime,prompt+failure,
+                    pair.get('system_instruction',''),processing=dict(type='static',start_offset=f'{left:g}s',end_offset=f'{right:g}s',fps=4))
             try:
                 data=parity.parse_json(raw)
                 rows=data.get('audioDescriptions') if isinstance(data,dict) else None
@@ -892,8 +980,7 @@ def reanalyze_segment(root,p,draft):
                     if not isinstance(row,dict) or not isinstance(row.get('text'),str): raise ValueError('Each description needs text and timing.')
                     a,b=parity.timestamp(row['start']),parity.timestamp(row['end'])
                     if not math.isfinite(a+b) or a<left or b>right: raise ValueError('Replacement timing is outside editableRange.')
-                    ident=row.get('id') or str(uuid.uuid4())
-                    if row.get('id') and ident not in editable: raise ValueError('Only reuse editableIDs; omit id for new segments.')
+                    ident=replacement_id(row, tokens)
                     old=old_by_id.get(ident)
                     if old and (a,b,row['text'])==(old['start'],old['end'],old['text']):
                         replacements.append(copy.deepcopy(old))
@@ -963,9 +1050,11 @@ def reanalyze_transcript_segment(root, p, draft):
     # Dedicated audio transcription models cannot accept video ranges and editing prompts.
     model_key = 'youtube_transcript'
     pair = parity.media_prompt_pair(cfg, key)
+    tokens = {f's{i}': row['id'] for i, row in enumerate(affected)}
     context = dict(selectedRange=dict(start=start, end=end), editableRange=dict(start=left, end=right),
-        editableIDs=sorted(editable), existingTranscript=existing, existingDescriptions=p.get('cues', []),
-        summary=p.get('summary', ''), draftTranscript={k:v for k,v in draft.items() if k != 'hint'},
+        editableIDs=list(tokens), existingTranscript=parity.prompt_rows(existing, tokens),
+        existingDescriptions=parity.prompt_rows(p.get('cues', [])),
+        summary=p.get('summary', ''), draftTranscript=parity.prompt_row(draft),
         userHint=str(draft.get('hint', '')).strip())
     prompt = (parity.render(pair['user_prompt'], p)
         + '\nRe-analyze spoken dialogue in selectedRange and reconcile its immediate transcript neighbors. '
@@ -985,7 +1074,9 @@ def reanalyze_transcript_segment(root, p, draft):
     client, model = client_and_model(model_key, analysis_project)
     audio_cleanup = contextlib.ExitStack()
     try:
-        if imported_transcription:
+        if isinstance(client, openai_adapter.Client):
+            video = openai_media.Video(root, p, SimpleNamespace(**globals()), left, right)
+        elif imported_transcription:
             uploaded = audio_cleanup.enter_context(audio_sources.upload_range(root, p, client, left, right, SimpleNamespace(**globals())))
             uri, mime = uploaded.uri, uploaded.mime_type
             prompt += f'\nThe audio clip begins at original-video time {left:g}s. Add {left:g} seconds to clip-relative timestamps and return absolute original-video times.'
@@ -996,11 +1087,16 @@ def reanalyze_transcript_segment(root, p, draft):
         failure = ''
         for attempt in range(3):
             emit('Analyzing dialogue in the selected time range', processingSection='transcript')
-            raw = (gemini_adapter.audio_interaction(client, model, uri, mime, prompt + failure, pair.get('system_instruction', ''))
-                   if imported_transcription else gemini_adapter.video_interaction(client, model, uri, mime, prompt + failure,
-                   pair.get('system_instruction', ''), processing=dict(type='static', start_offset=f'{left:g}s', end_offset=f'{right:g}s', fps=4)))
+            if isinstance(client, openai_adapter.Client):
+                data = dict(transcript=openai_media.transcript(video, client, prompt + failure,
+                            pair.get('system_instruction', ''), output_languages.selected(cfg, key), tokens))
+            else:
+                raw = (gemini_adapter.audio_interaction(client, model, uri, mime, prompt + failure, pair.get('system_instruction', ''))
+                       if imported_transcription else gemini_adapter.video_interaction(client, model, uri, mime, prompt + failure,
+                       pair.get('system_instruction', ''), processing=dict(type='static', start_offset=f'{left:g}s', end_offset=f'{right:g}s', fps=4)))
             try:
-                data = parity.parse_json(raw)
+                if not isinstance(client, openai_adapter.Client):
+                    data = parity.parse_json(raw)
                 rows = data.get('transcript') if isinstance(data, dict) else None
                 if not isinstance(rows, list) or not rows:
                     raise ValueError('No usable spoken transcript was returned for the selected range.')
@@ -1012,9 +1108,7 @@ def reanalyze_transcript_segment(root, p, draft):
                     b = parity.timestamp(row.get('endSeconds', row.get('end')))
                     if not math.isfinite(a + b) or a < left or b > right:
                         raise ValueError('Replacement timing is outside editableRange.')
-                    ident = row.get('id') or str(uuid.uuid4())
-                    if not isinstance(ident, str) or (row.get('id') and ident not in editable):
-                        raise ValueError('Only reuse editableIDs; omit id for new segments.')
+                    ident = replacement_id(row, tokens)
                     old = old_by_id.get(ident)
                     speaker = row.get('speaker', old.get('speaker', '') if old else '')
                     if not isinstance(speaker, str): raise ValueError('Speaker must be text.')
@@ -1065,7 +1159,36 @@ def _ai_video_once(root, p, stage):
     client,model=client_and_model(key,analysis_project)
     uploaded=None
     try:
-        if stage == 'transcribe' and imported_transcription:
+        if isinstance(client, openai_adapter.Client):
+            pair = parity.media_prompt_pair(cfg, key)
+            prompt = parity.render(pair['user_prompt'], p)
+            system = pair.get('system_instruction', '')
+            video = openai_media.Video(root, p, SimpleNamespace(**globals()))
+            if stage == 'transcribe':
+                def completed(rows):
+                    # Only the isolated result transaction can checkpoint validated chunks.
+                    if not p.get('_resultTransaction'):
+                        return
+                    for row in rows:
+                        row.setdefault('id', str(uuid.uuid4()))
+                    p['transcript'] = validate_transcript([
+                        dict(id=r['id'], start=r['start'], end=r['end'], text=r['text'],
+                             speaker=r['speaker'], origin='ai', aiOriginalText=r['text']) for r in rows
+                    ], p['duration'])
+                    p['transcriptGenerated'] = False
+                    p['transcriptUndoStack'] = []
+                    p['transcriptRedoStack'] = []
+                    save(root, p)
+                data = openai_media.transcript(video, client, prompt, system,
+                                               output_languages.selected(cfg, key), completed=completed)
+            elif stage == 'generate-summary':
+                data = {'summary': parity.final_summary(client.respond(prompt, system, video=video))}
+            else:
+                schema = openai_adapter.rows_schema('audioDescriptions', start='number', end='number', text='string')
+                data = json.loads(client.respond(prompt + parity.description_context(p), system, schema=schema, video=video))
+                if not isinstance(data, dict) or not isinstance(data.get('audioDescriptions'), list):
+                    raise ValueError('OpenAI returned an incomplete description list.')
+        elif stage == 'transcribe' and imported_transcription:
             data = audio_sources.transcribe(root, p, client, model, cfg, SimpleNamespace(**globals()))
         elif stage=='transcribe' and 'transcribe' in model:
             if not p.get('hasAudio'):
@@ -1073,7 +1196,7 @@ def _ai_video_once(root, p, stage):
             else:
                 data=[]
                 (root/'transcript').mkdir(parents=True, exist_ok=True)
-                chunk_seconds = 1200
+                chunk_seconds = 900  # Gemini speaker labels support at most 15 minutes.
                 for start in range(0,math.ceil(p['duration']),chunk_seconds):
                     chunk=root/'transcript'/f'audio-{start}.wav'
                     emit(f'Creating the transcript from minute {start//60}')
@@ -1106,10 +1229,11 @@ def _ai_video_once(root, p, stage):
             for t in data:
                 a=parity.timestamp(t.get('startSeconds',t.get('start',0)));b=parity.timestamp(t.get('endSeconds',t.get('end',0)))
                 if not math.isfinite(a+b) or not 0<=a<b<=p['duration']+.1: raise ValueError('Transcript timestamps are outside the video. Existing results were preserved.')
-                transcript.append(dict(id=str(uuid.uuid4()),start=a,end=b,text=t['text'],speaker=t.get('speaker',''),origin='ai',aiOriginalText=t['text']))
+                ident = t.get('id') if isinstance(client, openai_adapter.Client) else None
+                transcript.append(dict(id=ident or str(uuid.uuid4()),start=a,end=b,text=t['text'],speaker=t.get('speaker',''),origin='ai',aiOriginalText=t['text']))
             if not transcript and p.get('hasAudio') and data: raise ValueError('No usable transcript returned.')
             p['transcriptUndoStack']=[];p['transcriptRedoStack']=[]
-            p['transcript']=sorted(transcript,key=lambda t:t['start'])
+            p['transcript']=validate_transcript(transcript,p['duration'])
             p['transcriptGenerated']=True
             if youtube:
                 p['transcriptAudioSource'] = audio_sources.provenance(p, 'transcription')
@@ -1143,7 +1267,7 @@ def ai_video(root, p, stage, max_attempts=AI_MAX_ATTEMPTS):
     with exponential backoff. The same path covers local videos and YouTube
     URL projects because the branching lives in ``_ai_video_once``.
     """
-    if stage not in AI_RETRYABLE_STAGES:
+    if stage not in AI_RETRYABLE_STAGES or provider_policy.provider(config(), stage, p) == 'openai':
         return _ai_video_once(root, p, stage)
     attempts = max(1, int(max_attempts or 1))
     label = ai_stage_label(stage)
@@ -1170,7 +1294,7 @@ def ai_video(root, p, stage, max_attempts=AI_MAX_ATTEMPTS):
 
 
 def gemini_speech(output, text, project):
-    cfg = config()
+    cfg = provider_policy.speech_settings(config(), project)
     output = Path(output)
     client, model = client_and_model('tts', project or None)
     raw_wav = None
@@ -1179,6 +1303,7 @@ def gemini_speech(output, text, project):
         # still use the configurable prompt that accompanied their raw PCM output.
         contents = text if model in ('gemini-3.8-flash-tts', 'gemini-3.8-flash-lite-tts') else parity.render(cfg['prompts']['tts_audio']['user_prompt'], project, text=text)
         response = client.models.generate_content(model=model, contents=contents, config=gemini_voices.synthesis_config(cfg, model))
+        language_results.note_returned_model(getattr(response, 'model_version', None))
         parts = [part for candidate in (response.candidates or []) for part in (candidate.content.parts if candidate.content else [])]
         audio = next((part.inline_data for part in parts if part.inline_data and part.inline_data.data), None)
         data = audio.data if audio else None
@@ -1213,6 +1338,10 @@ def preview_tts(output, text):
     if not text or len(text) > 500: raise ValueError('Use a sample between 1 and 500 characters.')
     cfg = config()
     mode = cfg.get('ttsMode')
+    if mode == 'openai':
+        openai_voice.synthesize(output, text, cfg, SimpleNamespace(**globals()))
+        emit('Voice sample ready', audio=str(output))
+        return
     if mode == 'gemini':
         output.parent.mkdir(parents=True, exist_ok=True)
         gemini_speech(output, text, {})
@@ -1344,6 +1473,7 @@ def narration_engine(cfg):
 
 
 def narration_voice(cfg):
+    if cfg.get('ttsMode') == 'openai': return cfg.get('openAIVoice', 'marin')
     if cfg.get('ttsMode') == 'elevenlabs': return (cfg.get('elevenlabsSpeech') or {}).get('voiceName') or (cfg.get('elevenlabsSpeech') or {}).get('voice', '')
     if cfg.get('ttsMode') == 'sarvam':
         return sarvam_tts.parameters(cfg).get('speaker', 'Default voice')
@@ -1360,6 +1490,10 @@ def narration_voice(cfg):
 
 
 def narration_signature(cfg, project=None):
+    if cfg.get('ttsMode') == 'openai':
+        signature = f"openai|{narration_voice(cfg)}|{cfg['openAISpeechModel']}"
+        tuning = provider_policy.openai_tuning(cfg)
+        return signature if tuning == (100, 100, 100) else signature + '|' + '|'.join(map(str, tuning))
     if cfg.get('ttsMode') == 'elevenlabs': return elevenlabs_tts.signature(cfg)
     if cfg.get('ttsMode') == 'sarvam': return sarvam_tts.signature(cfg)
     if cfg.get('ttsMode', 'system') == 'gemini':
@@ -1503,17 +1637,21 @@ def piper_speech(raw, text, cfg):
         raise ValueError('This text has no words to read aloud.')
 
 
-def finish_system_speech(raw, output, cfg):
-    _, pitch, volume = speech_controls(cfg)
-    stream = next((item for item in probe(raw).get('streams', []) if item.get('codec_type') == 'audio'), {})
-    if not stream:
-        raise ValueError('The selected voice produced no audio for this text.')
-    sample_rate = int(stream.get('sample_rate') or 24000)
+def speech_tone_filters(sample_rate, pitch, volume):
     filters = []
     if abs(pitch - 1.0) > .0001:
         filters += [f'asetrate={sample_rate}*{pitch:.4f}', f'atempo={1.0 / pitch:.4f}', f'aresample={sample_rate}']
     if abs(volume - 1.0) > .0001:
         filters.append(f'volume={volume:.4f}')
+    return filters
+
+
+def finish_system_speech(raw, output, cfg):
+    _, pitch, volume = speech_controls(cfg)
+    stream = next((item for item in probe(raw).get('streams', []) if item.get('codec_type') == 'audio'), {})
+    if not stream:
+        raise ValueError('The selected voice produced no audio for this text.')
+    filters = speech_tone_filters(int(stream.get('sample_rate') or 24000), pitch, volume)
     args = [tool('ffmpeg'), '-y', '-v', 'error', '-i', raw]
     if filters: args += ['-af', ','.join(filters)]
     if str(output).lower().endswith('.mp3'):
@@ -1537,7 +1675,9 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
     regenerate_all = not selected_segments and not changed
     cues = validate_cues(p['cues'],p['duration'],p['transcript'])
     if not cues: raise ValueError('Create audio description segments first.')
-    cfg = config()
+    cfg = provider_policy.speech_settings(config(), p)
+    if cfg.get('ttsMode') == 'openai':
+        openai_adapter.preflight(cfg, 'tts_audio')
     signature = narration_signature(cfg, p)
     engine_name = narration_engine(cfg)
     voice_name = narration_voice(cfg)
@@ -1600,6 +1740,9 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
                 sarvam_tts.synthesize(output, c['text'], cfg, run, tool('ffmpeg'), emit)
             elif cfg.get('ttsMode','system') == 'gemini':
                 gemini_speech(output, c['text'], p)
+            elif cfg.get('ttsMode') == 'openai':
+                openai_voice.synthesize(output, c['text'], cfg, SimpleNamespace(**globals()),
+                                        max_duration=c['end'] - c['start'])
             elif os.name == 'nt' or cfg.get('ttsMode') == 'piper':
                 local_speech(output, c['text'], cfg)
             elif sys.platform == 'darwin':
@@ -1612,8 +1755,8 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
                 finish_system_speech(raw, output, cfg)
             else: raise ValueError('System voices are supported on macOS and Windows.')
             actual = float(probe(output)['format'].get('duration', 0))
-            if actual <= 0:
-                raise ValueError('The selected voice produced no audio. Choose an installed Apple or downloaded Piper voice in Settings, then check speech availability.')
+            if not math.isfinite(actual) or actual <= 0:
+                raise ValueError('The selected voice produced no audio. Check your voice in Settings > Narration and try again.')
             if actual > c['end']-c['start']:
                 raise ValueError(narration_fit_error_message(i+1, actual, c['end']-c['start']))
             if not p.get('narrationVoice'):
@@ -1640,7 +1783,7 @@ def synthesize(root,p,segment=None,changed=False,regenerate_all=False,segments=N
             output.unlink(missing_ok=True)
             raise
         except Exception as exc:
-            if network_activity.transport_failure(exc) or isinstance(exc, (sarvam_tts.SarvamError, elevenlabs_tts.ElevenLabsError)):
+            if network_activity.transport_failure(exc) or isinstance(exc, (openai_adapter.OpenAIError, sarvam_tts.SarvamError, elevenlabs_tts.ElevenLabsError)):
                 output.unlink(missing_ok=True)
                 raise
             # A single description must not stop the rest of the narration run.
@@ -2260,6 +2403,12 @@ def export_captioned_video(root, project, open_captions=False, content='transcri
 EXPORT_DUCKING_LEVEL = 0.2
 
 
+# Align decoded audio to the video clock before ducking, mixing or encoding.
+# Standalone tracks also need silence through the output's bounded -t.
+PROGRAM_AUDIO_ALIGNMENT = 'aresample=async=1:first_pts=0'
+PROGRAM_AUDIO_TRACK = PROGRAM_AUDIO_ALIGNMENT + ',apad'
+
+
 def original_audio_filter(narration_intervals, input_label='[0:a]'):
     """Duck the source only while saved narration is actually audible."""
     if not narration_intervals:
@@ -2286,7 +2435,9 @@ def audio_description_mix(root, p, cues, audio_only=False, program_audio_input=N
         narration_intervals.append((c['start'], min(c['end'], c['start'] + audio_duration)))
     if not audio_only and (p.get('hasAudio') or program_audio_input is not None):
         source_index = 0 if program_audio_input is None else program_audio_input
-        filters.append(original_audio_filter(narration_intervals, f'[{source_index}:a]')); tracks.insert(0,'[original]')
+        filters.append(f'[{source_index}:a:0]{PROGRAM_AUDIO_ALIGNMENT}[program]')
+        filters.append(original_audio_filter(narration_intervals, '[program]'))
+        tracks.insert(0, '[original]')
     if not tracks:
         filters.append('anullsrc=r=48000:cl=stereo[silence]');tracks.append('[silence]')
     filters.append(''.join(tracks)+f'amix=inputs={len(tracks)}:duration=longest:normalize=0,alimiter=limit=0.95,apad,atrim=duration={p["duration"]}[mix]')
@@ -2341,7 +2492,7 @@ def mux_closed_audio_description(root, p, cues, captions='none', content='transc
             tool('ffmpeg'),'-y','-v','error','-i',source,*narration_args,
             *caption_input_args(captions, caption_path, p),
             '-filter_complex',';'.join(filters),
-            '-map','0:v:0',*(['-map','0:a:0'] if has_program_audio else []),'-map','[mix]',
+            '-map','0:v:0',*(['-map','0:a:0','-filter:a:0',PROGRAM_AUDIO_TRACK] if has_program_audio else []),'-map','[mix]',
             *caption_output_args(captions, caption_path, caption_index, content, format),
             *(video_audio_metadata(source=source) if has_program_audio else []),
             *video_audio_metadata(described=True, index=1 if has_program_audio else 0, default=not has_program_audio),
@@ -2417,7 +2568,7 @@ def export_program_audio(root, project, described=False, allow_incomplete=False,
             raise ValueError('The source video has no audio track to export.')
         args = [
             tool('ffmpeg'), '-y', '-v', 'error', '-i', source,
-            '-map', '0:a:0', '-vn', '-af', 'apad', *audio_encoding_args(format), '-t', str(project['duration']),
+            '-map', '0:a:0', '-vn', '-af', PROGRAM_AUDIO_TRACK, *audio_encoding_args(format), '-t', str(project['duration']),
         ]
         export_type = 'Original Video Audio'
     else:
@@ -2637,7 +2788,7 @@ def create_hls_audio_rendition(root, project, destination, name, described=False
         mapping = ['-filter_complex', ';'.join(filters), '-map', '[mix]']
     elif project.get('hasAudio'):
         inputs = ['-i', source]
-        mapping = ['-map', '0:a:0']
+        mapping = ['-map', '0:a:0', '-af', PROGRAM_AUDIO_TRACK]
     else:
         inputs = ['-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo']
         mapping = ['-map', '0:a:0']
@@ -3211,7 +3362,16 @@ def regenerate_analysis_copy(root, project):
 def import_local_video(args):
     if not args.video or not args.library: raise ValueError('Import requires --video and --library.')
     reducing = getattr(args, 'smaller_ai_copy', False)
-    if not reducing:
+    # This exception permits local storage only. Gemini uploads retain their own size check.
+    original = getattr(args, 'openai_original', False)
+    if original:
+        if args.command != 'import-video' or reducing:
+            raise ValueError('OpenAI requires the original local video.')
+        # Native clients verify the actual credential before import and again before
+        # analysis. Local file copies never receive the API key.
+        if config().get('openAIKeyValid') is not True:
+            raise ValueError('Verify the OpenAI API key in Settings > AI.')
+    elif not reducing:
         ensure_supported_local_video(args.video)
     if args.command != 'cloud-import':
         try:
@@ -3231,11 +3391,11 @@ def import_local_video(args):
     library = args.library.resolve()
     destination = library / (args.video.stem[:60] + '-' + str(uuid.uuid4())[:8])
     library.mkdir(parents=True, exist_ok=True)
-    if reducing:
+    if reducing or original:
         # Keep the unpublished manifest below the library scanner's depth.
         with tempfile.TemporaryDirectory(dir=library, prefix='.import-') as staging:
             staged = Path(staging) / 'project'
-            write_video_project(args, staged, info, video, duration, reducing=True)
+            write_video_project(args, staged, info, video, duration, reducing=reducing)
             check_copy_cancellation()
             staged.rename(destination)
     else:
@@ -3248,7 +3408,7 @@ def write_video_project(args, root, info, video, duration, *, reducing):
     for folder in ['source','metadata','thumbnails']: (root/folder).mkdir(parents=True,exist_ok=True)
     source='source/'+args.video.name
     emit('Copying source video into local project')
-    if reducing:
+    if reducing or getattr(args, 'openai_original', False):
         with args.video.open('rb') as src, (root/source).open('xb') as dest:
             while block := src.read(8 * 1024 * 1024):
                 check_copy_cancellation()
@@ -3256,13 +3416,15 @@ def write_video_project(args, root, info, video, duration, *, reducing):
     else:
         shutil.copy2(args.video,root/source)
     p=dict(schemaVersion=2,id=str(uuid.uuid4()),name=args.video.stem,source=source,duration=duration,width=video.get('width',0),height=video.get('height',0),hasAudio=any(s['codec_type']=='audio' for s in streams),createdAt=time.time(),updatedAt=time.time(),thumbnails=[],transcript=[],summary='',cues=[],exports=[],exportMediaInfo={},status='Imported',transcriptGenerated=False,summaryGenerated=False,descriptionsGenerated=False)
+    if getattr(args, 'openai_original', False):
+        p['videoAnalysisProvider'] = provider_policy.OPENAI
     if reducing:
         info['format']['filename'] = source
         p['analysisCopy'] = encode_analysis_copy(root, p)
         emit('Saving smaller AI copy', progress=0.97)
-    language_results.migrate(p, language_results.default_language(config()))
+    language_results.migrate(p, language_results.default_language(config(), p))
     atomic_json(root/'metadata/probe.json',info); save(root,p)
-    if not reducing: emit('Project imported',project=str(root))
+    if not reducing and not getattr(args, 'openai_original', False): emit('Project imported',project=str(root))
     with project_lock(root):
         thumbnails(root,p)
         cleanup_project_storage(root,p)
@@ -3271,8 +3433,10 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--voice-search', default='')
     parser.add_argument('--smaller-ai-copy', action='store_true')
+    parser.add_argument('--openai-original', action='store_true')
+    parser.add_argument('--project-provider', choices=['default', provider_policy.GEMINI, provider_policy.OPENAI])
     parser.add_argument('--playback-copy', choices=['original','ai'])
-    parser.add_argument('command',choices=['gemini-files','gemini-files-delete','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
+    parser.add_argument('command',choices=['gemini-files','gemini-files-delete','set-video-provider','regenerate-ai-copy','set-copy-playback','elevenlabs-settings','preview-sarvam-sample','check-sarvam-key','list-sarvam-models','normalize-speech','check-openai-key','check-api-key','reanalyze-transcript-segment','undo-transcript','redo-transcript','reanalyze-segment','prepare-analysis-video','check-video-availability','cleanup-project','clear-generated','delete-generated','delete-segment-audio','list-models','list-voices','preview-tts','synthesize-speech','import-video','probe-video','generate-thumbnails','transcribe','generate-summary','generate-ad-cues','synthesize-tts','export-final-video','export-selectable-video','export-closed-audio-description-video','export-open-audio-description-video','export-closed-caption-video','export-dual-closed-caption-video','export-open-caption-video','export-original-video','export-original-audio','export-described-audio','export-hls','save-cues','save-segments','save-summary','doctor','download-youtube-audio','expire-youtube-cache',*parity.COMMANDS,*import_assets.COMMANDS,*audio_sources.COMMANDS,*language_results.COMMANDS,*youtube_playback.COMMANDS])
     parser.add_argument('--project',type=Path); parser.add_argument('--video',type=Path); parser.add_argument('--library',type=Path); parser.add_argument('--input',type=Path)
     parser.add_argument('--media-format', choices=VIDEO_EXPORT_FORMATS + AUDIO_EXPORT_FORMATS)
     parser.add_argument('--content',choices=['transcript','summary','descriptions','combined'],default='descriptions'); parser.add_argument('--url'); parser.add_argument('--name'); parser.add_argument('--timestamp',type=float,default=0); parser.add_argument('--duration',type=float); parser.add_argument('--segment'); parser.add_argument('--segments', action='append'); parser.add_argument('--format',choices=['srt','vtt','txt','json','md'],default='srt'); parser.add_argument('--changed',action='store_true'); parser.add_argument('--start-stage',default='transcribe')
@@ -3351,6 +3515,8 @@ def main():
         gemini_files.dispatch(os.environ.get('VIDISTUDIO_API_KEY','').strip(), emit,
                               deleting=args.command == 'gemini-files-delete', file_id=args.name)
         return
+    if args.command == 'check-openai-key':
+        openai_adapter.check_key(emit); return
     if args.command == 'check-api-key':
         check_api_key(); return
     if args.command == 'list-models':
@@ -3370,7 +3536,23 @@ def main():
     root=args.project.resolve()
     if args.command in ('copy-results', 'translate-results'):
         language_results.validate_copy_languages(json.loads(args.input.read_text(encoding='utf-8')), translating=args.command == 'translate-results')
-    with project_lock(root):
+    with project_settings_snapshot(), project_lock(root):
+        if args.command == 'set-video-provider':
+            # Change exactly one preference under the project lock, without migrating
+            # older manifests, capturing new language results or marking work as AI.
+            manifest = root / 'project.json'
+            saved = json.loads(manifest.read_text(encoding='utf-8'))
+            if not provider_policy.local_video(saved) or not args.project_provider:
+                raise ValueError('Select a provider for a local video project.')
+            if args.project_provider == 'default':
+                saved.pop('videoAnalysisProvider', None)
+            else:
+                if args.project_provider == provider_policy.OPENAI and config().get('openAIKeyValid') is not True:
+                    raise ValueError('Verify the OpenAI API key in Settings > AI.')
+                saved['videoAnalysisProvider'] = args.project_provider
+            atomic_json(manifest, saved)
+            emit('Video analysis provider saved', project=str(root), progress=1)
+            return
         p=migrate_project_schema(root,json.loads((root/'project.json').read_text()))
         if args.command in youtube_metadata.ANALYSIS_COMMANDS and youtube_metadata.is_private(p):
             raise ValueError(youtube_metadata.PRIVATE_ANALYSIS_MESSAGE)
@@ -3396,6 +3578,7 @@ def main():
             emit('Playback video updated', project=str(root), progress=1)
             return
         try:
+            preflight_analysis(args, root, p)
             language_results.run(args, root, p, core, dispatch_project)
         except import_assets.ImportIssue:
             # Waiting for a choice is not a project change or a failed result.
@@ -3410,5 +3593,8 @@ if __name__=='__main__':
     signal.signal(signal.SIGINT, cancel_processing)
     try: main()
     except Exception as exc:
-        emit(safe_error(exc), error=True, **(network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error)))
+        meta = network_activity.error_metadata(exc) | import_assets.error_metadata(exc, safe_error)
+        if isinstance(exc, openai_adapter.OpenAIError):
+            meta.update(provider='openai', keyStatus=exc.status, aiFailureKind='openai-' + exc.status)
+        emit(safe_error(exc), error=True, **meta)
         sys.exit(1)

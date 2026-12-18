@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,6 +22,7 @@ def declaration(source, marker):
 
 
 class GeminiPlayback(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_mac_engine_switch_preview_rejection_and_saved_migration(self):
         source = (MAC / 'VidiStudio/StudioModel.swift').read_text()
         members = '\n'.join(declaration(source, marker) for marker in (
@@ -68,8 +70,10 @@ print("PASS: local preview, Gemini coercion/rejection, migration, persistence an
     def test_windows_real_store_set_save_load_reload_and_legacy_alias(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)
-            source = WIN / 'Vidi Studio Windows/Services/SettingsStore.cs'
-            shutil.copyfile(source, path / 'SettingsStore.cs')
+            import sys
+            sys.path.insert(0, str(WIN/'script'))
+            from portable_models import stage
+            stage(path)
             version = subprocess.check_output(['dotnet', '--version'], text=True).split('.')[0]
             (path / 'Check.csproj').write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup>'
                 '<OutputType>Exe</OutputType><TargetFramework>net' + version + '.0</TargetFramework>'
@@ -84,35 +88,27 @@ class Program {
  static void Main(string[] args) {
   Environment.SetEnvironmentVariable("VIDISTUDIO_CONFIG", args[0]);
   var settings = new SettingsStore();
+  foreach (var online in new[] {"gemini","openai","sarvam","elevenlabs"})
   foreach (var local in new[] {"windows-core", "sapi5", "piper"}) {
    settings.Set("ttsMode", local); settings.Set("narrationPlayback", "device");
    Check(settings.Get("narrationPlayback") == "ondevice");
-   settings.Set("ttsMode", "gemini");
-   Check(settings.Get("ttsMode") == "gemini" && settings.Get("narrationPlayback") == "generated");
+   settings.Set("ttsMode", online);
+   Check(settings.Get("ttsMode") == online && settings.Get("narrationPlayback") == "generated");
    settings.Set("narrationPlayback", "ondevice"); Check(settings.Get("narrationPlayback") == "generated");
    settings.Set("ttsMode", local); Check(settings.Get("narrationPlayback") == "generated");
   }
+  foreach (var online in new[] {"gemini","openai"})
   foreach (var old in new[] {"device", "ondevice"}) {
-   File.WriteAllText(args[0], new JsonObject { ["ttsMode"]="gemini", ["narrationPlayback"]=old }.ToJsonString());
+   File.WriteAllText(args[0], new JsonObject { ["ttsMode"]=online, ["narrationPlayback"]=old }.ToJsonString());
    settings = new SettingsStore(); Check(settings.Get("narrationPlayback") == "generated");
    Check(JsonNode.Parse(File.ReadAllText(args[0]))!["narrationPlayback"]!.GetValue<string>() == "generated");
    settings.Data["narrationPlayback"] = old; settings.Save(); settings.Reload();
-   Check(settings.Get("ttsMode") == "gemini" && settings.Get("narrationPlayback") == "generated");
+   Check(settings.Get("ttsMode") == online && settings.Get("narrationPlayback") == "generated");
    Check(!SettingsStore.NormalizeNarrationPlayback(settings.Data));
   }
   Console.WriteLine("PASS: actual settings store transitions, aliases, load migration, save and reload");
  }
 }
-namespace Vidi_Studio_Windows.Services {
- sealed class TestSlot { public string? Read()=>null; public bool Write(string value)=>true; public bool ContainsValue()=>false; }
- static class CredentialStore {
-  public static readonly TestSlot Vertex=new(), Sarvam=new(), ElevenLabs=new();
-  public static bool HasGoogleSignIn=>false;
-  public static string? Read()=>null; public static bool Write(string value)=>false;
- }
- static class PromptDefaults { public static void Upgrade(JsonObject saved, JsonObject defaults) {} }
-}
-namespace Vidi_Studio_Windows.Models { static class Json { public static JsonSerializerOptions Options = new(); } }
 ''')
             run = subprocess.run(['dotnet', 'run', '--project', str(path / 'Check.csproj'), '--',
                                   str(path / 'config.json')], capture_output=True, text=True, timeout=60)

@@ -91,9 +91,13 @@ class VideoProcessing(unittest.TestCase):
         for mode, expected in [('static', 'static'), ('agentic', 'agentic'), ('standard', 'static')]:
             cfg = {'apiKey': 'mock-key', 'videoProcessing': mode}
             client = Mock()
-            client.models.list.return_value = [SimpleNamespace(name='models/gemini-3.8-pro', display_name='Pro', supported_actions=['generateContent'])]
+            client.models.list.return_value = [SimpleNamespace(name='models/' + e.provider_policy.DEFAULTS['models']['summary'], display_name='Video', supported_actions=['generateContent'])]
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as folder, \
                  patch.dict(e.os.environ, {'VIDISTUDIO_CONFIG': str(Path(folder)/'config.json')}), \
                  patch.object(e, 'config', return_value=cfg), patch.object(e, 'gemini_client', return_value=client), patch.object(e, 'emit') as emit:
                 e.check_api_key()
-                self.assertEqual(emit.call_args.kwargs['selectedVideoProcessing'], expected)
+                verdict = emit.call_args.kwargs
+                self.assertTrue(verdict['keyValid'])
+                self.assertEqual(cfg['videoProcessing'], mode)
+                # The Settings selector keeps the draft unless the result explicitly supplies a mode.
+                self.assertEqual(e.gemini_adapter.video_processing(verdict.get('selectedVideoProcessing', mode)), expected)

@@ -16,6 +16,7 @@ internal sealed class ProcessingException : Exception
     public ImportIssueNotice? ImportIssue { get; }
     public string? IssueTitle { get; }
     public bool IsMediaAccessFailure { get; }
+    public bool IsOpenAIFailure { get; }
     public ProcessingException(string diagnostic, string? command = null,
         ImportIssueNotice? importIssue = null, string? failureKind = null, AiConnection? connection = null)
         : base(importIssue?.Message ?? AccessIssue(diagnostic, failureKind, connection, command)?.Message ?? UserMessage(diagnostic, command))
@@ -24,6 +25,7 @@ internal sealed class ProcessingException : Exception
         Diagnostic = diagnostic;
         IsDuplicateProject = IsDuplicateProjectFailure(diagnostic, command);
         IssueTitle = AccessIssue(diagnostic, failureKind, connection, command)?.Title;
+        IsOpenAIFailure = failureKind?.StartsWith("openai-", StringComparison.Ordinal) == true;
         IsMediaAccessFailure = failureKind is "private-youtube-video" or "youtube-video-access" ||
             diagnostic == YouTubeVideo.PrivateAnalysisMessage || IsCloudVideoAccessFailure(diagnostic);
     }
@@ -43,6 +45,27 @@ internal sealed class ProcessingException : Exception
 
     private static (string Title, string Message)? AccessIssue(string diagnostic, string? failureKind, AiConnection? connection, string? command)
     {
+        if (failureKind?.StartsWith("openai-", StringComparison.Ordinal) == true)
+        {
+            // Never infer a Google connection problem from another provider's diagnostic.
+            var message = failureKind switch
+            {
+                "openai-missing" or "openai-invalid" or "openai-unchecked" or "openai-format" => "Check the OpenAI API key in Settings → AI.",
+                "openai-restricted" => "Check your OpenAI project permissions and model access.",
+                "openai-quota" => "Check your OpenAI project billing and usage limits.",
+                "openai-rateLimit" => "OpenAI reached a rate limit. Try again later.",
+                "openai-unavailable" => "Reload OpenAI models in Settings → AI and choose an available model.",
+                "openai-settings" => "Check OpenAI reasoning and output detail in Settings → AI.",
+                "openai-voice" => "Choose an OpenAI voice in Settings → Narration.",
+                "openai-connectivity" => "Check your internet connection and try again.",
+                "openai-service" => "OpenAI is temporarily unavailable. Try again later.",
+                "openai-size" or "openai-media" => "Try a shorter clip or a smaller request.",
+                "openai-incomplete" => "OpenAI returned an incomplete result. Try again.",
+                "openai-refusal" => "OpenAI declined this request. Review the content before trying again.",
+                _ => "Check your OpenAI model and content, then try again."
+            };
+            return ("OpenAI Request Failed", message);
+        }
         if (failureKind == "private-youtube-video" || diagnostic == YouTubeVideo.PrivateAnalysisMessage)
             return ("AI Analysis Unavailable", YouTubeVideo.PrivateAnalysisMessage);
         if (failureKind == "youtube-video-access")

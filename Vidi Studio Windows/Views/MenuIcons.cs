@@ -5,7 +5,18 @@ namespace Vidi_Studio_Windows.Views;
 
 public static class MenuIcons
 {
-    public static FontIcon Create(string action) => new()
+    public static FontIcon Create(string action) => action switch
+    {
+        "Gemini" or "Gemini Developer API" or "Gemini Voices" or "Use default (Gemini)" or "Browse Gemini Files…" or "gemini-files-browser" =>
+            Provider(Models.ProviderDisplay.Gemini),
+        "OpenAI" or "OpenAI Voices" or "Use default (OpenAI)" or "Use OpenAI" or "Use OpenAI Instead" =>
+            Provider(Models.ProviderDisplay.OpenAI),
+        _ => Standard(action)
+    };
+
+    private static FontIcon Provider(string mark) => new() { FontFamily = new FontFamily("Segoe UI Symbol"), FontSize = 16, Glyph = mark };
+
+    private static FontIcon Standard(string action) => new()
     {
         FontFamily = new FontFamily("Segoe Fluent Icons"), FontSize = 16,
         Glyph = action switch
@@ -13,6 +24,10 @@ public static class MenuIcons
             "Import video" or "New project" => "\uE710",
             "New project from video…" => "\uE714",
             "new-youtube-project" or "New YouTube project" or "New project from YouTube…" => "\uE71B",
+            "AI Processing" => "\uE945",
+            "AI Provider Settings…" => "\uE9E9",
+            "Narration Settings…" => "\uE767",
+            "Show Processing History" => "\uE81C",
             "Assign AI Provider" => "\uE8EC",
             "Filter Projects by AI Provider" or "All AI Providers" => "\uE71C",
             "All Projects" => "\uE8FD",
@@ -30,6 +45,9 @@ public static class MenuIcons
             "Open Sarvam API Keys" or "Open Sarvam API Keys…" => "\uE8A7",
             "Check API Key" or "Checking API Key…" => "\uE73E",
             "Refresh Models" or "Refreshing Models…" or "Refresh Voices" => "\uE72C",
+            "Speech rate" => "\uEC4A",
+            "Pitch" => "\uE9D9",
+            "Speech volume" => "\uE767",
             "Play Sample" => "\uE768",
             "Stop Sample" => "\uE71A",
             "Download or Remove Voices…" => "\uE896",
@@ -65,7 +83,7 @@ public static class MenuIcons
             "remove-original-audio" or "Remove Original Audio…" => "\uE74D",
             "Clear Local Playback Video Selection" => "\uE711",
             "Import original audio" or "Import AD audio" => "\uE767",
-            "Import narration audio…" => "\uE8D6",
+            "Import Segment Audio…" => "\uE8D6",
             "Sort segments" => "\uE8CB",
             "sort-segments" => "\uE8CB",
             "clear-segment-filter" => "\uE894",
@@ -75,6 +93,7 @@ public static class MenuIcons
             "summary-zoom-out" => "\uE71F",
             "summary-zoom-reset" => "\uE7A7",
             "open-project-here" => "\uE8E5",
+            "choose-project-location" => "\uE8B7",
             "copy" => "\uE8C8",
             "select-all" or "selection-toggle" => "\uE8B3",
             "Sign in" => "\uE77B",

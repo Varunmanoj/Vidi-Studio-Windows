@@ -10,7 +10,7 @@ public static class OnlineRequirements
 {
     public static bool AcceptsHost(string? host, OnlineService service)
     {
-        var expected = service switch { OnlineService.ElevenLabs => "api.elevenlabs.io", OnlineService.Sarvam => "api.sarvam.ai", OnlineService.Gemini => "generativelanguage.googleapis.com", OnlineService.YouTube => "youtube.com", _ => "huggingface.co" };
+        var expected = service switch { OnlineService.ElevenLabs => "api.elevenlabs.io", OnlineService.Sarvam => "api.sarvam.ai", OnlineService.OpenAI => "api.openai.com", OnlineService.Gemini => "generativelanguage.googleapis.com", OnlineService.YouTube => "youtube.com", _ => "huggingface.co" };
         return host != null && (host.Equals(expected, StringComparison.OrdinalIgnoreCase) || host.EndsWith("." + expected, StringComparison.OrdinalIgnoreCase));
     }
     public static readonly HashSet<string> GeminiCommands = new(StringComparer.Ordinal) {
@@ -37,6 +37,17 @@ public static class OnlineRequirements
         "transcribe" or "generate-summary" or "generate-ad-cues" or "reanalyze-segment" or "reanalyze-transcript-segment";
     internal static bool PrivateYouTubeAnalysisCommand(string command) => VideoAICommand(command) ||
         command is "capture-frame" or "prepare-analysis-video" or "check-video-availability";
+    internal static OnlineService? NarrationService(string engine) => engine switch {
+        "gemini" => OnlineService.Gemini,
+        "openai" => OnlineService.OpenAI,
+        "sarvam" => OnlineService.Sarvam,
+        "elevenlabs" => OnlineService.ElevenLabs,
+        _ => null
+    };
+
+    internal static bool NarrationAvailable(string engine, Func<OnlineService, bool> canReach) =>
+        NarrationService(engine) is not { } service || canReach(service);
+
     internal static bool NarrationCommand(string command) => command is "synthesize-tts" or "synthesize-speech" or "preview-tts" or "synthesize-changed";
     internal static bool RequiresAIConnection(string command, bool usesGeminiNarration) =>
         NarrationCommand(command) ? usesGeminiNarration :
@@ -47,11 +58,15 @@ public static class OnlineRequirements
         var extra = arguments?.ToArray() ?? Array.Empty<string>();
         if (command == "elevenlabs-settings") return new[] { OnlineService.ElevenLabs };
         if (command == "check-sarvam-key") return new[] { OnlineService.Sarvam };
-        if (GeminiCommands.Contains(command)) return new[] { OnlineService.Gemini };
+        if (command == "check-openai-key") return new[] { OnlineService.OpenAI };
+        var tasks = ProviderRouting.ForCommand(command, extra);
+        if (tasks.Length > 0) return tasks.Select(task => ProviderRouting.OpenAI(settings.Data, project, task)
+            ? OnlineService.OpenAI : OnlineService.Gemini).Distinct().ToArray();
+        if (GeminiCommands.Contains(command) || command is "gemini-files" or "gemini-files-delete") return new[] { OnlineService.Gemini };
         if (NarrationCommand(command))
         {
-            var provider = narrationProvider ?? settings.Get("ttsMode", "windows-core");
-            return provider switch { "gemini" => new[] { OnlineService.Gemini }, "sarvam" => new[] { OnlineService.Sarvam }, "elevenlabs" => new[] { OnlineService.ElevenLabs }, _ => Array.Empty<OnlineService>() };
+            var provider = narrationProvider ?? SettingsStore.GetString(ProviderRouting.Speech(settings.Data, project)["ttsMode"], "windows-core");
+            return NarrationService(provider) is { } service ? new[] { service } : Array.Empty<OnlineService>();
         }
         if (command is "import-youtube" or "youtube-playback") return new[] { OnlineService.YouTube };
         if (command == "download-voice") return new[] { OnlineService.Voices };
@@ -66,6 +81,11 @@ public static class OnlineRequirements
 internal sealed class VoiceSelectionWarning
 {
     private OnlineService? warnedService;
+    internal void NoteConnection(OnlineService service, ConnectionState state)
+    {
+        if (service == warnedService && state == ConnectionState.Available) warnedService = null;
+    }
+
     internal bool ShouldWarn(OnlineService? service, ConnectionState state)
     {
         if(service == null || state == ConnectionState.Available) { warnedService=null; return false; }

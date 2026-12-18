@@ -128,6 +128,15 @@ def check_row_more_actions(mac_content, windows_commands, mac_language, windows_
     row_branch = windows_commands.split('\n        if (segment != null)\n        {', 1)[1].split('\n        else\n        {', 1)[0]
     if 'Copy' in row_branch or 'ShowCopyToAsync' in row_branch:
         raise ValueError('Windows individual row context and More Actions must omit copying')
+    for source, markers in (
+        (helper, ('Menu("Delete", systemImage: "trash")', 'segmentDeleteAction("segment-one-delete", icon: "trash", row: row)',
+                  'segmentDeleteAction("segment-one-delete-audio", icon: "speaker.slash", row: row)')),
+        (row_branch, ('if (!moreActionsOnly && segment.IsDescription && id == "segment-one-delete")',
+                      'var deletion = new MenuFlyoutSubItem', 'deletion.Items.Add(CreateRowItem("segment-one-delete"))',
+                      'deletion.Items.Add(CreateRowItem("segment-one-delete-audio"))')),
+    ):
+        if not all(marker in source for marker in markers):
+            raise ValueError('Description context menus must group both delete commands under Delete')
     if 'Button(editorActions.currentSectionCopyTitle,' not in mac_language or 'Content = CurrentSectionCopyTitle' not in windows_language:
         raise ValueError('Inspector must retain the current-section Copy and Translate action')
     if 'editorActions.copyCurrentSection()' not in mac_language or 'copyAll.Click += async (_, _) => await RunDesktopCommandAsync("copy-to", copyCurrentSectionOnly: true)' not in windows_language:
@@ -156,6 +165,8 @@ def check_single_segment_commands(mac, windows, content, commands):
     ]:
         for token in tokens:
             if token not in source: raise ValueError('Single-segment command guard missing: ' + token)
+    if 'case "segment-one-import-audio": return "Import Segment Audio…"' not in mac or '"segment-one-import-audio" => "Import Segment Audio…"' not in windows:
+        raise ValueError('Import Segment Audio must use the same name in both desktops')
     mac_edit = mac.split('CommandGroup(replacing: .pasteboard)', 1)[1].split('CommandGroup(replacing: .textEditing)', 1)[0]
     win_edit = windows.split('Menu("Edit",', 1)[1].split('Menu("View",', 1)[0]
     for action in ['edit', 'play', 'skip', 'synthesize', 'rewrite', 'import-audio', 'delete-audio', 'reanalyze']:
@@ -264,8 +275,11 @@ def check_export_completion_sound(mac, windows):
                   'soundPreview.Dispose();'):
         if token not in windows: raise ValueError('Windows preview/menu state contract missing: ' + token)
 
-    for token in ('restore-speech-defaults-menu', 'restore-highlight-defaults-menu'):
-        if token not in mac or token not in windows: raise ValueError('Missing matching Narration restore menu: ' + token)
+    if 'restore-highlight-defaults-menu' not in mac or 'restore-highlight-defaults-menu' not in windows:
+        raise ValueError('Missing matching highlight restore menu')
+    if ('Button("Restore Defaults", systemImage: "arrow.counterclockwise", action: action)' not in mac or
+            'SpeechAction(controls, "Restore Defaults", "restore-speech-defaults", RestoreSpeechDefaults)' not in windows):
+        raise ValueError('Narration requires the matching Restore Defaults action and menu')
 
 
 def check_summary_highlight_appearance(mac, model, readback, windows, voices):
@@ -317,7 +331,7 @@ def check_all_highlight_defaults(mac, model, windows):
 
 
 def check_sarvam_settings(mac, windows):
-    controls = ['sarvam-search-clear-icon','sarvam-style-filter','sarvam-voice-search','sarvam-voice-sort','sarvam-search-focus','sarvam-search-clear','sarvam-filters-reset','sarvam-key-check','sarvam-key-delete-icon','summary-controls-reset','sarvam-models-refresh','sarvam-model','sarvam-language','sarvam-voice','sarvam-pace','sarvam-temperature',
+    controls = ['sarvam-search-clear-icon','sarvam-style-filter','sarvam-voice-search','sarvam-voice-sort','sarvam-search-focus','sarvam-search-clear','sarvam-filters-reset','sarvam-key-check','sarvam-key-delete-icon','summary-controls-reset','sarvam-controls-reset','sarvam-models-refresh','sarvam-model','sarvam-language','sarvam-voice','sarvam-pace','sarvam-temperature',
                 'sarvam-pitch','sarvam-loudness','sarvam-preprocessing','sarvam-sample-rate','sarvam-codec',
                 'sarvam-key-edit','sarvam-key-delete','sarvam-key-dashboard','sarvam-sample-play','sarvam-sample-stop',
                 'summary-engine','summary-voice','summary-rate','summary-pitch','summary-volume','summary-manage-voices']
@@ -338,5 +352,102 @@ def check_elevenlabs_settings(mac, windows):
         if identifier not in mac or identifier not in windows: raise ValueError('Missing ElevenLabs paired control/menu: ' + identifier)
     for source, token in [(mac, '.contextMenu'),(windows,'ContextFlyout = menu')]:
         if token.replace(' ','') not in source.replace(' ',''): raise ValueError('ElevenLabs controls need context menus')
-    for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Sample unavailable']:
+    for title in ['Account Plan','Usage this period','Remaining allowance','Add & Select','Play Demo','Stop Demo','Play Sample','Stop Sample','Sample unavailable']:
         if title not in mac or title not in windows: raise ValueError('Missing ElevenLabs shared workflow: ' + title)
+
+def check_gemini_controls(settings, inspector, win_settings, win_inspector):
+    """Advanced settings and per-project file actions share a guarded menu path."""
+    for code, tokens in (
+        (settings, ('"Use latest available models"', 'guard canSelectLatest else', '.contextMenu { latestModelsAction }',
+                    'choiceMenu($studio.settings.videoProcessing', '"gemini-video-processing"', '"gemini-api-version"')),
+        (win_settings, ('"Use latest available models"', 'latest.ContextFlyout = latestMenu;',
+                        'if (latest.IsEnabled) SelectLatestModels();', 'processing.ContextFlyout = processingMenu;',
+                        'processing.IsEnabled && CanSelectProvider("gemini-developer")', 'item.IsChecked = Equals(processing.SelectedItem, option)')),
+        (inspector, ('fileAction("Prepare Video for Analysis"', 'fileAction("Refresh Status"', '.contextMenu { readFrame }',
+                     'studio.execute(command, project: project)')),
+        (win_inspector, ('LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click)',
+                         'LinkAction(RefreshAnalysisButton, Symbol.Refresh, Command_Click)',
+                         'LinkAction(OcrFrameButton, Symbol.Scan, Ocr_Click)', 'button.IsEnabled && button.Visibility == Visibility.Visible',
+                         'button.ContextFlyout = menu;')),
+    ):
+        for token in tokens:
+            if token not in code:
+                raise ValueError('Gemini controls require matching guarded menus: ' + token)
+    if inspector.count('.contextMenu { action }') < 2:
+        raise ValueError('Gemini controls require both file menus')
+
+
+def check_provider_settings(mac, mac_settings, windows, windows_settings):
+    """Both desktops must offer the same choices through guarded keyboard menus."""
+    ids = ('local-ai-provider', 'local-provider-', 'openai-quality', 'openai-model-',
+           'openai-reasoning', 'openai-detail', 'openai-speech-model', 'openai-voice')
+    for name in ids + ('narration-source',):
+        owner = mac_settings if name == 'narration-source' else mac
+        if not re.search(
+                r'ProviderChoice\(title: [^,]+, id: "' + name + '"', owner):
+            raise ValueError("Mac provider choice missing its menu: " + name)
+        if not re.search(r'ProviderChoice\([^,]+, [^,]+, "' + name + '"', windows):
+            raise ValueError("Windows provider choice missing its menu: " + name)
+    for name in ('openai-speech-rate', 'openai-speech-pitch', 'openai-speech-volume'):
+        if not re.search(r'tuningSlider\("[^"]+", id: "' + name + '"', mac):
+            raise ValueError("Mac OpenAI tuning slider missing: " + name)
+        if not re.search(r'AddOpenAISpeechSlider\(rows, "[^"]+", "' + name + '"', windows):
+            raise ValueError("Windows OpenAI tuning slider missing: " + name)
+    for source, required in (
+        (mac, ('Picker(title, selection: selection)', '.contextMenu {', 'Toggle(item.1, systemImage: symbol(item)',
+               'value == item.0', 'guard enabled, canSelect(next)', 'if checked { selection.wrappedValue = item.0 }',
+               '.disabled(!enabled || !canSelect(item.0))', '.selectionDisabled(!canSelect(option.0))',
+               'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',
+               'return speechSlider(title, value: selection', 'if checked { selection.wrappedValue = Double(percent) / 100 }',
+               'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
+               'action: manage)', '.contextMenu { connectionMenu }')),
+        (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled && Allowed(choice)',
+                   'slider.ContextFlyout = menu;', 'if (slider.IsEnabled) slider.Value = target;',
+                   'item.IsChecked = Math.Abs(slider.Value - target) < .001;',
+                   'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice',
+                   'verify.IsEnabled = check.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
+                   'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',
+                   'delete.Click += async (_, _) => await Delete()', 'check.ContextFlyout = ConnectionMenu()',
+                   'site.ContextFlyout = ConnectionMenu()', 'remove.ContextFlyout = ConnectionMenu()')),
+        (mac_settings, ('guard studio.canSelectNarrationEngine(engine)',
+                       '.disabled(!studio.canSelectNarrationEngine(option.0))')),
+        (windows_settings, ('mode.IsEnabled && CanSelectNarrationEngine(option.Id)',
+                            'if (!CanSelectNarrationEngine(selected.Id))', 'SetVoiceSampleMenu(samplePlayButton', 'CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id)',
+                            '() => _ = Preview(sample.Text)', '() => StopSample()')),
+    ):
+        for token in required:
+            if token not in source:
+                raise ValueError("Provider menu lost shared state or an action: " + token)
+    actions = ('Check API Key & Reload Models', 'Open OpenAI API Keys', 'Delete OpenAI API Key…')
+    for action in actions:
+        if action not in mac or action not in windows:
+            raise ValueError("Connection action differs across desktops: " + action)
+
+
+def check_processing_menu(mac, windows):
+    """Settings destinations stay on both menus. Only an editor can focus history."""
+    actions = [('ai-provider-settings', 'AI Provider Settings…', 'P'),
+               ('narration-settings', 'Narration Settings…', 'V'),
+               ('show-processing-history', 'Show Processing History', 'H')]
+    m = mac.partition('Menu("AI Processing", systemImage: "cpu")')[2].partition('Menu("Analysis"')[0]
+    w = windows.partition('Submenu("AI Processing",')[2].partition('Submenu("Analysis"')[0]
+    for source, call in ((m, 'processingActions.run'), (w, 'Command')):
+        positions = [source.find(f'{call}("{key}")') for key, _, _ in actions]
+        if min(positions) < 0 or positions != sorted(positions):
+            raise ValueError("AI Processing menu order or dispatch")
+    for key, title, letter in actions:
+        if f'Button("{title}", systemImage:' not in m or f'"{key}" => "{title}"' not in windows:
+            raise ValueError("AI Processing menu title " + key)
+        shortcut = f'.keyboardShortcut("{letter.lower()}", modifiers: [.command, .option, .shift])'
+        if not m.partition(f'processingActions.run("{key}") }}')[2].strip().startswith(shortcut):
+            raise ValueError("AI Processing Mac shortcut " + key)
+        expected = f'["{key}"] = (VirtualKey.{letter}, VirtualKeyModifiers.Control | VirtualKeyModifiers.Menu | VirtualKeyModifiers.Shift, "Ctrl+Alt+Shift+{letter}")'
+        if expected not in windows or f'case "{key}":' not in windows or f'case "{key}":' not in mac:
+            raise ValueError("AI Processing shortcut or action " + key)
+    for source, token in ((m, 'if allProjects == nil'), (m, '.disabled(browser?.requestProcessingHistory == nil)'),
+                          (mac, 'editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject'),
+                          (windows, 'if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null'),
+                          (windows, 'ShowSettingsSectionAsync(2, ProjectManagementTarget())'),
+                          (windows, 'case "ai-provider-settings": await ShowSettingsSectionAsync(3)')):
+        if token not in source:
+            raise ValueError("AI Processing source or editor scope " + token)

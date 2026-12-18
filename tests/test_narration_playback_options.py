@@ -19,7 +19,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('var sections = ["Appearance", "Projects", "Narration", "Gemini"]', mac_settings)
         self.assertIn('sections.append("Developer prompts")', mac_settings)
         self.assertIn('sections += ["Storage", "Help", "About"]', mac_settings)
-        self.assertIn('ContentUnavailableView("No Open Projects"', mac_settings)
+        self.assertIn('Text("No Open Projects")', mac_settings)
         self.assertIn('Toggle("Narration during playback", isOn: $narrationEnabled)', mac_settings)
         self.assertIn('Toggle("Follow synchronized transcript", isOn: $followEnabled)', mac_settings)
         self.assertIn('"projectNarrationEnabled.\\(projectID)"', mac_model)
@@ -30,22 +30,28 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('"Narration during playback"', win_projects)
         self.assertIn('"Follow synchronized transcript"', win_projects)
 
-    def test_mac_keeps_all_engines_selectable_and_locks_gemini_playback(self):
+    def test_mac_keeps_engines_visible_and_locks_cloud_playback(self):
         settings = (ROOT/'VidiStudio Mac/VidiStudio/SettingsView.swift').read_text()
         overview = (ROOT/'VidiStudio Mac/VidiStudio/ADOverviewView.swift').read_text()
         for source in (settings, overview):
             self.assertNotIn('allowsGeminiNarration', source)
         self.assertIn('Label("Apple Voices", systemImage: "speaker.wave.2").tag("system")', settings)
         self.assertIn('Label("Piper Voices", systemImage: "waveform.circle").tag("piper")', settings)
-        self.assertIn('Label("Gemini Voices", systemImage: "sparkles").tag("gemini")', settings)
-        self.assertIn('Text("Apple Voices").tag("system")', overview)
-        self.assertIn('Text("Piper Voices").tag("piper")', overview)
-        self.assertIn('Text("Gemini Voices").tag("gemini")', overview)
-        self.assertIn('if studio.settings.ttsMode == "gemini" {\n                    GeminiVoiceBrowser(studio: studio)', settings)
-        self.assertIn('if studio.settings.ttsMode == "piper" {', settings)
-        self.assertIn('PiperVoiceSettingsView(settings: $studio.settings)', settings)
-        self.assertIn('if studio.settings.ttsMode == "system" {', settings)
-        self.assertIn('.disabled(studio.settings.usesCloudNarration)', settings)
+        self.assertIn('Label("Gemini Voices", systemImage: "sparkle").tag("gemini")', settings)
+        self.assertIn('Label("OpenAI Voices", systemImage: "circle.circle").tag("openai")', settings)
+        self.assertIn('.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))', settings)
+        self.assertIn('.selectionDisabled(!studio.canSelectNarrationEngine("openai"))', settings)
+        self.assertIn('if studio.voiceSettings.ttsMode == "openai" { OpenAIVoiceSettings(studio: studio) }', settings)
+        # Choice belongs in source-specific Settings. The overview reports the effective profile.
+        self.assertIn('statistic("Speech engine", value: NarrationVoiceFormatting.engineDisplayName(studio.projectSpeech.currentNarrationEngine))', overview)
+        self.assertIn('statistic("Selected voice", value: studio.currentNarrationSummary)', overview)
+        self.assertIn('studio.projectSpeech.currentNarrationLanguage', overview)
+        self.assertNotIn('Picker("Speech engine"', overview)
+        self.assertIn('if studio.voiceSettings.ttsMode == "gemini" {\n                    GeminiVoiceBrowser(studio: studio)', settings)
+        self.assertIn('if studio.voiceSettings.ttsMode == "piper" {', settings)
+        self.assertIn('PiperVoiceSettingsView(settings: $studio.voiceSettings)', settings)
+        self.assertIn('if studio.voiceSettings.ttsMode == "system" {', settings)
+        self.assertIn('.disabled(studio.voiceSettings.usesCloudNarration)', settings)
 
     def test_mac_no_longer_resets_the_engine_for_preview_playback(self):
         source = (ROOT/'VidiStudio Mac/VidiStudio/StudioModel.swift').read_text()
@@ -54,7 +60,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('var ttsMode = "system" {', source)
         self.assertIn('var narrationPlayback = "generated" {', source)
         self.assertIn('let migratedNarrationPlayback = settings.normalizeNarrationPlayback()', source)
-        self.assertIn('case "gemini": return "Gemini Voices"', source)
+        self.assertIn('case "gemini", "gemini-developer": return "Gemini Voices"', source)
         self.assertIn('case "system": return "Apple Voices"', source)
 
     def test_windows_switches_gemini_to_generated_playback(self):
@@ -64,9 +70,11 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('new("sapi5", "Windows SAPI 5")', source)
         self.assertIn('new("piper", "Piper Voices")', source)
         self.assertIn('new("gemini", "Gemini Voices")', source)
-        self.assertIn('draft["ttsMode"] = selected.Id;\n                UpdateNarrationPlaybackChoice();', source)
-        self.assertIn('field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs");', source)
-        self.assertIn('SettingsStore.NormalizeNarrationPlayback(draft);', source)
+        self.assertIn('new("openai", "OpenAI Voices")', source)
+        self.assertIn('BuildOpenAIVoice(voiceGroup);', source)
+        self.assertIn('SpeechDraft["ttsMode"] = selected.Id;\n                UpdateNarrationPlaybackChoice();', source)
+        self.assertIn('field.IsEnabled = SettingsStore.GetString(SpeechDraft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs" or "openai");', source)
+        self.assertIn('SettingsStore.NormalizeNarrationPlayback(SpeechDraft);', source)
 
     def test_windows_gemini_browser_uses_bundled_voices_and_hides_local_sliders(self):
         gemini = (ROOT/'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.Gemini.cs').read_text()
@@ -79,8 +87,12 @@ class NarrationPlaybackOptions(unittest.TestCase):
             self.assertEqual(catalog['Achernar'], 'Soft')
         self.assertNotIn('LoadGeminiVoicesAsync', dialog)
         self.assertNotIn('Header = "Filter voices"', dialog)
-        self.assertIn('localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;', dialog)
-        self.assertIn('samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));', dialog)
+        self.assertIn('localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" or "openai" ? Visibility.Collapsed : Visibility.Visible;', dialog)
+        self.assertIn('samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && CanSampleOnline(provider));', dialog)
+
+        availability = (ROOT/'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.OpenAI.cs').read_text()
+        self.assertIn('"gemini" => HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)', availability)
+        self.assertIn('"openai" => !model.Busy && ProviderRouting.Available(draft, "tts_audio", SpeechDraft)', availability)
 
     def test_windows_migrates_legacy_engines_without_resetting_preview_choice(self):
         source = (ROOT/'Vidi-Studio-Windows/Vidi Studio Windows/Services/SettingsStore.cs').read_text()
@@ -253,7 +265,7 @@ class NarrationPlaybackOptions(unittest.TestCase):
         self.assertIn('summaryReader.stop()\n            refreshEditorShortcutActions(updateHandler: true)', mac_content)
         self.assertIn('Model.ProjectReloaded += (_, _) => { readback.Stop(); RefreshProject(); };', main_window)
         self.assertIn('if (playing && !wasPlaying) readback.Stop();', main_window)
-        self.assertIn('mode == "piper" ? settings.Get("piperVoice", settings.Get("systemVoice"))', win_live)
+        self.assertIn('mode == "piper" ? settings.SpeechValue("piperVoice", settings.SpeechValue("systemVoice"))', win_live)
         self.assertNotIn('preview-tts', win_live)
         self.assertNotIn('engine.RunAsync', win_live)
 

@@ -9,7 +9,7 @@ class ProjectMenuActions(unittest.TestCase):
     def test_menu_entries_use_the_common_guarded_command_path(self):
         source = (PROJECT / 'MainWindow.Menus.cs').read_text(encoding='utf-8')
         self.assertIn('Separator(), Command("rename-project"), Command("trash-project")),', source)
-        self.assertIn('Submenu("Import", Command("import-transcript"), Command("import-summary"), Command("import-descriptions"), Command("import-original-audio"), Command("import-ad-audio"), Separator(), Command("import-assets"))', source)
+        self.assertIn('Submenu("Import", Command("import-transcript"), Command("import-summary"), Command("import-descriptions"), Command("import-original-audio"), Command("remove-original-audio"), Command("choose-playback-video"), Command("remove-playback-video"), Command("import-ad-audio"), Separator(), Command("import-assets"))', source)
         self.assertIn('"import-assets" => "Import Existing Assets…"', source)
         self.assertIn('if (!desktopEditorVisible || Model.Project is not { } p) return false;', source)
         self.assertIn('if (!Model.Idle) return false;', source)
@@ -23,7 +23,7 @@ class ProjectMenuActions(unittest.TestCase):
 
     def test_whole_project_recycling_is_confirmed_and_recoverable(self):
         source = (PROJECT / 'MainWindow.xaml.cs').read_text(encoding='utf-8')
-        action = source.split('private async Task DeleteProjectAsync(', 1)[1].split('private void RefreshProjectIntegrity()', 1)[0]
+        action = source.split('private async Task DeleteProjectAsync(', 1)[1].split('internal void RefreshProjectIntegrity()', 1)[0]
         self.assertIn('if (!await Confirm(title, message, action)) return;', action)
         self.assertIn('if (!await Model.DeleteProjectFolderAsync(p)) return;', action)
         self.assertIn('App.CloseEditorsForDeletedProject(p);', action)

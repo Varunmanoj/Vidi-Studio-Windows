@@ -2,8 +2,10 @@ using Microsoft.UI.Xaml;
 using System;
 using System.Linq;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Automation;
 using System.Threading.Tasks;
 using Vidi_Studio_Windows.Models;
+using Vidi_Studio_Windows.Services;
 
 namespace Vidi_Studio_Windows;
 
@@ -11,6 +13,31 @@ public sealed partial class MainWindow
 {
     internal bool CanUseProjectLanguageSettings => !Model.Busy && !HasUnsavedLanguageSummary;
     internal bool CanDeleteProjectSettingsContent => CanUseProjectLanguageSettings && Model.Project is { IntegrityPlaceholder: false };
+    internal void AddProjectLanguageSetting(StackPanel group, StudioProject project, Action changed)
+    {
+        const string title = "Project Language";
+        var supported = OutputLanguage.GenerationOptions(ProviderRouting.UsesOpenAIForOutputLanguage(Model.Settings.Data, project))
+            .Select(language => language.Id).ToHashSet();
+        var choices = OutputLanguage.Options.Where(language => supported.Contains(language.Id) || language.Id == project.SelectedLanguage)
+            .Select(language => new OutputLanguage(language.Id, project.ViewingLanguageTitle(language.Id))).ToArray();
+        var picker = new ComboBox
+        {
+            ItemsSource = choices, SelectedItem = choices.FirstOrDefault(language => language.Id == project.SelectedLanguage),
+            DisplayMemberPath = "Title", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = CanUseProjectLanguageSettings
+        };
+        AutomationProperties.SetName(picker, title);
+        AutomationProperties.SetAutomationId(picker, "settings-project-language");
+        Views.SettingsDialog.AttachLanguageChoices(picker);
+        Views.SettingsDialog.CompactRow(group, title, picker, true);
+        picker.SelectionChanged += async (_, _) =>
+        {
+            if (!picker.IsEnabled || !CanUseProjectLanguageSettings || Model.Project is not { } current || current.Id != project.Id ||
+                picker.SelectedItem is not OutputLanguage choice || choice.Id == current.SelectedLanguage) return;
+            await RunLanguageActionAsync("select-language", new[] { "--language", choice.Id });
+            changed();
+        };
+    }
+
     internal StackPanel ProjectLanguageSettingsPanel(bool editing, Action<bool> setEditing, Action changed)
     {
         var panel = BuildLanguageResultsPanel(Model.Project!, true, editing, setEditing, changed);

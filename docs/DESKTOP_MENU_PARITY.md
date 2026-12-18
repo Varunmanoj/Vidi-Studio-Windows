@@ -11,9 +11,9 @@ Mac is the reference layout. Windows' shared menus follow this order:
 - **File:** New Project, Open Project Folder, Export. Native Windows additions: Open Editor in New Window, Settings, Close Window.
   - Closing a project editor from the File menu brings All Projects forward. macOS uses its native Close command and Windows uses Close Window. The respective Command-W and Ctrl-W shortcuts use the same route.
 - **Edit:** Search Project… / Search Projects… (`focus-search`, Command-F / Ctrl-F), Clear Search (`clear-search`), and contextual Open Result / Review Draft… (`open-search-result`), separator; Copy and Translate… followed by the active section’s Edit/Done Editing command (`segment-edit-mode`, Command-Option-E / Ctrl-Alt-E). The latter uses the same guarded toggle and dynamic title as Project > Segments and the inspector. In Descriptions it reads Edit Audio Description Segments or Done Editing Segments. The inspector retains its matching Done control while editing. Copy and Translate… (`copy-to`) opens the same translation and duplication dialog with the project language as source and one target-language picker on both platforms. No new shortcut; native text-copy shortcuts keep their normal behavior. The command is also available in the language inspector and editor background context menu. The inspector has one Copy and Translate button named for the active section, with no duplicate per-content buttons. Its dialog preselects only that section (both transcript and descriptions on AD Transcript); the generic Edit-menu action preselects all three content types. Selected Segments Only is available when rows are selected and starts off for both entry points. Both use the same guarded copy command with an explicit current-section default. Individual transcript/description row right-click and More Actions (ellipsis) menus omit Copy and Translate… on both desktops; Edit > Copy and Translate… and inspector entry points remain available. Selected rows make Selected Segments Only available; whole results can be copied individually or together. It works in viewing mode, requires saved nonempty content and an idle app, and is blocked by pending summary edits. Translate Text defaults on; Translate and Copy requires Gemini access and a specific target language. Turning Translate Text off enables local duplication into a different language category, including Auto when the source is another category. Both Translate and Copy and Copy are disabled when source and target languages match; the engine also rejects those requests before changing the project. Translations preserve timing and source results but need new narration.
-- **View:** Project Language (dynamic checked saved-language choices), separator; Preview, Timeline, Show/Hide Thumbnail Images (hidden by default, remembered on device, no shortcut); Project List visibility, Inspector visibility; Project List View, Project Grid View.
+- **View:** Project Language (dynamic checked saved-language choices), separator; Preview, Transcript Overlay (Transcript tab only), Timeline, Show/Hide Thumbnail Images (hidden by default, remembered on device, no shortcut); Project List visibility, Inspector visibility; Project List View, Project Grid View.
 - **Playback:** Segment Narration (when applicable), separator, Preview, Full-Screen Video, dynamic Play Video/Pause Video, conditional Stop Video, Rewind/Fast Forward 5 Seconds, Toggle Narration. Stop Video is hidden before playback and after stopping/completion; it remains available while paused. The video transport uses the same conditional Stop control on both desktops.
-  - **Transcript Overlay:** Cycle; Off, Transcript, AD Transcript.
+  - **Transcript Overlay:** Cycle; Off, Transcript, AD Transcript. The same four commands, in the same order and with the same shortcut labels, also appear under View > Transcript Overlay on the Transcript tab. Both menus and the toolbar share the checked mode and playback availability.
   - **Summary Reading:** Play/Resume, Pause, Stop; Previous/Next Sentence; Previous/Next Paragraph; Read from Start, Read from Selection, Read Selected Text.
 - **Project:**
   - **Editor Sections:** Transcript, Summary, Descriptions, AD Transcript, Overview.
@@ -53,7 +53,7 @@ Windows row/header More action buttons in Transcript, Descriptions, and AD Trans
 
 Speech-engine selection is independent of the narration playback mode. Both apps keep the saved engine when switching between saved-audio and live preview, and preview playback speaks segment text live without creating audio files in the project. Mac uses Apple Speech or a temporary Piper WAV for live preview; Windows uses the selected Windows OneCore, SAPI 5, or Piper voice. Gemini remains selectable for saved narration generation in either playback mode.
 
-The speech engine controls which engine generates saved narration audio: `Apple Voices`, `Piper Voices`, or `Gemini Voices` on Mac; `Windows OneCore`, `Windows SAPI 5`, `Piper Voices`, or `Gemini Voices` on Windows. **Piper Voices** is a bundled offline neural engine on both desktops; its voices are downloaded from an in-app catalog and work for samples, saved narration, live preview, and summary read-aloud. Mac synthesizes in-process with the bundled Python engine, while Windows runs the bundled Piper runtime through SpeechHost. Summary read-aloud always uses the same engine and voice chosen for narration on both platforms. The Playback → Summary Reading commands are unaffected by this engine choice apart from using its selected voice. These are settings choices, not menu items, so no menu hierarchy changes. `Gemini Voices` stays selectable and saved in either playback mode, and its voice picker lists only the voice names (`Aoede`, `Callirrhoe`, `Charon`, `Fenrir`, `Kore`, `Leda`, `Orus`, `Puck`, `Zephyr`) on both platforms without language/gender suffixes. Speech rate, pitch, and volume sliders are shown for `Apple Voices` and `Piper Voices` on Mac and for `Windows OneCore`, `Windows SAPI 5`, and `Piper Voices` on Windows, and are hidden under `Gemini Voices`, which does not support those controls. The Overview reflects the selected engine on both platforms: Mac's overview engine picker is live-bound to settings; Windows refreshes its overview speech-engine line whenever the settings dialog closes. Generation commands always use the engine saved in settings, and the legacy `device` playback alias still migrates to Windows' `ondevice` on load/save.
+Saved narration uses Apple Voices on Mac or Windows OneCore and SAPI 5 on Windows, as well as Piper Voices, Gemini Voices, OpenAI Voices, Sarvam Voices and ElevenLabs Voices on both platforms. Installed Piper voices support offline speech. Select a separate on-device Summary voice. The Playback > Summary Reading commands retain their current shortcuts.
 
 The summary editor's Markdown commands are editor-local. They use the shortcut list documented in Help (Command-B, Command-I, Command-Shift-X, Command-Option-Backtick, Command-Option-Shift-C, Command-K, Command-Shift-I, Command-Option-1–6, Command-Option-0, Command-Shift-8/7/9, Command-Option-Shift-Q, Command-Option-T, Command-Option-Hyphen, Command-Option-Shift-K, Command-Option-Shift-P, Command-Option-Shift-M, and Command-Z/Command-Shift-Z), translated to Ctrl/Alt on Windows. Neither desktop adds a Format menu, and the commands do not apply outside the summary editor. While that editor is active, Project List View and Project Grid View (Command-Option-1/2 on Mac, Ctrl-Alt-1/2 on Windows) are disabled because those combinations insert Heading 1 and Heading 2.
 
@@ -301,17 +301,17 @@ The Settings Help shortcut reference context menu provides its checked disclosur
 
 The video preview context menu starts with Copy and Translate… when the editor section supports it, then Open Project Settings… on both platforms. If a public or unlisted YouTube project has a usable local playback file, a separate group offers YouTube Player and Local Video Player in that order. Both reuse the View commands and their native checked state.
 
-View > Video Player and the local preview context menu list Play Original Video followed by Play Smaller AI Copy when a project has an analysis copy. The native checkmark and accessible checked state identify the current preview. Disable either choice when its file is unavailable. Save the choice per project. Regenerate Smaller AI Copy is a separate command below a divider where the original exceeds 2 GB. All editor entries open the same confirmation before replacing a saved copy. Cancel is the default choice. The editor Project menu and Smaller AI Copy inspector context menu share the guarded Create Smaller AI Copy or Regenerate Smaller AI Copy action. Existing bucket videos above 2 GB also offer Create Smaller AI Copy in their row and Actions menus.
+Smaller-copy creation and regeneration are visible in project menus only when an effective local video task uses Gemini. View > Video Player and the local preview context menu list Play Original Video followed by Play Smaller AI Copy when a project has an analysis copy. The native checkmark and accessible checked state identify the current preview. Disable either choice when its file is unavailable. Save the choice per project. Regenerate Smaller AI Copy is a separate command below a divider where the original exceeds 2 GB. All editor entries open the same confirmation before replacing a saved copy. Cancel is the default choice. The editor Project menu and Smaller AI Copy inspector context menu share the guarded Create Smaller AI Copy or Regenerate Smaller AI Copy action. Existing bucket videos above 2 GB also offer Create Smaller AI Copy in their row and Actions menus.
 
 The Smaller AI Copy filename and eye button expose Smaller AI Copy Information, Open File and Open Folder from a scoped context menu. The information dialog offers the same two file actions. Open Folder selects the copy in Finder on Mac and File Explorer on Windows.
 
 Both original and AI-copy rows expose the same file information eye button, context actions and Project submenus. Open Project in Finder or File Explorer opens the project root. Create Smaller AI Copy stays visible and disabled at 2 GB or below for local projects with no copy. Both creation and regeneration require an original over 2 GB. For projects with a copy, show Regenerate Smaller AI Copy only above that limit. Upload is offered for a bucket source with no project-owned cloud copy.
 
-When Gemini Developer API is selected, editor AI commands, their keyboard shortcuts and their matching controls require verification of the current key. Changing or clearing the key disables them across open project windows. Local playback, editing, speech and exports retain their own availability rules.
+Editor AI commands, their shortcuts and matching controls require the key for the selected service. Changing or clearing a key disables the affected commands across open windows. Local playback, editing, speech and exports retain their own availability rules.
 
 File > Export uses the same source checks on both desktops. A YouTube link alone offers transcript captions. An attached local playback video enables media exports and Import & Combine.
 
-Personal Gemini, Sarvam and ElevenLabs key trash buttons and their delete menu entries open a provider-specific confirmation. Cancel or Escape keeps the local credential. Delete API Key confirms removal. macOS uses its native modal alert and Windows uses the Settings confirmation window.
+Personal Gemini, OpenAI, Sarvam and ElevenLabs key trash buttons and their delete menu entries open a provider-specific confirmation. Cancel or Escape keeps the local credential. Delete API Key confirms removal. macOS uses its native modal alert and Windows uses the Settings confirmation window.
 
 File > Browse Gemini Files… uses `gemini-files-browser` on both desktops. It appears only for Gemini Developer API with the current verified personal key. The browser’s Actions menu mirrors Search files, Refresh, Delete, List View, Table View and Done. Delete from the Actions menu, the row menu, or the selection summary opens the same confirmation with Cancel as the default.
 
@@ -321,4 +321,62 @@ File > New Project opens with Video File selected. File > New YouTube Project op
 
 Project > YouTube retains Video Details and Refresh YouTube Details. The Inspector keeps caption availability, the saved URL, and metadata refresh. File > Open in YouTube opens that link with Command-Shift-Return on Mac or Ctrl-Shift-Enter on Windows. Local caption file import and caption export remain available. Saved ASCII or Unicode transcripts are unchanged. Existing private projects can still be edited locally and used with a matching local playback video.
 
-Settings > AI uses Gemini Developer API with a personal key. Saved result provenance stays readable. The 2 GB video limit and the existing smaller-copy actions are unchanged.
+Settings > AI uses personal Gemini and OpenAI keys. Saved result provenance stays readable. The 2 GB video limit and the existing smaller-copy actions are unchanged.
+
+In New Project, the Project location row on each desktop has a **Choose Project Location…** context action with a folder icon. The row action and button open the same native chooser for the current dialog. They are unavailable while a file or folder chooser is open.
+
+On Windows, **Shift+F10** on the focused **Choose Project Location…** button opens that row’s context menu and moves focus into it. Use the arrow keys and **Enter** to select the command. Mac uses its native contextual-menu interaction.
+
+## Provider and history controls
+
+From All Projects or the editor, open **Project → AI Processing**. Use **Command-Option-Shift** on Mac or **Ctrl-Alt-Shift** on Windows with the indicated letter.
+
+| Command | Letter | Result |
+| --- | --- | --- |
+| AI Provider Settings… | P | Open Settings at AI. Check keys or change the local provider and task choices. |
+| Narration Settings… | V | Open Narration for the selected project’s source. Confirm **Video source** before changing the voice. |
+| Show Processing History | H | In an editor, reveal the Inspector, expand AI Processing and focus its disclosure control. |
+
+Select a transcript or description row in Edit mode before opening history for that segment. On Summary, inspect the saved version. On Overview, review multiple stages. The menu and shortcuts use the same actions. They do not run requests or change providers by themselves.
+
+Open **Settings** with Command-Comma or Ctrl-Comma. In **AI**, each picker exposes its choices in a keyboard-accessible menu. The same state drives the picker, icons, checkmarks and disabled choices. The OpenAI key actions share verification, browser and confirmation handlers with their context menu. Deleting the key affects only that connection. Escape cancels deletion. A model picker shows compatible choices for its task. The AI Processing default and five overrides never apply to a YouTube analysis command.
+
+Show both providers in the picker and its context menu. A missing, changed or unverified key disables that provider, including its voice and eligible older-result assignment choices. Preserve the checkmark on a saved choice. **Use default** follows the effective provider for that task. Verify that keyboard selection and direct actions cannot bypass a disabled item. Filter menus and **Show Processing History** remain usable without either key.
+
+In **Narration** use Video source to switch between Local video and YouTube video. The source, speech engine, model and voice controls share choices with their menus. Play Sample and Stop Sample must follow the actual preview state. YouTube allows OpenAI for finished narration text.
+
+The **Inspector** reports source and saved history. Provider selection stays in Settings. Assignment actions for an eligible earlier version correct the saved label only. **View** segment filters expose Text provider and, for descriptions, Narration provider. The AD Transcript row menu checks the task of the clicked row, including during mixed-provider sessions. Bulk actions, menus and their shortcuts share the same availability and confirmations. All Projects > View > Filter Projects by AI Provider combines contributors to saved analysis across languages and versions. Narration alone does not make a project match an analysis provider.
+
+The combined menu and UI checks verify the picker menu contracts, status layout and selected history. The packaged Windows smoke uses real native controls. The Mac accessibility check exercises context menu names, checkmarks, secure input, scrolling and appearance. See [AI provider checks](AI_PROVIDERS.md).
+
+### Large local videos
+
+**Use OpenAI** at import selects the provider only. The **Video analysis provider** picker under **Open Project Settings… → AI Processing** offers **Use default (Gemini)** or **Use default (OpenAI)**, **Gemini** and **OpenAI** with checked, key-aware context choices for local videos. YouTube displays Gemini as text with no change command. When a Gemini request needs a smaller copy, the prompt offers **Create Smaller AI Copy**, **Use OpenAI Instead** and **Cancel**. Native buttons and icon-bearing context actions use the same guards. Use Tab and Space or the native context menu. Escape cancels.
+
+### Provider labels and keyless imports
+
+Mac and Windows show a sparkle for Gemini and concentric circles for OpenAI beside the provider name. The default choice names the inherited provider in the picker and checked context menu. Analysis provider is read-only in the inspector and separate from Created with. YouTube creation and manual imports remain available without Gemini. AI generation, regeneration and re-analysis require Gemini from buttons, keyboard commands and menus. Finished-text narration follows its own voice setting.
+
+## OpenAI quality for local video
+
+On Mac and Windows, the Quality picker and its checked menu select Lower cost, Balanced, Higher quality or Custom. Only Custom places the six model rows, Reasoning and Output detail in the form, keyboard order, accessibility tree and context menus. Switching back to a preset leaves focus on Quality and applies its full configuration. The voice picker stays in Narration.
+
+Gemini model pickers and their context menus include key-listed models with verified task capabilities. Keep Flash and Flash-Lite grouped, narration separate, and the saved choice visible if it needs replacement. Both desktop apps use the same checks.
+
+## Gemini Advanced and file actions
+
+Settings → AI → Advanced offers **Video processing** (Agentic or Static) and **Use latest available models**. Each has a matching context menu with the same key and catalog checks. The first edits video sampling. Only the second deliberately replaces eligible Gemini selections. API version is read-only and has no editing commands.
+
+**Prepare Video for Analysis**, **Refresh Status** and **Read Frame Text** share the button action and provider guards in their context menus. Gemini file actions are scoped to eligible local projects. Frame reading follows the on-screen text task. Use the native context menu on the corresponding control. No new global shortcut is assigned.
+
+The Settings language pickers have matching checked context menus. A new local-project language uses the effective generation providers, a new YouTube-project language uses Gemini, and the Project Language picker in AI Processing also includes the current language. Its checked context menu selects the language directly. Edit Result Languages in Saved Results has the same toggle in its context menu. View → Project Language continues to select among saved languages.
+
+In Settings → Projects, the empty card’s Open Project menu and its context menu list project names from All Projects. Selecting a project uses the guarded gallery open action. Show All Projects appears when the library list is empty.
+
+### Edit an Audio Description segment
+
+The row’s right-click menu groups Delete Segment… and Delete Segment Audio… under the trash-icon Delete submenu. Delete Segment Audio… uses the muted-speaker icon and keeps its existing availability and confirmation. Transcript rows have a direct Delete Segment… command. In the single-description editor, the waveform button and its context-menu action share the same Synthesize Audio or Resynthesize Audio label, validation and availability. Both use the existing per-segment narration command.
+
+OpenAI Speech rate, Pitch and Speech volume each use a native slider and a checked percentage context menu. Availability follows the OpenAI settings controls. The chosen value applies only to the current narration source profile.
+
+Restore Defaults sits beside Play Sample for the current narration provider and for the independent Summary voice. The button and its context menu share an action and refresh icon. The action applies to the current source and stops any active sample.

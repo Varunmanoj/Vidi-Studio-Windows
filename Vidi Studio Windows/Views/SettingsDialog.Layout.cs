@@ -121,16 +121,36 @@ public sealed partial class SettingsDialog
             .Select(Microsoft.UI.Xaml.Automation.AutomationProperties.GetName);
         if (!actual.SequenceEqual(expected)) throw new InvalidOperationException("Settings sidebar order differs from Mac.");
         var original = SelectedSection;
-        var heading = layout.Children.OfType<TextBlock>().Single();
-        foreach (var (id, title) in new[] { (1, "Projects"), (5, "Storage"), (6, "Help"), (7, "About") })
+        foreach (var item in sectionList!.Items.OfType<ListViewItem>().Where(item => item.Visibility == Visibility.Visible))
         {
+            var id = (int)item.Tag;
             SelectSection(id);
-            if (SelectedSection != id || heading.Text != title ||
-                Microsoft.UI.Xaml.Automation.AutomationProperties.GetHeadingLevel(heading) != Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1)
-                throw new InvalidOperationException("Settings navigation lost its stable page ID or page heading.");
+            if (SelectedSection != id)
+                throw new InvalidOperationException("Settings navigation lost its stable page ID.");
+            VerifySelectedSettingsHeadingForSmokeTest();
         }
         SelectSection(original);
     }
+
+    private void VerifySelectedSettingsHeadingForSmokeTest()
+    {
+        var item = (ListViewItem)sectionList!.SelectedItem;
+        var title = Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(item);
+        var sidebarIcon = ((Grid)item.Content).Children.OfType<FontIcon>().Single();
+        var heading = layout.Children.OfType<Grid>().SelectMany(group => group.Children.OfType<TextBlock>()).Single(element =>
+            Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(element) == "settings-page-title");
+        var row = (Grid)heading.Parent;
+        var icon = row.Children.OfType<FontIcon>().Single();
+        layout.UpdateLayout();
+        var iconPosition = icon.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point());
+        var titlePosition = heading.TransformToVisual(row).TransformPoint(new Windows.Foundation.Point());
+        if (heading.Text != title || Microsoft.UI.Xaml.Automation.AutomationProperties.GetHeadingLevel(heading) != Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1 ||
+            icon.Glyph.Length == 0 || icon.Glyph != sidebarIcon.Glyph || icon.FontFamily?.Source != sidebarIcon.FontFamily?.Source ||
+            icon.ActualWidth <= 0 || icon.ActualHeight <= 0 ||
+            iconPosition.X + icon.ActualWidth > titlePosition.X + 1)
+            throw new InvalidOperationException("The Settings heading must render the same icon beside its accessible title: " + title);
+    }
+
     internal async System.Threading.Tasks.Task VerifyLayoutForSmokeTestAsync()
     {
         var originalPosition = AppWindow.Position;
@@ -148,7 +168,7 @@ public sealed partial class SettingsDialog
             {
                 NavigateForSmokeTest(section);
                 await System.Threading.Tasks.Task.Delay(100);
-                layout.UpdateLayout();
+                VerifySelectedSettingsHeadingForSmokeTest();
                 if (sectionHost.ViewportHeight <= 0 || sectionHost.ViewportWidth <= 0)
                     throw new InvalidOperationException("Settings content must keep a bounded, usable scroll viewport when restored.");
                 // Voice/model results and wrapping rows may change the extent after

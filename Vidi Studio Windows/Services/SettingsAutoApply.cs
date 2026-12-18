@@ -23,11 +23,13 @@ internal sealed class SettingsAutoApply
             .Where(key => applied.ContainsKey(key) != snapshot.ContainsKey(key)
                 || !JsonNode.DeepEquals(applied[key], snapshot[key])).ToArray();
         var latest = load().DeepClone().AsObject();
-        foreach (var key in changed.Where(key => key is not "elevenlabsApiKey" and not "apiKey" and not "sarvamApiKey" and not "azureSpeechKey"))
+        foreach (var key in changed.Where(key => key is not "openAIKey" and not "openAIApiKey" and not "elevenlabsApiKey" and not "apiKey" and not "sarvamApiKey" and not "azureSpeechKey"))
             MergeProperty(latest, key, applied, snapshot);
         // Project and bucket are one selection, even if another Settings window updated the bucket.
         if (changed.Contains("vertexProject")) latest["vertexBucket"] = snapshot["vertexBucket"]?.DeepClone();
         // Credentials never enter the JSON payload passed to persistence.
+        latest.Remove("openAIKey");
+        latest.Remove("openAIApiKey");
         latest.Remove("elevenlabsApiKey");
         latest.Remove("sarvamApiKey");
         latest.Remove("apiKey");

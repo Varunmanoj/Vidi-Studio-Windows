@@ -78,6 +78,128 @@ public sealed partial class MainWindow
             if((c.R+c.G+c.B)/3.0*c.A/255.0+32*(1-c.A/255.0)>120) throw new InvalidOperationException("Light dialog card in dark mode.");
         }
     }
+    private async Task VerifySegmentSynthesisDialogForSmokeTestAsync(string report)
+    {
+        var project = Model.Project ?? throw new InvalidOperationException("Segment dialog fixture missing.");
+        var cue = project.Cues.First();
+        var previousSection = Section.SelectedIndex;
+        var theme = Model.Settings.Get("theme", "system");
+        var before = File.ReadAllBytes(Path.Combine(project.Folder, "project.json"));
+        var savedAudio = (cue.Audio, cue.AudioText, cue.AudioStart, cue.AudioEnd, cue.AudioDuration);
+        try
+        {
+            Section.SelectedIndex = 2;
+            RenderSection();
+            foreach (var appearance in new[] { "light", "dark" })
+            {
+                PreviewTheme(appearance);
+                var hadRecording = appearance == "dark";
+                if (hadRecording)
+                {
+                    // Point at the fixture's existing media to test availability
+                    // without writing a recording or changing the saved project.
+                    cue.Audio = project.Source;
+                    cue.AudioText = cue.Text;
+                    cue.AudioStart = cue.Start;
+                    cue.AudioEnd = cue.End;
+                    cue.AudioDuration = 0.5;
+                }
+                var ready = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+                void Capture(ContentDialog dialog, Window _) => ready.TrySetResult(dialog);
+                Views.WindowedDialog.ReadyToShow += Capture;
+                try
+                {
+                    var flow = EditSegment(cue);
+                    var dialog = await ready.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                    try
+                    {
+                        var button = DialogControls((UIElement)dialog.Content).OfType<Button>().Single(item =>
+                            AutomationProperties.GetAutomationId(item) == "segment-editor-synthesize-audio");
+                        var item = ((MenuFlyout)button.ContextFlyout).Items.OfType<MenuFlyoutItem>().Single();
+                        var spokenLabel = hadRecording ? "Resynthesize Audio" : "Synthesize Audio";
+                        var glyph = ((FontIcon)DesktopCommandIcon("segment-one-synthesize", cue)).Glyph;
+                        if (AutomationProperties.GetName(button) != spokenLabel || item.Text != spokenLabel ||
+                            ((StackPanel)button.Content).Children[0] is not FontIcon icon || icon.Glyph != glyph ||
+                            item.Icon is not FontIcon menuIcon || menuIcon.Glyph != glyph ||
+                            button.IsEnabled != (!hadRecording && Model.CanNarrate) || item.IsEnabled != button.IsEnabled)
+                            throw new InvalidOperationException("The segment editor's audio action has the wrong label, icon or availability.");
+                        var text = DialogControls((UIElement)dialog.Content).OfType<TextBox>().Single(box => box.Header as string == "Audio description text");
+                        text.Text = "";
+                        await Task.Delay(100);
+                        if (button.IsEnabled || item.IsEnabled) throw new InvalidOperationException("An empty description enabled synthesis.");
+                        text.Text = "Go.";
+                        await Task.Delay(100);
+                        if (button.IsEnabled != Model.CanNarrate || item.IsEnabled != button.IsEnabled)
+                            throw new InvalidOperationException("Pending narration and a text edit must obey current voice availability.");
+                        text.Text = cue.Text;
+                        VerifyCompactDialogLayout(dialog);
+                        var bounds = button.TransformToVisual(dialog).TransformPoint(new Windows.Foundation.Point());
+                        if (button.ActualWidth <= 0 || bounds.X >= dialog.ActualWidth / 2)
+                            throw new InvalidOperationException("The segment synthesis action must be visible on the left.");
+                        await CaptureSmokeImage(dialog, Path.Combine(Path.GetDirectoryName(report)!, $"segment-synthesis-{appearance}.png"));
+                    }
+                    finally { dialog.Hide(); await flow; }
+                }
+                finally { Views.WindowedDialog.ReadyToShow -= Capture; }
+            }
+            var manifest = Path.Combine(project.Folder, "project.json");
+            if (!before.SequenceEqual(File.ReadAllBytes(manifest)))
+                throw new InvalidOperationException("Cancelling the segment editor wrote changes.");
+
+            (cue.Audio, cue.AudioText, cue.AudioStart, cue.AudioEnd, cue.AudioDuration) = savedAudio;
+            if (!Model.CanNarrate || Model.CurrentNarrationEngine() != "windows-core" || cue.Audio != null)
+                throw new InvalidOperationException("The native synthesis fixture requires an unused cue and the installed local Windows voice.");
+            var shown = new TaskCompletionSource<ContentDialog>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Observe(ContentDialog dialog, Window _) => shown.TrySetResult(dialog);
+            Views.WindowedDialog.ReadyToShow += Observe;
+            ContentDialog? segmentEditor = null;
+            var filter = segmentFilter;
+            var targetOrigin = cue.Origin == "manual" ? "ai" : "manual";
+            try
+            {
+                filter.Origins.Add(cue.Origin);
+                RenderSection();
+                if (!Segments.Items.Contains(cue)) throw new InvalidOperationException("Fixture cue missing before edit.");
+                var edit = EditSegment(cue);
+                segmentEditor = await shown.Task.WaitAsync(TimeSpan.FromSeconds(12));
+                var controls = DialogControls((UIElement)segmentEditor.Content).ToArray();
+                controls.OfType<TextBox>().Single(box => box.Header as string == "Audio description text").Text = "Go.";
+                controls.OfType<ComboBox>().Single(box => AutomationProperties.GetName(box) == "Provenance").SelectedIndex =
+                    targetOrigin == "manual" ? 4 : 0;
+                await Task.Delay(100);
+                var action = controls.OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "segment-editor-synthesize-audio");
+                var peer = new Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer(action);
+                ((Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider)peer.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)).Invoke();
+                await edit.WaitAsync(TimeSpan.FromSeconds(50));
+                var recorded = Model.Project?.Cues.Single(item => item.Id == cue.Id);
+                if (recorded is not { Text: "Go.", AudioReady: true } || recorded.AudioText != "Go.")
+                    throw new InvalidOperationException("The edit dialog must save the edited text and synthesize that exact description. " + Model.Status);
+                if (recorded.Origin != targetOrigin || filter.Matches(recorded, hasAudio: true))
+                    throw new InvalidOperationException("The saved recording should belong to a cue outside the original filter.");
+                File.WriteAllText(Path.Combine(Path.GetDirectoryName(report)!, "segment-synthesis-passed.txt"),
+                    "Light and Dark labels, icons, enabled states and cancellation passed. The local Windows voice synthesized saved draft text after the edit moved the cue outside its filter.");
+            }
+            finally
+            {
+                filter.Clear();
+                segmentEditor?.Hide();
+                Views.WindowedDialog.ReadyToShow -= Observe;
+                var newAudio = Model.Project?.Cues.FirstOrDefault(item => item.Id == cue.Id)?.Audio;
+                if (newAudio != null && newAudio != savedAudio.Audio) File.Delete(project.Resolve(newAudio));
+                await File.WriteAllBytesAsync(manifest, before);
+                Model.Open(project.Folder);
+            }
+        }
+        finally
+        {
+            (cue.Audio, cue.AudioText, cue.AudioStart, cue.AudioEnd, cue.AudioDuration) = savedAudio;
+            Section.SelectedIndex = previousSection;
+            RenderSection();
+            PreviewTheme(theme);
+        }
+    }
+
     private async Task VerifyDeletionChooserForSmokeTestAsync(string report)
     {
         var project = Model.Project!;

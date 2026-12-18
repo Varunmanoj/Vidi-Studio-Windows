@@ -139,7 +139,7 @@ public sealed partial class SettingsDialog : Window
         if (piperControls.Visibility != Visibility.Visible || sapiHost.Visibility != Visibility.Collapsed
             || localSpeechControls.Visibility != Visibility.Visible)
             throw new InvalidOperationException("Piper Voices must show the voice download controls and local speech settings.");
-        mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+        RestoreGeminiProfile();
         await RefreshVoices();
         await Task.Delay(100);
         if (voices.Count != GeminiVoices.Prebuilt.Count || voices.Count < 30 || voices.Any(v => v.Id == "" || v.ToString() != v.Id)
@@ -154,7 +154,7 @@ public sealed partial class SettingsDialog : Window
         {
             var search = geminiCatalogControls.Children.OfType<TextBox>().Single();
             VerifyFullWidthVoiceSearchForSmokeTest(search);
-            var selectedBeforeSearch = GeminiVoices.Selected(draft).Id;
+            var selectedBeforeSearch = GeminiVoices.Selected(SpeechDraft).Id;
             search.Text = "Sulafat";
             await Task.Delay(150);
             var list = geminiCatalogControls.Children.OfType<ScrollViewer>().Single();
@@ -162,8 +162,8 @@ public sealed partial class SettingsDialog : Window
             var matches = ((StackPanel)list.Content).Children.OfType<Grid>()
                 .SelectMany(row => row.Children.OfType<RadioButton>()).ToArray();
             if (matches.Length != 1 || !AutomationProperties.GetName(matches[0]).Contains("Sulafat") ||
-                GeminiVoices.Selected(draft).Id != selectedBeforeSearch)
-                throw new InvalidOperationException($"Gemini search for {search.Text} exposed {matches.Length} rows and selected {GeminiVoices.Selected(draft).Id}. Expected Sulafat and selection {selectedBeforeSearch}.");
+                GeminiVoices.Selected(SpeechDraft).Id != selectedBeforeSearch)
+                throw new InvalidOperationException($"Gemini search for {search.Text} exposed {matches.Length} rows and selected {GeminiVoices.Selected(SpeechDraft).Id}. Expected Sulafat and selection {selectedBeforeSearch}.");
             search.Text = "";
         }
         foreach (var provider in new[] { "windows-core", "sapi5", "piper" })
@@ -171,8 +171,8 @@ public sealed partial class SettingsDialog : Window
             mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == provider);
             if (!narrationPlaybackChoice.IsEnabled) throw new InvalidOperationException("Local speech must unlock playback choices.");
             narrationPlaybackChoice.SelectedItem = ((IEnumerable<PlaybackOption>)narrationPlaybackChoice.ItemsSource).First(option => option.Id == "ondevice");
-            if (SettingsStore.GetString(draft["narrationPlayback"]) != "ondevice") throw new InvalidOperationException("Local text preview is unavailable.");
-            mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+            if (SettingsStore.GetString(SpeechDraft["narrationPlayback"]) != "ondevice") throw new InvalidOperationException("Local text preview is unavailable.");
+            RestoreGeminiProfile();
             VerifyGeneratedOnly();
             // Even a stale/programmatic selection cannot restore the invalid combination.
             narrationPlaybackChoice.SelectedItem = ((IEnumerable<PlaybackOption>)narrationPlaybackChoice.ItemsSource).First(option => option.Id == "ondevice");
@@ -181,10 +181,25 @@ public sealed partial class SettingsDialog : Window
         await RefreshVoices();
         NavigateForSmokeTest(0); NavigateForSmokeTest(2);
         VerifyGeneratedOnly();
+        void RestoreGeminiProfile()
+        {
+            var previous = mode.SelectedItem;
+            mode.SelectedItem = ((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option => option.Id == "gemini");
+            if (HasDraftApiKey) return;
+            if (mode.SelectedItem != previous) throw new InvalidOperationException("Unverified Gemini became selectable.");
+            // An existing Gemini preference still has to display correctly.
+            SpeechDraft["ttsMode"] = "gemini";
+            SpeechDraft["narrationPlayback"] = "generated";
+            var retainedRow = speechEngineRow;
+            renderSection?.Invoke(2);
+            if (retainedRow == null || speechEngineRow != retainedRow || !retainedRow.Children.Contains(mode) ||
+                speechEngineGroup?.Children.Contains(retainedRow) != true || AutomationProperties.GetName(mode) != "Speech engine")
+                throw new InvalidOperationException("The speech engine picker was lost while restoring a saved profile.");
+        }
         void VerifyGeneratedOnly()
         {
             if (narrationPlaybackChoice!.IsEnabled || (narrationPlaybackChoice.SelectedItem as PlaybackOption)?.Id != "generated" ||
-                SettingsStore.GetString(draft["narrationPlayback"]) != "generated" || SettingsStore.GetString(draft["ttsMode"]) != "gemini")
+                SettingsStore.GetString(SpeechDraft["narrationPlayback"]) != "generated" || SettingsStore.GetString(SpeechDraft["ttsMode"]) != "gemini")
                 throw new InvalidOperationException("Gemini must lock playback to synchronized generated narration.");
         }
     }
@@ -210,6 +225,7 @@ public sealed partial class SettingsDialog : Window
     }
     internal void NavigateForSmokeTest(int section) => SelectSection(section);
     internal int SelectedSectionForSmokeTest => SelectedSection;
+    internal bool EditingYouTubeVoiceForSmokeTest => editingYouTubeVoice;
     internal void VerifyDeveloperModeGateForSmokeTest()
     {
         var key = developerModeKeyForSmoke;
@@ -298,21 +314,27 @@ public sealed partial class SettingsDialog : Window
             ConnectivityService.Shared.Check();
         } finally { voiceWarningOpen=false; }
     }
-    private Task WarnSelectedVoiceAsync() => SettingsStore.GetString(draft["ttsMode"]) switch {
-        "gemini" => ShowVoiceWarningAsync(OnlineService.Gemini),
-        "sarvam" => ShowVoiceWarningAsync(OnlineService.Sarvam),
-        "elevenlabs" => ShowVoiceWarningAsync(OnlineService.ElevenLabs),
-        _ => ResetVoiceWarning()
-    };
+    private OnlineService? SelectedNarrationService => OnlineRequirements.NarrationService(SettingsStore.GetString(SpeechDraft["ttsMode"]));
+    private bool CanSelectNarrationEngine(string engine) => CanSelectProvider(engine, "tts_audio") &&
+        OnlineRequirements.NarrationAvailable(engine, ConnectivityService.Shared.Available);
+    private Task WarnSelectedVoiceAsync() => SelectedNarrationService is { } service
+        ? ShowVoiceWarningAsync(service) : ResetVoiceWarning();
     private Task ResetVoiceWarning() { voiceSelectionWarning.ShouldWarn(null,ConnectionState.Available); return Task.CompletedTask; }
     private void ConnectivityChanged(object? sender, EventArgs e)
     {
-        if(narrationBuilt && SelectedSection==2) _ = WarnSelectedVoiceAsync();
+        if (SelectedSection == 3) updateOpenAIKeyControls?.Invoke();
+        if (SelectedSection == 2)
+        {
+            mode.RefreshChoices();
+            if (SettingsStore.GetString(SpeechDraft["ttsMode"]) == "openai") UpdateSampleControls();
+        }
+        if (narrationBuilt && SelectedSection == 2 && SelectedNarrationService is { } service)
+            voiceSelectionWarning.NoteConnection(service, ConnectivityService.Shared.State(service));
         if (checkPlanButton != null) {
             checkPlanButton.IsEnabled = !checkingApiKey && (string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) || ConnectivityService.Shared.Available(OnlineService.Gemini));
             ToolTipService.SetToolTip(checkPlanButton, string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) ? "Enter a Gemini API key to check it." : ConnectivityService.Shared.Reason(OnlineService.Gemini) ?? "Check the entered API key");
         }
-        if (samplePlayButton != null && SettingsStore.GetString(draft["ttsMode"]) == "gemini")
+        if (samplePlayButton != null && SettingsStore.GetString(SpeechDraft["ttsMode"]) == "gemini")
             samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (ConnectivityService.Shared.Available(OnlineService.Gemini) && HasDraftApiKey && !VoiceSampleSession.Busy);
     }
     private readonly object nativeSampleOwner = new();
@@ -328,9 +350,11 @@ public sealed partial class SettingsDialog : Window
     private int voiceRequest;
     private bool closed;
     private readonly TextBlock status = new() { TextWrapping = TextWrapping.Wrap };
-    private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => Label; }
+    private sealed record SpeechEngineOption(string Id, string Label) { public override string ToString() => ProviderDisplay.Marked(Label); }
     private sealed record PlaybackOption(string Id, string Label) { public override string ToString() => Label; }
-    private readonly ComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private Grid? speechEngineRow;
+    private StackPanel? speechEngineGroup;
+    private readonly ProviderComboBox mode = new() { Header = "Speech engine", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly VoiceComboBox voice = new() { Header = "Installed voice", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBox sapiHost = new() { Header = "Optional SAPI host executable" };
     private readonly StackPanel localSpeechControls = new() { Spacing = 14 };
@@ -342,6 +366,7 @@ public sealed partial class SettingsDialog : Window
         soundPreview = new(action => DispatcherQueue.TryEnqueue(() => action()));
         soundPreview.Changed += UpdateSoundPreviewControls;
         requestedSection = initialSection;
+        editingYouTubeVoice = initialSection == 2 && projectTarget?.IsYouTube == true;
         owner = window;
         menuOwner = window as MainWindow;
         this.projectTarget = projectTarget;
@@ -359,16 +384,26 @@ public sealed partial class SettingsDialog : Window
         layout = new Grid { Padding = new Thickness(24, 0, 24, 20), ColumnSpacing = 24 };
         layout.PreviewKeyDown += HandleHelpShortcutSearch;
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(32) });
+        layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); // compact navigation
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         layout.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(210) });
         layout.ColumnDefinitions.Add(new ColumnDefinition());
-        layout.SizeChanged += (_, args) => layout.ColumnDefinitions[0].Width = new GridLength(Math.Clamp(args.NewSize.Width * .24, 160, 210));
-        var heading = new TextBlock { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, Margin = new Thickness(0, 12, 0, 20) };
+
+        var headingRow = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 12, 0, 20) };
+        headingRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        headingRow.ColumnDefinitions.Add(new ColumnDefinition());
+        var headingIcon = new FontIcon { FontSize = 22, VerticalAlignment = VerticalAlignment.Center };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(headingIcon, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var heading = new TextBlock { FontSize = 24, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         ScreenReaderHeading.Mark(heading, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "settings-page-title");
-        Grid.SetRow(heading, 1); Grid.SetColumn(heading, 1); layout.Children.Add(heading);
+        Grid.SetColumn(heading, 1);
+        headingRow.Children.Add(headingIcon);
+        headingRow.Children.Add(heading);
+        Grid.SetRow(headingRow, 2); Grid.SetColumn(headingRow, 1); layout.Children.Add(headingRow);
         var sections = new ListView { SelectionMode = ListViewSelectionMode.Single };
         var labels = new[] { "Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About" };
         var glyphs = new[] { "\uE790", "\uE8F1", "\uE767", "\uE734", "\uE8F2", "\uE8B7", "\uE897", "\uE946" };
@@ -387,7 +422,7 @@ public sealed partial class SettingsDialog : Window
             sections.Items.Add(item);
         }
         sections.Margin = new Thickness(0, 12, 0, 0);
-        Grid.SetRow(sections, 1); Grid.SetRowSpan(sections, 2);
+        Grid.SetRow(sections, 2); Grid.SetRowSpan(sections, 2);
         sectionList = sections;
         UpdateDeveloperPromptsVisibility();
         var host = sectionHost = new ScrollViewer
@@ -398,13 +433,39 @@ public sealed partial class SettingsDialog : Window
             VerticalScrollMode = ScrollMode.Auto,
             HorizontalContentAlignment = HorizontalAlignment.Stretch
         };
-        Grid.SetColumn(host, 1); Grid.SetRow(host, 2); layout.Children.Add(sections); layout.Children.Add(host);
+        Grid.SetColumn(host, 1); Grid.SetRow(host, 3); layout.Children.Add(sections); layout.Children.Add(host);
         var footer = new StackPanel { Spacing = 6, Margin = new Thickness(0, 12, 0, 0) };
         footer.Children.Add(status);
         footer.Children.Add(autoApplyError);
-        Grid.SetRow(footer, 3); Grid.SetColumn(footer, 1); layout.Children.Add(footer);
+        Grid.SetRow(footer, 4); Grid.SetColumn(footer, 1); layout.Children.Add(footer);
+        // Window sizes reported by AppWindow are pixels. Use the actual layout
+        // width in DIPs so high display scaling cannot squeeze the key controls.
+        var verticalSections = sections.ItemsPanel;
+        var horizontalSections = (ItemsPanelTemplate)Microsoft.UI.Xaml.Markup.XamlReader.Load(
+            "<ItemsPanelTemplate xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"><ItemsStackPanel Orientation=\"Horizontal\"/></ItemsPanelTemplate>");
+        bool? compact = null;
+        layout.SizeChanged += (_, args) =>
+        {
+            var width = args.NewSize.Width;
+            var narrow = width < 564;
+            layout.ColumnDefinitions[0].Width = new GridLength(narrow ? 0 : Math.Clamp(width * .24, 160, 210));
+            if (compact == narrow) return;
+            compact = narrow;
+            layout.ColumnSpacing = narrow ? 0 : 24;
+            layout.Padding = narrow ? new Thickness(12, 0, 12, 10) : new Thickness(24, 0, 24, 20);
+            Grid.SetRow(sections, narrow ? 1 : 2);
+            Grid.SetRowSpan(sections, narrow ? 1 : 2);
+            Grid.SetColumnSpan(sections, narrow ? 2 : 1);
+            sections.Margin = new Thickness(0, narrow ? 4 : 12, 0, 0);
+            sections.ItemsPanel = narrow ? horizontalSections : verticalSections;
+            ScrollViewer.SetHorizontalScrollMode(sections, narrow ? ScrollMode.Enabled : ScrollMode.Disabled);
+            ScrollViewer.SetHorizontalScrollBarVisibility(sections, narrow ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled);
+            ScrollViewer.SetVerticalScrollMode(sections, narrow ? ScrollMode.Disabled : ScrollMode.Auto);
+            ScrollViewer.SetVerticalScrollBarVisibility(sections, narrow ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
+            if (sections.SelectedItem != null) sections.ScrollIntoView(sections.SelectedItem);
+        };
         var progress = new ProgressOverlay();
-        Grid.SetRowSpan(progress, 4); Grid.SetColumnSpan(progress, 2); layout.Children.Add(progress);
+        Grid.SetRowSpan(progress, 5); Grid.SetColumnSpan(progress, 2); layout.Children.Add(progress);
         progress.Observe(model, this);
         App.OpenProjectsChanged += ReceiveOpenProjectsChanged;
         Closed += (_, _) => progress.Detach();
@@ -460,7 +521,7 @@ public sealed partial class SettingsDialog : Window
             // Release retained Narration controls while their nested rows are still
             // attached; after removing the page WinUI may no longer expose Parent.
             ReleaseRetainedVoiceFields();
-            foreach (var control in new FrameworkElement[] { mode, voice, sapiHost, localSpeechControls, piperControls, storageAdvancedControls })
+            foreach (var control in new FrameworkElement[] { voice, sapiHost, localSpeechControls, piperControls, storageAdvancedControls })
                 DetachFromVisualParent(control);
             if (host.Content is Panel oldPanel) oldPanel.Children.Clear();
             host.Content = null;
@@ -470,6 +531,7 @@ public sealed partial class SettingsDialog : Window
             ConnectivityChanged(this, EventArgs.Empty);
             currentSectionPanel = panel;
             heading.Text = labels[section];
+            headingIcon.Glyph = glyphs[section];
             switch (section)
             {
                 case 0:
@@ -532,11 +594,12 @@ public sealed partial class SettingsDialog : Window
             return !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) || CredentialStore.Vertex.ContainsValue();
         }
     }
-    private bool DeveloperModeEnabled => HasPersonalGeminiKey && SettingsStore.GetBool(draft["developerMode"]);
+    private bool HasAIKey => HasPersonalGeminiKey || OpenAIKeyVerification.Ready(draft);
+    private bool DeveloperModeEnabled => HasAIKey && SettingsStore.GetBool(draft["developerMode"]);
     private ToggleSwitch? developerModeToggle;
     private void UpdateDeveloperPromptsVisibility()
     {
-        var hasKey = HasPersonalGeminiKey;
+        var hasKey = HasAIKey;
         if (!hasKey) draft["developerMode"] = false;
         if (developerModeToggle != null) {
             developerModeToggle.IsEnabled = hasKey;
@@ -613,17 +676,17 @@ public sealed partial class SettingsDialog : Window
     private ComboBox? narrationPlaybackChoice;
     private void AddPlaybackChoice(StackPanel panel)
     {
-        SettingsStore.NormalizeNarrationPlayback(draft);
+        SettingsStore.NormalizeNarrationPlayback(SpeechDraft);
         var options = new[] { new PlaybackOption("generated", "Play synthesized narration"),
             new PlaybackOption("ondevice", "Preview segment text with the selected voice") };
         var field = new ComboBox { MinWidth = 0, MaxWidth = 360, ItemsSource = options,
-            SelectedItem = options.FirstOrDefault(option => option.Id == SettingsStore.GetString(draft["narrationPlayback"], "generated")) ?? options[0] };
+            SelectedItem = options.FirstOrDefault(option => option.Id == SettingsStore.GetString(SpeechDraft["narrationPlayback"], "generated")) ?? options[0] };
         narrationPlaybackChoice = field;
         field.SelectionChanged += (_, _) =>
         {
             if (field.SelectedItem is not PlaybackOption option) return;
             StopSample();
-            draft["narrationPlayback"] = option.Id;
+            SpeechDraft["narrationPlayback"] = option.Id;
             UpdateNarrationPlaybackChoice();
         };
         UpdateNarrationPlaybackChoice();
@@ -631,11 +694,11 @@ public sealed partial class SettingsDialog : Window
     }
     private void UpdateNarrationPlaybackChoice()
     {
-        SettingsStore.NormalizeNarrationPlayback(draft);
+        SettingsStore.NormalizeNarrationPlayback(SpeechDraft);
         if (narrationPlaybackChoice is not { } field) return;
-        field.IsEnabled = SettingsStore.GetString(draft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs");
+        field.IsEnabled = SettingsStore.GetString(SpeechDraft["ttsMode"]) is not ("gemini" or "sarvam" or "elevenlabs" or "openai");
         field.SelectedItem = ((IEnumerable<PlaybackOption>)field.ItemsSource)
-            .First(option => option.Id == SettingsStore.GetString(draft["narrationPlayback"], "generated"));
+            .First(option => option.Id == SettingsStore.GetString(SpeechDraft["narrationPlayback"], "generated"));
     }
     private void AddChoice(StackPanel panel, string label, string key, string[] values)
     {
@@ -646,8 +709,30 @@ public sealed partial class SettingsDialog : Window
     private readonly Dictionary<string, Slider> speechSliders = new();
     private void RestoreSpeechDefaults()
     {
-        foreach (var key in new[] { "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume" })
-        { draft[key] = 1.0; if (speechSliders.TryGetValue(key, out var slider)) slider.Value = 1.0; }
+        StopSample(false);
+        var preferences = SpeechDraft;
+        switch (SettingsStore.GetString(preferences["ttsMode"]))
+        {
+            case "openai":
+                foreach (var key in new[] { "openAISpeechRate", "openAISpeechPitch", "openAISpeechVolume" })
+                    preferences[key] = 100;
+                if (openAIVoiceRows != null)
+                    foreach (var slider in SpeechItems<Slider>(openAIVoiceRows)) slider.Value = 1;
+                break;
+            case "gemini":
+                GeminiVoices.Select(preferences, new Voice("Kore", "Kore", "", ""));
+                UpdateGeminiVoiceControls("gemini");
+                renderGeminiBrowserChoices?.Invoke();
+                break;
+            default:
+                foreach (var key in new[] { "systemSpeechRate", "systemSpeechPitch", "systemSpeechVolume" })
+                {
+                    preferences[key] = 1.0;
+                    if (speechSliders.TryGetValue(key, out var slider)) slider.Value = 1.0;
+                }
+                break;
+        }
+        UpdateSampleControls();
     }
     private static StackPanel AddNarrationGroup(StackPanel host, string title)
     {
@@ -663,26 +748,37 @@ public sealed partial class SettingsDialog : Window
     }
     private void AddSpeechSlider(StackPanel panel, string label, string key, double fallback, double minimum, double maximum)
     {
+        speechSliders[key] = BuildSpeechSlider(panel, label, SettingsStore.GetDouble(SpeechDraft[key], fallback),
+            minimum, maximum, .05, value => SpeechDraft[key] = value);
+    }
+
+    private Slider BuildSpeechSlider(StackPanel panel, string label, double current, double minimum, double maximum,
+        double step, Action<double> changed)
+    {
         var group = new Grid { ColumnSpacing = 12, Width = 280 };
         group.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         group.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var value = new TextBlock { Text = $"{SettingsStore.GetDouble(draft[key], fallback):P0}", MinWidth = 52,
+        current = Math.Clamp(current, minimum, maximum);
+        var value = new TextBlock { Text = $"{current:P0}", MinWidth = 52,
             VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right };
-        var slider = new Slider { Minimum = minimum, Maximum = maximum, MinWidth = 0,
-            Value = Math.Clamp(SettingsStore.GetDouble(draft[key], fallback), minimum, maximum),
-            StepFrequency = .05, SmallChange = .05, LargeChange = .25, HorizontalAlignment = HorizontalAlignment.Stretch };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAccessibilityView(value, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
+        var slider = new Slider { Minimum = minimum, Maximum = maximum, MinWidth = 0, Value = current,
+            StepFrequency = step, SmallChange = step, LargeChange = step * 5, HorizontalAlignment = HorizontalAlignment.Stretch };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, _) => { draft[key] = slider.Value; value.Text = $"{slider.Value:P0}"; };
-        speechSliders[key] = slider;
+        slider.ValueChanged += (_, _) => { changed(slider.Value); value.Text = $"{slider.Value:P0}"; };
         group.Children.Add(slider); Grid.SetColumn(value, 1); group.Children.Add(value);
         AddSettingsRow(panel, label, group);
+        return slider;
     }
-    private bool narrationBuilt;
+    private bool narrationBuilt, restoringSpeechEngine;
     private void UpdateNarrationEngineOptions()
     {
-        var provider = SettingsStore.GetString(draft["ttsMode"], "windows-core");
+        var provider = SettingsStore.GetString(SpeechDraft["ttsMode"], "windows-core");
         var options = new List<SpeechEngineOption> { new("windows-core", "Windows OneCore"), new("sapi5", "Windows SAPI 5"),
-            new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
+            new("piper", "Piper Voices"), new("gemini", "Gemini Voices"), new("openai", "OpenAI Voices"), new("sarvam", "Sarvam Voices"), new("elevenlabs", "ElevenLabs Voices") };
+        mode.CanSelect = item => item is SpeechEngineOption engine && CanSelectNarrationEngine(engine.Id);
+        mode.UnavailableReason = item => item is SpeechEngineOption engine &&
+            OnlineRequirements.NarrationService(engine.Id) is { } service ? ConnectivityService.Shared.Reason(service) : null;
         if (mode.ItemsSource is not IEnumerable<SpeechEngineOption> existing)
         {
             mode.ItemsSource = options;
@@ -745,6 +841,12 @@ public sealed partial class SettingsDialog : Window
     {
         // Collapsed WinUI groups can stop exposing Parent. Detach from the
         // retained logical owners before rebuilding or clearing their page.
+        // Keep the engine picker in its labelled row, including its single
+        // visibility callback, across rapid provider and video-source changes.
+        if (speechEngineGroup != null && speechEngineRow != null) {
+            speechEngineGroup.Children.Remove(speechEngineRow);
+            speechEngineGroup = null;
+        }
         if (nativeVoiceGroup is StackPanel previousVoiceGroup) {
             if (previousVoiceGroup.Children.Contains(piperControls)) previousVoiceGroup.Children.Remove(piperControls);
             foreach (var row in previousVoiceGroup.Children.OfType<Grid>())
@@ -757,9 +859,10 @@ public sealed partial class SettingsDialog : Window
         var menu = MenuAccessKeys.Create();
         foreach (var option in (IEnumerable<SpeechEngineOption>)mode.ItemsSource)
         {
-            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create("Voices") };
-            item.Click += (_, _) => { if (mode.IsEnabled) mode.SelectedItem = option; };
-            menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = mode.IsEnabled; };
+            var item = new ToggleMenuFlyoutItem { Text = option.Label, Icon = MenuIcons.Create(option.Id is "openai" or "gemini" ? option.Label : "Voices") };
+            bool Available() => mode.IsEnabled && CanSelectNarrationEngine(option.Id);
+            item.Click += (_, _) => { if (Available()) mode.SelectedItem = option; };
+            menu.Opening += (_, _) => { item.IsChecked = Equals(mode.SelectedItem, option); item.IsEnabled = Available(); };
             menu.Items.Add(item);
         }
         return menu;
@@ -768,28 +871,42 @@ public sealed partial class SettingsDialog : Window
     private void BuildNarration(StackPanel panel)
     {
         ReleaseRetainedVoiceFields();
-        foreach (var element in new FrameworkElement[] { mode, voice, sapiHost, localSpeechControls }) if (element.Parent is Panel parent) parent.Children.Remove(element);
+        foreach (var element in new FrameworkElement[] { voice, sapiHost, localSpeechControls }) if (element.Parent is Panel parent) parent.Children.Remove(element);
         localSpeechControls.Children.Clear();
         BuildVoiceEngineControls();
-        UpdateNarrationEngineOptions();
+        // Restoring an existing source is not a user selection. A selection event
+        // here would query voices against the page being torn down and then
+        // query them again at the end of BuildNarration.
+        restoringSpeechEngine = true;
+        try { UpdateNarrationEngineOptions(); }
+        finally { restoringSpeechEngine = false; }
         var initialProvider = (mode.SelectedItem as SpeechEngineOption)?.Id ?? "windows-core";
-        if (initialProvider is "windows-core" or "sapi5" && draft[VoiceKey(initialProvider)] == null)
-            draft[VoiceKey(initialProvider)] = SettingsStore.GetString(draft["systemVoice"]);
-        sapiHost.Text = SettingsStore.GetString(draft["sapiHostPath"]);
+        if (initialProvider is "windows-core" or "sapi5" && SpeechDraft[VoiceKey(initialProvider)] == null)
+            SpeechDraft[VoiceKey(initialProvider)] = SettingsStore.GetString(SpeechDraft["systemVoice"]);
+        sapiHost.Text = SettingsStore.GetString(SpeechDraft["sapiHostPath"]);
         if (!narrationBuilt)
         {
             narrationBuilt = true;
             mode.SelectionChanged += async (_, _) =>
             {
-                if (mode.SelectedItem is not SpeechEngineOption selected) return;
+                if (restoringSpeechEngine || closed || mode.SelectedItem is not SpeechEngineOption selected) return;
+                if (!CanSelectNarrationEngine(selected.Id))
+                {
+                    restoringSpeechEngine = true;
+                    try { UpdateNarrationEngineOptions(); }
+                    finally { restoringSpeechEngine = false; }
+                    return;
+                }
+                var profile = SpeechDraft;
                 StopSample(false);
-                draft["ttsMode"] = selected.Id;
+                SpeechDraft["ttsMode"] = selected.Id;
                 UpdateNarrationPlaybackChoice();
-                if (selected.Id is not ("gemini" or "sarvam" or "elevenlabs")) draft["systemVoice"] = SettingsStore.GetString(draft[VoiceKey(selected.Id)]);
+                if (selected.Id is not ("gemini" or "sarvam" or "elevenlabs" or "openai")) SpeechDraft["systemVoice"] = SettingsStore.GetString(SpeechDraft[VoiceKey(selected.Id)]);
                 await WarnSelectedVoiceAsync();
-                await RefreshVoices();
+                if (!closed && ReferenceEquals(profile, SpeechDraft) && ReferenceEquals(mode.SelectedItem, selected))
+                    await RefreshVoices();
             };
-            sapiHost.TextChanged += (_, _) => draft["sapiHostPath"] = sapiHost.Text;
+            sapiHost.TextChanged += (_, _) => SpeechDraft["sapiHostPath"] = sapiHost.Text;
             voice.SelectionChanged += (_, _) =>
             {
                 if (voice.SelectedItem is not Voice selected) return;
@@ -798,22 +915,27 @@ public sealed partial class SettingsDialog : Window
                 {
                     // Keyboard selection on a closed picker can still land on a group heading or disabled voice.
                     if (selected.Group != VoiceGroups.Heading) status.Text = selected.Name + ": " + selected.Note;
-                    var savedId = SettingsStore.GetString(draft[VoiceKey(provider)]);
+                    var savedId = SettingsStore.GetString(SpeechDraft[VoiceKey(provider)]);
                     voice.SelectedItem = (voice.ItemsSource as IEnumerable<Voice>)?.FirstOrDefault(v => v.Available && v.Id == savedId);
                     return;
                 }
                 StopSample(false);
-                if (provider == "gemini") return;
-                draft[VoiceKey(provider)] = selected.Id; draft["systemVoice"] = selected.Id;
+                if (provider is "gemini" or "openai") return;
+                SpeechDraft[VoiceKey(provider)] = selected.Id; SpeechDraft["systemVoice"] = selected.Id;
                 UpdateSampleControls();
             };
         }
         var narrationGroup = AddNarrationGroup(panel, "Narration");
+        BuildSpeechSource(narrationGroup);
         mode.Header = null;
         mode.MinWidth = 0; mode.MaxWidth = 360;
         AutomationProperties.SetAutomationId(mode, "speech-engine");
         mode.ContextFlyout ??= CreateSpeechEngineMenu();
-        AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true);
+        if (speechEngineRow == null)
+            speechEngineRow = AddSettingsRow(narrationGroup, "Speech engine", mode, stretchControl: true);
+        else
+            narrationGroup.Children.Add(speechEngineRow);
+        speechEngineGroup = narrationGroup;
         AddPlaybackChoice(narrationGroup);
         AddSoundPreference(narrationGroup, "Sound when narration is off", "soundWhenNarrationOff", "Boink3", "narration-off-sound", "narration-off-sound-menu");
         AddSoundPreference(narrationGroup, "Sound when synthesized audio is unavailable", "soundWhenNarrationMissing", "ascend", "narration-missing-sound", "narration-missing-sound-menu");
@@ -826,14 +948,6 @@ public sealed partial class SettingsDialog : Window
         AddSpeechSlider(speechGroup, "Speech rate", "systemSpeechRate", 1, .5, 2);
         AddSpeechSlider(speechGroup, "Pitch", "systemSpeechPitch", 1, .5, 2);
         AddSpeechSlider(speechGroup, "Speech volume", "systemSpeechVolume", 1, 0, 1);
-        var restoreSpeech = new Button();
-        IconButtonContent.Set(restoreSpeech, "Restore Defaults", Symbol.Refresh);
-        restoreSpeech.Click += (_, _) => RestoreSpeechDefaults();
-        var restoreMenu = Vidi_Studio_Windows.Views.MenuAccessKeys.Create();
-        var restoreItem = new MenuFlyoutItem { Text = "Restore Defaults", Tag = "restore-speech-defaults-menu", Icon = new FontIcon { Glyph = "\uE7A7" } };
-        restoreItem.Click += (_, _) => RestoreSpeechDefaults();
-        restoreMenu.Items.Add(restoreItem); restoreSpeech.ContextFlyout = restoreMenu;
-        speechGroup.Children.Add(restoreSpeech);
         panel.Children.Add(localSpeechControls);
         var voiceGroup = AddNarrationGroup(panel, "Voices");
         nativeVoiceGroup = voiceGroup;
@@ -844,26 +958,33 @@ public sealed partial class SettingsDialog : Window
         var refresh = new Button { Content = "Refresh Voices" }; refresh.Click += async (_, _) => await RefreshVoices(); voiceGroup.Children.Add(refresh);
         refreshVoiceList = refresh;
         BuildGeminiVoiceControls(voiceGroup);
+        BuildOpenAIVoice(voiceGroup);
         var sample = new TextBox { Header = "Voice sample", Text = "Welcome to Vidi Studio. Create accessible video with clear audio descriptions.", MaxLength = 500, TextWrapping = TextWrapping.Wrap };
         sample.Header=null;
         narrationSampleText = sample;
+        sample.TextChanged += (_, _) => { if (SettingsStore.GetString(SpeechDraft["ttsMode"]) == "openai") {
+            if (sampleState != SampleState.Stopped) StopSample(false);
+            UpdateSampleControls();
+        }};
         var sampleSection = new StackPanel(); var sampleRows = CompactGroup(sampleSection,"Voice sample");
         CompactRow(sampleRows,"Sample text",sample,true); nativeSample=sampleSection; panel.Children.Add(sampleSection);
-        var controls = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var controls = new CompactActionsPanel();
         samplePlayButton = new Button();
         samplePlayButton.Click += async (_, _) =>
         {
-            if (SettingsStore.GetString(draft["ttsMode"]) == "piper") await TogglePiperSampleAsync(sample.Text);
+            if (SettingsStore.GetString(SpeechDraft["ttsMode"]) == "piper") await TogglePiperSampleAsync(sample.Text);
             else await ToggleSampleAsync(sample.Text);
         };
         ConfigurePiperSampleMenu(sample);
         controls.Children.Add(samplePlayButton);
+        var restoreSpeech = SpeechAction(controls, "Restore Defaults", "restore-speech-defaults", RestoreSpeechDefaults);
+        IconButtonContent.Set(restoreSpeech, "Restore Defaults", Symbol.Refresh);
         sampleStopButton = new Button { Content = "Stop Sample", Visibility = Visibility.Collapsed };
         sampleStopButton.Click += (_, _) => StopSample();
         IconButtonContent.Set(sampleStopButton,"Stop Sample",Symbol.Stop);
         nativePreparingRing = new ProgressRing { Width = 18, Height = 18, Visibility = Visibility.Collapsed };
         controls.Children.Add(sampleStopButton); controls.Children.Add(nativePreparingRing);
-        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && ((mode.SelectedItem as SpeechEngineOption)?.Id != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
+        SetVoiceSampleMenu(samplePlayButton,"local-sample",() => sampleState == SampleState.Stopped && !VoiceSampleSession.Busy && CanSampleOnline((mode.SelectedItem as SpeechEngineOption)?.Id),() => _ = Preview(sample.Text),() => sampleState != SampleState.Stopped,() => StopSample());
         UpdateSampleControls();
         nativeSampleButtons = controls;
         sampleRows.Children.Add(GeminiRowDivider()); sampleRows.Children.Add(controls);
@@ -873,19 +994,8 @@ public sealed partial class SettingsDialog : Window
     private AiConnection DraftAIConnection =>
         OnlineRequirements.Connection(SettingsStore.GetString(draft["aiProvider"]), SettingsStore.GetString(draft["vertexAuth"]));
 
-    private AiConnection? DraftVoiceConnection
-    {
-        get
-        {
-            var developerReady = !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["apiKey"])) &&
-                SettingsStore.GetString(draft["apiKeyValid"], "true") != "false" &&
-                SettingsStore.GetString(draft["apiPlan"], "") != "invalid";
-            var googleReady = CredentialStore.HasGoogleSignIn && !string.IsNullOrWhiteSpace(SettingsStore.GetString(draft["vertexProject"]));
-            if (DraftAIConnection == AiConnection.Developer && developerReady) return AiConnection.Developer;
-            if (googleReady) return AiConnection.GoogleSignIn;
-            return developerReady ? AiConnection.Developer : null;
-        }
-    }
+    private AiConnection? DraftVoiceConnection =>
+        CanSelectProvider("gemini") ? AiConnection.Developer : null;
 
     private bool HasDraftApiKey => DraftVoiceConnection != null;
     private void VoiceSampleChanged() { if (!closed) { UpdateSampleControls(); UpdateSarvamSampleControls(); UpdateSummarySampleControls(); if(elevenCard?.Visibility == Visibility.Visible) RenderElevenRows(); } }
@@ -901,8 +1011,8 @@ public sealed partial class SettingsDialog : Window
             };
             IconButtonContent.Set(samplePlayButton,sampleTitle,sampleState != SampleState.Stopped ? Symbol.Stop : Symbol.Play);
             var provider = (mode.SelectedItem as SpeechEngineOption)?.Id ?? "windows-core";
-            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && (provider != "gemini" || HasDraftApiKey && ConnectivityService.Shared.Available(OnlineService.Gemini)));
-            if (provider == "piper") samplePlayButton.IsEnabled &= PiperService.IsVoiceDownloaded(SettingsStore.GetString(draft["piperVoice"]));
+            samplePlayButton.IsEnabled = sampleState != SampleState.Stopped || (!VoiceSampleSession.Busy && CanSampleOnline(provider));
+            if (provider == "piper") samplePlayButton.IsEnabled &= PiperService.IsVoiceDownloaded(SettingsStore.GetString(SpeechDraft["piperVoice"]));
         }
         nativePreparingRing.IsActive = sampleState == SampleState.Generating;
         nativePreparingRing.Visibility = nativePreparingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
@@ -934,7 +1044,7 @@ public sealed partial class SettingsDialog : Window
     {
         var provider = (mode.SelectedItem as SpeechEngineOption)?.Id ?? "windows-core";
         var key = VoiceKey(provider);
-        var selected = SettingsStore.GetString(draft[key]).Trim();
+        var selected = SettingsStore.GetString(SpeechDraft[key]).Trim();
         var filtered = voices;
         voice.ItemsSource = filtered;
         var chosen = filtered.FirstOrDefault(v => v.Available && string.Equals(v.Id, selected, StringComparison.OrdinalIgnoreCase))
@@ -956,17 +1066,18 @@ public sealed partial class SettingsDialog : Window
             "piper" => "Downloaded Piper voice",
             _ => "Windows OneCore voice"
         };
-        localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" ? Visibility.Collapsed : Visibility.Visible;
+        localSpeechControls.Visibility = provider is "gemini" or "sarvam" or "elevenlabs" or "openai" ? Visibility.Collapsed : Visibility.Visible;
         sapiHost.Visibility = provider == "sapi5" && DeveloperModeEnabled ? Visibility.Visible : Visibility.Collapsed;
         UpdateVoiceEngineVisibility(provider);
         UpdateGeminiVoiceControls(provider);
+        if (openAIVoiceRows != null) openAIVoiceRows.Visibility = provider == "openai" ? Visibility.Visible : Visibility.Collapsed;
         UpdateAdditionalSpeechVisibility(provider);
         UpdateSampleControls();
         voice.ItemsSource = null;
         voices = new();
         try
         {
-            if (provider is "sarvam" or "elevenlabs") return;
+            if (provider is "sarvam" or "elevenlabs" or "openai") return;
             if (provider == "gemini")
             {
                 voices = GeminiVoices.Prebuilt.ToList();
@@ -974,12 +1085,12 @@ public sealed partial class SettingsDialog : Window
             }
             if (provider == "piper")
             {
-                var savedPiper = SettingsStore.GetString(draft["piperVoice"]).Trim();
+                var savedPiper = SettingsStore.GetString(SpeechDraft["piperVoice"]).Trim();
                 var removed = savedPiper.Length > 0 && !PiperService.IsVoiceDownloaded(savedPiper);
                 if (removed)
                 {
-                    draft["piperVoice"] = "";
-                    draft["systemVoice"] = "";
+                    SpeechDraft["piperVoice"] = "";
+                    SpeechDraft["systemVoice"] = "";
                 }
                 voices = PiperService.InstalledVoices();
                 if (voices.Count > 0) voices.Insert(0, Heading("piper-downloaded", "Downloaded Piper voices"));
@@ -1003,11 +1114,11 @@ public sealed partial class SettingsDialog : Window
             }
             if (closed || request != voiceRequest) return;
             voices = discovered;
-            var saved = SettingsStore.GetString(draft[VoiceKey(provider)]);
+            var saved = SettingsStore.GetString(SpeechDraft[VoiceKey(provider)]);
             if (saved.Length > 0 && !voices.Any(v => v.Id == saved))
             {
-                draft[VoiceKey(provider)] = "";
-                draft["systemVoice"] = "";
+                SpeechDraft[VoiceKey(provider)] = "";
+                SpeechDraft["systemVoice"] = "";
                 status.Text = "The previously selected voice is unavailable. Using the system default voice.";
             }
             voices.Insert(0, new Voice("", "System default", "", "")); FilterVoices();
@@ -1030,6 +1141,7 @@ public sealed partial class SettingsDialog : Window
     {
         if (VoiceSampleSession.Busy) return;
         soundPreview.Stop();
+        if ((mode.SelectedItem as SpeechEngineOption)?.Id == "openai" && !CanSampleOnline("openai")) return;
         if ((mode.SelectedItem as SpeechEngineOption)?.Id == "gemini" && !ConnectivityService.Shared.Available(OnlineService.Gemini)) {
             status.Text = ConnectivityService.Shared.Reason(OnlineService.Gemini); await ShowVoiceWarningAsync(OnlineService.Gemini,status.Text); return;
         }
@@ -1075,12 +1187,12 @@ public sealed partial class SettingsDialog : Window
             if (provider == "windows-core")
             {
                 using var synthesizer = new SpeechSynthesizer();
-                var voiceId = SettingsStore.GetString(draft["systemVoice"]);
+                var voiceId = SettingsStore.GetString(SpeechDraft["systemVoice"]);
                 if (voiceId.Length > 0) synthesizer.Voice = SpeechSynthesizer.AllVoices.FirstOrDefault(v => v.Id == voiceId)
                     ?? throw new InvalidOperationException("The selected Windows OneCore voice is unavailable. Select Refresh voices.");
-                synthesizer.Options.SpeakingRate = Math.Clamp(SettingsStore.GetDouble(draft["systemSpeechRate"], 1), .5, 2);
-                synthesizer.Options.AudioPitch = Math.Clamp(SettingsStore.GetDouble(draft["systemSpeechPitch"], 1), .5, 2);
-                synthesizer.Options.AudioVolume = Math.Clamp(SettingsStore.GetDouble(draft["systemSpeechVolume"], 1), 0, 1);
+                synthesizer.Options.SpeakingRate = Math.Clamp(SettingsStore.GetDouble(SpeechDraft["systemSpeechRate"], 1), .5, 2);
+                synthesizer.Options.AudioPitch = Math.Clamp(SettingsStore.GetDouble(SpeechDraft["systemSpeechPitch"], 1), .5, 2);
+                synthesizer.Options.AudioVolume = Math.Clamp(SettingsStore.GetDouble(SpeechDraft["systemSpeechVolume"], 1), 0, 1);
                 using var stream = await synthesizer.SynthesizeTextToStreamAsync(text).AsTask(cancellation.Token);
                 using var input = stream.AsStreamForRead();
                 using var output = File.Create(audio);
@@ -1090,10 +1202,10 @@ public sealed partial class SettingsDialog : Window
             else if (provider is "sapi5" or "piper")
             {
                 var host = !string.IsNullOrWhiteSpace(sapiHost.Text) ? sapiHost.Text : model.Engine.SpeechHost;
-                var voice = SettingsStore.GetString(draft[VoiceKey(provider)], SettingsStore.GetString(draft["systemVoice"]));
+                var voice = SettingsStore.GetString(SpeechDraft[VoiceKey(provider)], SettingsStore.GetString(SpeechDraft["systemVoice"]));
                 await SpeechService.SynthesizeAsync(host, provider, voice, text,
-                    audio, SettingsStore.GetDouble(draft["systemSpeechRate"], 1), cancellation.Token);
-                samplePlayer.Volume = Math.Clamp(SettingsStore.GetDouble(draft["systemSpeechVolume"], 1), 0, 1);
+                    audio, SettingsStore.GetDouble(SpeechDraft["systemSpeechRate"], 1), cancellation.Token);
+                samplePlayer.Volume = Math.Clamp(SettingsStore.GetDouble(SpeechDraft["systemSpeechVolume"], 1), 0, 1);
             }
             else
             {

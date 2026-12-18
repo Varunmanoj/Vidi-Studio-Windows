@@ -1,6 +1,5 @@
 """Compile and exercise the production Mac project-language command bridge."""
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -10,19 +9,9 @@ class ProjectLanguageActions(unittest.TestCase):
         if sys.platform != 'darwin': self.skipTest('macOS SDK required')
         root = Path(__file__).resolve().parents[1]
         mac = root if (root / 'VidiStudio').exists() else root.parent / 'VidiStudio Mac'
-        source = (mac / 'VidiStudio/KeyboardShortcuts.swift').read_text()
-        start = source.index('final class EditorShortcutActions')
-        opening = source.index('{', start); end = opening + 1; depth = 1
-        while depth:
-            depth += (source[end] == '{') - (source[end] == '}'); end += 1
-        production = source[start:end]
+        sys.path.insert(0, str(mac/'script'))
+        from native_tests import run
         harness = '''import SwiftUI
-import AppKit
-struct OutputLanguage { let id: String; let title: String }
-enum OnlineService { case gemini, youtube }
-struct ConnectivityService { static let shared = ConnectivityService(); func available(_ service: OnlineService) -> Bool { true } }
-@MainActor
-''' + production + '''
 @main struct Main {
     @MainActor static func main() {
         let actions = EditorShortcutActions()
@@ -45,7 +34,4 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
 '''
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory); swift = folder / 'Main.swift'; swift.write_text(harness)
-            result = subprocess.run(['xcrun', 'swiftc', '-parse-as-library', str(swift), '-module-cache-path', str(folder / 'modules'), '-o', str(folder / 'check')], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            result = subprocess.run([str(folder / 'check')], capture_output=True, text=True)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            run(swift)

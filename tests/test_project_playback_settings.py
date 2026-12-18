@@ -56,7 +56,7 @@ class ProjectPlaybackSettings(unittest.TestCase):
 
     def test_settings_lists_projects_after_appearance_like_macos(self):
         dialog = self.read('Views/SettingsDialog.cs')
-        self.assertIn('"Appearance", "Projects", "Narration", "Gemini API", "Developer prompts", "Storage", "Help", "About"', dialog)
+        self.assertIn('"Appearance", "Projects", "Narration", "AI", "Developer prompts", "Storage", "Help", "About"', dialog)
         self.assertIn('case 1: BuildProjects(panel); break;', dialog)
         self.assertIn('case 2: BuildNarration(panel); break;', dialog)
         self.assertIn('case 3: BuildGemini(panel); break;', dialog)
@@ -69,7 +69,7 @@ class ProjectPlaybackSettings(unittest.TestCase):
         self.assertIn('var choices = App.OpenEditorProjects.ToList();', source)
         self.assertIn('if (project == null || string.IsNullOrWhiteSpace(project.Id))', source)
         self.assertIn('Text = "No Open Projects"', source)
-        self.assertIn('Text = "Open a project to manage its project-specific playback settings."', source)
+        self.assertIn('Text = "Open a project to manage its project-specific settings."', source)
         self.assertIn('"Narration during playback",', source)
         self.assertIn('"Follow synchronized transcript",', source)
         self.assertIn('ProjectPlaybackPreferences.NarrationEnabled(model.Settings, project)', source)
@@ -93,7 +93,7 @@ class ProjectPlaybackSettings(unittest.TestCase):
 
     def test_settings_shortcuts_open_the_renumbered_sections(self):
         window = self.read('MainWindow.xaml.cs')
-        self.assertIn('"Projects" => 1, "Narration" => 2, "Gemini API" => 3, "Developer prompts" => 4,', window)
+        self.assertIn('"Projects" => 1, "Narration" => 2, "AI" or "Gemini" or "Gemini API" => 3, "Developer prompts" => 4,', window)
         self.assertIn('"Storage" => 5, "Help" => 6, "About" => 7, _ => 0', window)
         self.assertIn('await ShowSettingsSectionAsync(3);', window)
         self.assertIn('App.OpenHelpWindow(Root.ActualTheme);', window)

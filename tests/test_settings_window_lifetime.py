@@ -2,11 +2,13 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_contextual_menus import MAC, WIN, declaration
 
 
 class SettingsWindowLifetime(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_native_main_window_lifetime_closes_only_orphaned_settings(self):
         source = (MAC / 'VidiStudio/SettingsWindowChrome.swift').read_text()
         policy = declaration(source, 'enum AppWindowLifetime')
@@ -48,7 +50,8 @@ class SettingsWindowLifetime(unittest.TestCase):
 
     def test_all_main_scenes_register_and_windows_uses_live_main_window_count(self):
         app = (MAC / 'VidiStudio/VidiStudioApp.swift').read_text()
-        self.assertEqual(app.count('.background(MainWindowLifetime().frame(width: 0, height: 0))'), 4)
+        self.assertEqual(app.count('.background(MainWindowLifetime(isLibrary: true).frame(width: 0, height: 0))'), 1)
+        self.assertEqual(app.count('.background(MainWindowLifetime().frame(width: 0, height: 0))'), 3)
         windows = (WIN / 'Vidi Studio Windows/App.xaml.cs').read_text()
         self.assertIn('internal static bool HasMainWindows => Windows.Count > 0;', windows)
         projects = (WIN / 'Vidi Studio Windows/Views/SettingsDialog.Projects.cs').read_text()

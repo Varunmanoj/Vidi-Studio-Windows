@@ -12,6 +12,8 @@ using Vidi_Studio_Windows.Services;
 
 namespace Vidi_Studio_Windows.ViewModels;
 
+internal enum LargeVideoAction { Cancel, CreateCopy, UseOpenAI }
+
 /// <summary>Per-section processing state for the Transcript, Summary, and Audio Description sections.</summary>
 public enum SectionProcessingState
 {
@@ -38,7 +40,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     private string appliedSource = "all";
     private readonly record struct ProjectStamp(bool FolderExists, long ManifestTicks);
     private StudioProject? project;
-    public StudioProject? Project { get => project; set { project = value; Changed(); } }
+    public StudioProject? Project { get => project; set { project = value; Settings.YouTubeProject = value?.IsYouTube == true; Changed(); } }
     private bool busy;
     public bool Busy { get => busy; private set { busy = value; if (!value) { HasAnnouncedProcessing = false; generationAnnouncements.Reset(); } Changed(); Changed(nameof(Idle)); Changed(nameof(IsAnalyzing)); Changed(nameof(ProcessingStageTitle)); } }
     internal bool HasAnnouncedProcessing { get; set; }
@@ -56,7 +58,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     public double? AICopyProgress { get; private set; }
     public void ReportStatus(string message) => Status = message;
     public string? ContentTransferCommand { get; private set; }
-    public (string ProjectId, string Provider)? ActiveAIProcessing { get; private set; }
+    public (string ProjectId, string Provider, string Model)? ActiveAIProcessing { get; private set; }
     private double? contentTransferProgress;
     public double? ContentTransferProgress { get => contentTransferProgress; private set { contentTransferProgress = value; Changed(); } }
     private string? processingSection;
@@ -147,17 +149,33 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     }
     internal bool ShowsCloudStorageCommands => false;
     internal bool UsesSeparateGoogleCloud(StudioProject? project) => false;
-    public bool CanNarrate => CurrentNarrationEngine() switch {
+    public bool CanNarrate => OnlineRequirements.NarrationAvailable(CurrentNarrationEngine(), ConnectivityService.Shared.Available) &&
+        (CurrentNarrationEngine() switch {
+        "openai" => ProviderRouting.Available(Settings.Data, "tts_audio", Settings.Speech) &&
+            ProviderRouting.Choices(Settings.Data, "tts_audio").Contains(Settings.SpeechValue("openAISpeechModel")) &&
+            ProviderRouting.Strings(Settings.Data["providerCatalog"]?["voices"]).Contains(Settings.SpeechValue("openAIVoice")),
         "gemini" => ReadyAIConnections().Any(connection => OnlineRequirements.Supports(connection, false, true)) &&
             ConnectivityService.Shared.Available(OnlineService.Gemini),
-        "elevenlabs" => !string.IsNullOrWhiteSpace(Settings.Get("elevenlabsApiKey")) && Settings.Get("elevenlabsKeyStatus") != "invalid" && SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voice"]).Length > 0 && ConnectivityService.Shared.Available(OnlineService.ElevenLabs),
+        "elevenlabs" => !string.IsNullOrWhiteSpace(Settings.Get("elevenlabsApiKey")) && Settings.Get("elevenlabsKeyStatus") != "invalid" && SettingsStore.GetString(Settings.Speech["elevenlabsSpeech"]?["voice"]).Length > 0 && ConnectivityService.Shared.Available(OnlineService.ElevenLabs),
         "sarvam" => !string.IsNullOrWhiteSpace(Settings.Get("sarvamApiKey")) && Settings.Get("sarvamKeyStatus") != "invalid" && ConnectivityService.Shared.Available(OnlineService.Sarvam),
         _ => true
-    };
-    public bool CanUseTextAI => CanUseAIForProject(Project);
-    internal bool CanUseAIForProject(StudioProject? project) => ConnectivityService.Shared.Available(OnlineService.Gemini) &&
-        ReadyAIConnections().Any();
-    public bool CanUseAI => Project?.RequiresLocalYouTubePlayback != true && CanUseTextAI;
+    });
+    internal bool ShowsGeminiVideoTools => Project is { } project && ProviderRouting.ShowsGeminiVideoTools(Settings.Data, project);
+    internal bool CanUseGeminiFiles => ShowsGeminiVideoTools &&
+        ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any();
+    public bool CanUseTextAI => CanUseAIForProject(Project, "rewrite-cue");
+    public bool CanUseAI => CanUseAIForProject(Project, "analyze");
+    public bool CanUse(string command) => command is "prepare-analysis-video" or "check-video-availability"
+        ? CanUseGeminiFiles : CanUseAIForProject(Project, command);
+    internal bool CanUseAIForProject(StudioProject? project, string command = "analyze", IEnumerable<string>? extra = null)
+    {
+        if (project?.RequiresLocalYouTubePlayback == true && OnlineRequirements.PrivateYouTubeAnalysisCommand(command)) return false;
+        var tasks = ProviderRouting.ForCommand(command, extra);
+        if (project?.IsYouTube == true && tasks.Length > 0 && !DeveloperKeyVerification.Accepts(Settings.Get("apiKey"))) return false;
+        return tasks.Length > 0 && tasks.All(task => ProviderRouting.OpenAI(Settings.Data, project, task)
+            ? ProviderRouting.Available(Settings.Data, task)
+            : ConnectivityService.Shared.Available(OnlineService.Gemini) && ReadyAIConnections().Any());
+    }
     public string? OnlineReason(string command, IEnumerable<string>? extra = null) => OnlineRequirements.Services(command, Project, Settings, extra).Select(ConnectivityService.Shared.Reason).FirstOrDefault(s => s != null);
     public void RefreshConnectivity() { Changed(nameof(CanUseAI)); }
     public void ClearAiIssue()
@@ -292,6 +310,12 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         appliedSource = source;
         if (languageOptionsChanged) Changed(nameof(ProjectFilterLanguages));
         if (aiProviderOptionsChanged) Changed(nameof(ProjectFilterAIProviders));
+    }
+
+    internal IReadOnlyList<StudioProject> ListedProjectsForOpening()
+    {
+        Reload(appliedSearch, appliedSource);
+        return ProjectListSort.Apply(knownProjects.Values, "name", null).ToArray();
     }
 
     /// <summary>
@@ -487,25 +511,30 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     public void Cancel() => operation?.Cancel();
     public string CurrentNarrationEngine()
     {
-        var mode = Settings.Get("ttsMode", "windows-core").Trim();
+        var mode = Settings.SpeechValue("ttsMode", "windows-core").Trim();
         if (string.IsNullOrEmpty(mode) || mode == "system") return "windows-core";
         return mode;
     }
     public string CurrentNarrationVoice()
     {
         var engine = CurrentNarrationEngine();
-        if (engine == "elevenlabs") return SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voiceName"],SettingsStore.GetString(Settings.Data["elevenlabsSpeech"]?["voice"]));
-        if (engine == "sarvam") return SarvamSpeech.Voice(Settings.Data);
-        if (engine == "gemini") return Views.GeminiVoices.Selected(Settings.Data).Name;
+        if (engine == "elevenlabs") return SettingsStore.GetString(Settings.Speech["elevenlabsSpeech"]?["voiceName"],SettingsStore.GetString(Settings.Speech["elevenlabsSpeech"]?["voice"]));
+        if (engine == "sarvam") return SarvamSpeech.Voice(Settings.Speech);
+        if (engine == "openai") return Settings.SpeechValue("openAIVoice", "marin");
+        if (engine == "gemini") return Views.GeminiVoices.Selected(Settings.Speech).Name;
         if (engine == "piper")
         {
-            var pv = Settings.Get("piperVoice", Settings.Get("systemVoice")).Trim();
+            var pv = Settings.SpeechValue("piperVoice", Settings.SpeechValue("systemVoice")).Trim();
             return string.IsNullOrEmpty(pv) ? "Piper voice" : pv;
         }
-        var sv = Settings.Get("systemVoice", "").Trim();
+        var sv = Settings.SpeechValue("systemVoice", "").Trim();
         return string.IsNullOrEmpty(sv) ? "System default" : sv;
     }
-    public string CurrentNarrationVoiceLabel() => CurrentNarrationVoice();
+    public string CurrentNarrationVoiceLabel()
+    {
+        var voice = CurrentNarrationVoice();
+        return CurrentNarrationEngine() == "openai" ? System.Globalization.CultureInfo.InvariantCulture.TextInfo.ToTitleCase(voice) : voice;
+    }
     public string CurrentNarrationSummary() =>
         NarrationVoiceFormatting.CombinedLabel(CurrentNarrationVoiceLabel(), CurrentNarrationEngine());
 
@@ -669,6 +698,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         return report;
     }
     public Func<string, string, string, Task<bool>>? ConfirmCloudAction { get; set; }
+    internal Func<bool, Task<LargeVideoAction>>? ChooseLargeVideoAction { get; set; }
     internal Func<string, string, string, Task<bool>>? ConfirmRegeneration { get; set; }
     private bool regenerationPromptOpen;
 
@@ -698,7 +728,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         }
         finally { regenerationPromptOpen = false; }
     }
-    private async Task<bool> AuthorizeAIConnectionAsync(string command, StudioProject? project, bool throwOnProcessingError)
+    private async Task<bool> AuthorizeAIConnectionAsync(string command, StudioProject? project, bool throwOnProcessingError, IEnumerable<string>? extra)
     {
         if (project?.RequiresLocalYouTubePlayback == true && OnlineRequirements.PrivateYouTubeAnalysisCommand(command))
         {
@@ -706,12 +736,26 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             if (throwOnProcessingError) throw new ProcessingException(Status);
             return false;
         }
-        if (OnlineRequirements.NarrationCommand(command) && (Settings.Get("ttsMode") is "sarvam" or "elevenlabs") && !CanNarrate) {
+        var tasks = ProviderRouting.ForCommand(command, extra);
+        if (project?.IsYouTube == true && tasks.Length > 0 && !DeveloperKeyVerification.Accepts(Settings.Get("apiKey")))
+        {
+            Status = "Verify the Gemini API key in Settings > AI to generate YouTube results.";
+            if (throwOnProcessingError) throw new ProcessingException(Status);
+            return false;
+        }
+        var required = OnlineRequirements.Services(command, project, Settings, extra);
+        if (tasks.Any(task => ProviderRouting.OpenAI(Settings.Data, project, task) && !ProviderRouting.Available(Settings.Data, task))) {
+            Status = ConnectivityService.Shared.Reason(OnlineService.OpenAI) ?? "Verify the OpenAI key and select a supported model in Settings > AI.";
+            if (throwOnProcessingError) throw new ProcessingException(Status);
+            return false;
+        }
+        if (tasks.Length > 0 && !required.Contains(OnlineService.Gemini)) return true;
+        if (OnlineRequirements.NarrationCommand(command) && (CurrentNarrationEngine() is "sarvam" or "elevenlabs" or "openai") && !CanNarrate) {
             Status = "Check your personal voice settings.";
             if (throwOnProcessingError) throw new ProcessingException(Status);
             return false;
         }
-        if (!OnlineRequirements.RequiresAIConnection(command, Settings.Get("ttsMode") is "gemini")) return true;
+        if (!OnlineRequirements.RequiresAIConnection(command, CurrentNarrationEngine() is "gemini")) return true;
         bool requiresCloudAnalysis = (project?.ReferencesCloudVideo == true ||
             (long.TryParse(project?.CloudVideo?.GetValueOrDefault("size"), out var size) && size > Views.NewProjectDialog.MaximumLocalVideoBytes))
             && OnlineRequirements.VideoAICommand(command);
@@ -748,13 +792,32 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
     {
         if (Busy || regenerationPromptOpen) return new();
         if (needsProject && Project == null) { Status = "Open a project first."; return new(); }
+        if (command is ("regenerate-ai-copy" or "prepare-analysis-video" or "check-video-availability") && !ShowsGeminiVideoTools)
+            return new();
         if (needsProject && Project is { } requestedProject && StudioProject.GenerationResultKind(command) != null)
         {
             var arguments = extra?.ToArray() ?? Array.Empty<string>();
             if (!await ConfirmSavedRegenerationAsync(command, requestedProject, arguments)) return new();
             extra = arguments;
         }
-        if (!await AuthorizeAIConnectionAsync(command, needsProject ? Project : null, throwOnProcessingError)) return new();
+        if (needsProject && Project is { } original && ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra))
+        {
+            if (ChooseLargeVideoAction is not { } choose) return new();
+            bool Available() => ProviderRouting.ForCommand(command, extra).All(task => ProviderRouting.Available(Settings.Data, task));
+            LargeVideoAction choice;
+            regenerationPromptOpen = true;
+            try { choice = await choose(Available()); }
+            finally { regenerationPromptOpen = false; }
+            if (choice == LargeVideoAction.Cancel || Busy || Project?.Folder != original.Folder || Project.Id != original.Id) return new();
+            var useOpenAI = choice == LargeVideoAction.UseOpenAI;
+            if (useOpenAI && !Available()) return new();
+            var prepared = await RunAsync(useOpenAI ? "set-video-provider" : "regenerate-ai-copy",
+                useOpenAI ? new[] { "--project-provider", "openai" } : null, throwOnProcessingError: throwOnProcessingError);
+            if (prepared.Count == 0 || Project?.Folder != original.Folder || Project.Id != original.Id ||
+                (useOpenAI && Project.VideoAnalysisProvider != "openai") ||
+                ProviderRouting.NeedsGeminiCopy(Settings.Data, Project, command, extra)) return new();
+        }
+        if (!await AuthorizeAIConnectionAsync(command, needsProject ? Project : null, throwOnProcessingError, extra)) return new();
         bool vertexVideoTask = needsProject && Project is { IsYouTube: false } && OnlineRequirements.VideoAICommand(command);
         if (Settings.Get("aiProvider") == "vertex" && Settings.Get("vertexAuth") == "express" && vertexVideoTask) {
             string stage = command == "generate-summary" ? "summary" : command is ("generate-ad-cues" or "reanalyze-segment") ? "audio_descriptions" : "youtube_transcript";
@@ -894,7 +957,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
                 if (requestProjectID != null && e.Data.TryGetProperty("activeAIProcessingProvider", out var aiProvider)
                     && aiProvider.ValueKind == System.Text.Json.JsonValueKind.String && aiProvider.GetString() is { } name)
                 {
-                    ActiveAIProcessing = (requestProjectID, name);
+                    ActiveAIProcessing = (requestProjectID, name,
+                        e.Data.TryGetProperty("activeAIProcessingModel", out var modelId) ? modelId.GetString() ?? "" : "");
                     Changed(nameof(ActiveAIProcessing));
                 }
                 if (makingAICopy && e.Progress is { } copyFraction)
@@ -1000,6 +1064,8 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
             if (folder != null && File.Exists(Path.Combine(folder, "project.json")))
             {
                 Open(folder);
+                if (command == "set-video-provider" && Project is { } changedProject)
+                    App.VideoProviderChanged(changedProject);
                 hasGeneratedProject = imported != null && Project?.Folder == ProjectFolderIdentity.Normalize(folder);
             }
             if (pendingNarrationFailures is { } narrationReport) { pendingNarrationFailures = null; NarrationFailures?.Invoke(this, narrationReport); }
@@ -1018,7 +1084,7 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         {
             var message = ex.DisplayMessage(Settings.GetBool("developerMode"), Settings.Get("apiKey"));
             Status = ex.IssueTitle is { } title ? $"{title}. {message}" : message;
-            if (usesAIConnection && !ex.IsMediaAccessFailure && requestAIConnection == ActiveAIConnection)
+            if (usesAIConnection && !ex.IsMediaAccessFailure && !ex.IsOpenAIFailure && requestAIConnection == ActiveAIConnection)
             {
                 if (requestAIConnection == AiConnection.Developer && developerRevision == DeveloperKeyVerification.Revision &&
                     (ex.Diagnostic.Contains("API_KEY_INVALID", StringComparison.OrdinalIgnoreCase) ||
@@ -1154,14 +1220,14 @@ public sealed partial class StudioViewModel : INotifyPropertyChanged
         return stages;
     }
 
-    public async Task SaveSegmentsAsync(IEnumerable<Segment> transcript, IEnumerable<Segment> cues)
+    public async Task<bool> SaveSegmentsAsync(IEnumerable<Segment> transcript, IEnumerable<Segment> cues)
     {
         var temporary = Path.Combine(SettingsStore.DirectoryPath, Guid.NewGuid() + ".json");
         Directory.CreateDirectory(SettingsStore.DirectoryPath);
         try
         {
             await File.WriteAllTextAsync(temporary, System.Text.Json.JsonSerializer.Serialize(new { transcript, cues }, Json.Options));
-            await RunAsync("save-segments", new[] { "--input", temporary });
+            return (await RunAsync("save-segments", new[] { "--input", temporary })).Count > 0;
         }
         finally { File.Delete(temporary); }
     }

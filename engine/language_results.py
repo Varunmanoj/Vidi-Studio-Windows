@@ -13,7 +13,9 @@ from contextlib import contextmanager
 from pathlib import Path
 
 import output_languages
+import provider_policy
 import import_assets
+import processing_history
 
 COMMANDS = ['select-overview-language', 'select-view-result', 'select-language', 'select-result', 'assign-result-language',
             'copy-results', 'translate-results', 'review-result', 'delete-results', 'preview-delete-results', 'export-batch', 'select-section-language', 'sync-section-languages',
@@ -39,6 +41,7 @@ EDIT_KINDS = {'save-summary': 'summary', 'save-cues': 'descriptions', 'undo-cues
               'delete-segment-audio': 'descriptions'}
 AI_PROVIDER_LABELS = {
     'gemini-developer': 'Gemini Developer API',
+    'openai': 'OpenAI',
     'vidi': 'Vidi Account',
 }
 AI_TEXT_KINDS = ('transcript', 'summary', 'descriptions')
@@ -60,26 +63,85 @@ def capture_ai_provider():
         _ai_capture = previous
 
 
-def note_ai_provider(provider):
-    if _ai_capture is None or _ai_capture.get('provider') == provider:
+def note_ai_provider(provider, model=None, *, returned=None, voice=None, role='text'):
+    """Record only the client actually used in this transaction, never the preference."""
+    if _ai_capture is None:
         return False
-    _ai_capture.update(provider=provider, source='recorded')
-    return True
+    target = _ai_capture if role == 'text' else _ai_capture.setdefault(role, {})
+    changed = target.get('provider') != provider or bool(model and target.get('model') != model)
+    if changed:
+        target.clear()
+    target.update(processing_history.evidence(provider, model, returned, voice))
+    return changed
+
+
+def note_reviewed_timing(payload):
+    if _ai_capture is None or not isinstance(payload, dict) or not payload.get('reviewed'):
+        return
+    _ai_capture['reviewedTiming'] = True
+    proposal = payload.get('timingProposal') or {}
+    if not payload.get('aiGenerated') or not isinstance(proposal, dict):
+        return
+    provider = proposal.get('provider')
+    model = proposal.get('model')
+    if provider not in ('openai', 'gemini-developer') or not isinstance(model, str):
+        return
+    import re
+    if not re.fullmatch(r'(?:gpt|gemini)-[A-Za-z0-9._-]{1,110}', model):
+        return
+    returned = proposal.get('returnedModel')
+    if not isinstance(returned, str) or not re.fullmatch(r'(?:gpt|gemini)-[A-Za-z0-9._-]{1,110}', returned):
+        returned = None
+    _ai_capture['proposedTiming'] = dict(
+        actor=processing_history.evidence(provider, model, returned),
+        accepted={(row['text'], row['start'], row['end']) for row in proposal.get('rows', [])
+                  if isinstance(row, dict) and isinstance(row.get('text'), str)
+                  and all(isinstance(row.get(key), (int, float)) for key in ('start', 'end'))})
+
+
+def note_recovered_speech(start, end):
+    # Internal lookup for a verified extra line heard by the audio-understanding
+    # model. Only the resulting model metadata enters the portable history.
+    if _ai_capture is not None and _ai_capture.get('timing'):
+        _ai_capture.setdefault('recoveredSpeech', {})[(start, end)] = dict(_ai_capture['timing'])
+
+
+def note_returned_model(model, role='text'):
+    if _ai_capture is not None and isinstance(model, str) and model:
+        target = _ai_capture if role == 'text' else _ai_capture.get(role)
+        if target and target.get('provider'):
+            target['returnedModel'] = model
 
 
 def assign_ai_provider(p, result_id, task, provider):
     result = find(p, result_id, saved_only=True)
     if (result['kind'] not in AI_TEXT_KINDS or task not in ('text', 'narration')
             or task == 'narration' and result['kind'] != 'descriptions'
-            or provider not in {'gemini-developer', 'none', 'unknown'}):
+            or provider not in {'gemini-developer', 'openai', 'none', 'unknown'}):
         raise ValueError('Choose a valid AI provider and saved result.')
     processing = result.get('aiProcessing') or {}
     if processing.get(task, {}).get('source') == 'recorded':
         raise ValueError('This result already has a recorded AI provider.')
+    saved = result.get('inferredAIProcessing', {})
+    prior = processing.get(task, {})
     if provider == 'unknown':
         processing.pop(task, None)
+        if task in saved:
+            processing[task] = saved.pop(task)
+        elif task == 'text' and processing_history._old_text(result):
+            processing[task] = dict(provider='gemini-developer', source='legacy')
     else:
-        processing[task] = {'provider': provider, 'source': 'assigned'}
+        # Keep historical details available for a later reset without putting
+        # the model of provider A beside a user-assigned label for provider B.
+        if prior.get('source') == 'legacy' and (task != 'text' or set(prior) - {'provider', 'source'}):
+            saved.setdefault(task, copy.deepcopy(prior))
+        same = saved.get(task, prior)
+        details = same if same.get('provider') == provider else {}
+        processing[task] = dict(details, provider=provider, source='assigned')
+    if saved:
+        result['inferredAIProcessing'] = saved
+    else:
+        result.pop('inferredAIProcessing', None)
     if processing:
         result['aiProcessing'] = processing
     else:
@@ -92,12 +154,22 @@ def language(code):
     return code
 
 
-def default_language(cfg):
-    if cfg.get('defaultOutputLanguage') is not None:
-        return language(cfg['defaultOutputLanguage'])
-    choices = cfg.get('outputLanguages') or {}
-    values = {choices.get(k, 'auto') for k in ('transcript', 'summary', 'audio_descriptions')}
-    return language(next(iter(values))) if len(values) == 1 else 'auto'
+def default_language(cfg, project=None):
+    project = project or {}
+    youtube = project.get('sourceType') == 'youtube' or project.get('youtubeURL') or project.get('youtubeVideoID')
+    code = cfg.get('defaultYouTubeOutputLanguage') if youtube else None
+    if code is None:
+        code = cfg.get('defaultOutputLanguage')
+    if code is None:
+        choices = cfg.get('outputLanguages') or {}
+        values = {choices.get(k, 'auto') for k in ('transcript', 'summary', 'audio_descriptions')}
+        code = next(iter(values)) if len(values) == 1 else 'auto'
+    if code not in output_languages.options():
+        return 'auto'
+    if any(provider_policy.provider(cfg, task, project) == provider_policy.OPENAI
+           for task in ('transcript', 'summary', 'audio_descriptions')):
+        return code if code in output_languages.openai_codes() else 'auto'
+    return code
 
 
 def payload(p, kind):
@@ -135,6 +207,7 @@ def migrate(p, initial_language='auto'):
                     r['sourceAsset'] = copy.deepcopy(p['importedAssets'][asset_key])
                 p['languageResults'].append(r)
                 p['activeResultIDs'].setdefault('auto', {})[kind] = r['id']
+    processing_history.restore_legacy(p)
     p.setdefault('selectedLanguage', 'auto')
     p.setdefault('activeResultIDs', {})
     p.setdefault('sectionLanguages', {})
@@ -246,14 +319,18 @@ def copy_results(p, request, translator=None):
     for kind, r, data in sources:
         new = record(proposed, kind, target, data)
         new['sourceResultIDs'] = {**r.get('sourceResultIDs', {}), kind: r['id']}
+        new['sourceProcessing'] = {**r.get('sourceProcessing', {}), **processing_history.input_facts(p, {kind: r['id']})}
         if translator is not None:
             new['origin'] = 'ai'
-            if processing:
-                new['aiProcessing'] = {'text': dict(processing)}
+            processing_history.apply(new, r, 'translate-results', processing)
         elif 'sourceAsset' in r and kind not in segment_ids:
             new['sourceAsset'] = copy.deepcopy(r['sourceAsset'])
-        if translator is None and r.get('aiProcessing'):
-            new['aiProcessing'] = copy.deepcopy(r['aiProcessing'])
+        if translator is None:
+            for name in ('aiProcessing', 'processingSteps', 'processing', 'previousAIProcessing',
+                         'processingHistoryVersion', 'inferredAIProcessing'):
+                if name in r:
+                    new[name] = copy.deepcopy(r[name])
+            processing_history.restore(new)
         proposed['languageResults'].append(new)
         proposed['activeResultIDs'].setdefault(target, {})[kind] = new['id']
         made.append(new['id'])
@@ -306,10 +383,15 @@ def translate_payloads(sources, source, target, core, project=None):
                       contentTransferProgress=0.05 + 0.85 * offset / len(entries))
             for attempt in range(3):
                 try:
-                    response = client.models.generate_content(model=model, contents=contents, config={
-                        'system_instruction': system, 'response_mime_type': 'application/json',
-                        'response_json_schema': schema, 'max_output_tokens': 32768})
-                    result = json.loads(response.text or '')
+                    import openai_adapter
+                    if isinstance(client, openai_adapter.Client):
+                        result = json.loads(client.respond(contents, system, schema=schema))
+                    else:
+                        response = client.models.generate_content(model=model, contents=contents, config={
+                            'system_instruction': system, 'response_mime_type': 'application/json',
+                            'response_json_schema': schema, 'max_output_tokens': 32768})
+                        note_returned_model(getattr(response, 'model_version', None))
+                        result = json.loads(response.text or '')
                     rows = result.get('translations') if isinstance(result, dict) else None
                     if not isinstance(rows, list) or len(rows) != len(batch):
                         raise ValueError('Translation returned an incomplete result.')
@@ -381,8 +463,10 @@ def checkpoint(root, working, write, force=False):
                 old = active(tx['base'], kind, tx['language'])
                 r['replacesResultID'] = old['id'] if old else None
                 r['sourceResultIDs'] = copy.deepcopy(tx['sources'])
-                if tx['command'] in PARTIAL_RESULT_COMMANDS and old and old.get('aiProcessing'):
-                    r['aiProcessing'] = copy.deepcopy(old['aiProcessing'])
+                if old and tx['command'] in processing_history.PARTIAL:
+                    r['sourceResultIDs'] = {**old.get('sourceResultIDs', {}), **r['sourceResultIDs']}
+                    r['sourceProcessing'] = copy.deepcopy(old.get('sourceProcessing', {}))
+                r.setdefault('sourceProcessing', {}).update(processing_history.input_facts(tx['base'], tx['sources']))
                 if tx['command'].startswith('import-'):
                     asset_key = {'transcript': 'transcript', 'summary': 'summary', 'descriptions': 'combined' if (working.get('importedADTranscript') or {}).get('mode') == 'combined' else 'narration'}.get(kind)
                     if asset_key and (working.get('importedAssets') or {}).get(asset_key):
@@ -390,6 +474,8 @@ def checkpoint(root, working, write, force=False):
                 tx['drafts'][kind] = r
                 tx['base']['languageResults'].append(r)
             r.update(payload=data, updatedAt=time.time())
+            old = active(tx['base'], kind, tx['language'])
+            processing_history.apply(r, old, tx['command'], tx.get('processing'), tx['token'], r['createdAt'])
     write(Path(root) / 'project.json', tx['base'])
     return True
 
@@ -398,7 +484,14 @@ def produce(args, root, p, core, dispatch):
     global _transaction
     kinds = PRODUCERS[args.command]
     working = copy.deepcopy(p)
-    sources = {kind: r['id'] for kind in FIELDS if (r := active(p, kind)) is not None}
+    dependencies = {
+        'generate-summary': ('transcript',), 'generate-ad-cues': ('transcript', 'summary'),
+        'reanalyze-segment': ('descriptions', 'transcript', 'summary'),
+        'reanalyze-transcript-segment': ('transcript',),
+        'synthesize-tts': ('descriptions',), 'rewrite-cue': ('descriptions',),
+        'import-segment-narration': ('descriptions',),
+    }.get(args.command, ())
+    sources = {kind: r['id'] for kind in dependencies if (r := active(p, kind)) is not None}
     target_language = getattr(args, 'language', None) or (effective_language(p, kinds[0]) if args.command in ('transcribe', 'generate-summary', 'generate-ad-cues') or args.command.startswith('import-') else p['selectedLanguage'])
     previous_language = os.environ.get('VIDISTUDIO_OUTPUT_LANGUAGE')
     os.environ['VIDISTUDIO_OUTPUT_LANGUAGE'] = target_language
@@ -420,6 +513,7 @@ def produce(args, root, p, core, dispatch):
     import_declined = False
     try:
         with capture_ai_provider() as processing:
+            tx['processing'] = processing
             dispatch(local_args, root, working)
         checkpoint(root, working, core.atomic_json, force=True)
         for kind, r in tx['drafts'].items():
@@ -429,13 +523,6 @@ def produce(args, root, p, core, dispatch):
             completed_generation = args.command in ('transcribe', 'generate-summary', 'generate-ad-cues',
                                                      'reanalyze-transcript-segment', 'reanalyze-segment', 'rewrite-cue')
             completed_narration = args.command == 'synthesize-tts'
-            if kind in AI_TEXT_KINDS and not completed_narration and processing:
-                r.setdefault('aiProcessing', {})['text'] = dict(processing)
-            if completed_narration and processing:
-                previous_audio = {cue['id']: cue.get('audio') for cue in tx['original'][kind].get('cues', [])}
-                if any(cue.get('audio') and cue['audio'] != previous_audio.get(cue['id'])
-                       for cue in r['payload'].get('cues', [])):
-                    r.setdefault('aiProcessing', {})['narration'] = dict(processing)
             first_narration = args.command in ('synthesize-tts', 'import-segment-narration') and not any(cue.get('audio') for cue in tx['original']['descriptions'].get('cues', []))
             if completed_generation or completed_narration or first_narration or not any(x['id'] != r['id'] and x['kind'] == kind and x['language'] == r['language'] and x['state'] == 'saved' for x in p['languageResults']):
                 r['state'] = 'saved'
@@ -743,7 +830,14 @@ def _run(args, root, p, core, dispatch):
         dispatch(args, root, p)
         if not command.startswith('export') and command not in ('delete-export', 'combine-imported-audio'):
             p.update(exports)
+        processing_history.edit(p, active, payload, record, command)
         capture(p)
+        if command in ('undo-transcript', 'redo-transcript', 'undo-cues', 'redo-cues'):
+            restored = active(p, EDIT_KINDS[command])
+            if restored:
+                processing_history.restore(restored)
+                key = PRIMARY[restored['kind']]
+                p[key] = copy.deepcopy(restored['payload'][key])
     if command in ('synthesize-tts', 'cleanup-project'):
         repair_missing_history_audio(root, p, core, None if command == 'cleanup-project' else {p['selectedLanguage']})
     organize_assets(root, p, core)

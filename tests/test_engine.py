@@ -82,7 +82,7 @@ class Validation(unittest.TestCase):
             }],
         }
         with patch.object(engine.gemini_adapter, 'ready_file', return_value=uploaded):
-            segments = engine.gemini_adapter.transcribe_audio(client, 'gemini-3.5-transcribe', Path('/tmp/audio.wav'))
+            segments = engine.gemini_adapter.transcribe_audio(client, engine.provider_policy.DEFAULTS['models']['transcript'], Path('/tmp/audio.wav'))
         transcription = client.interactions.create.call_args.kwargs['generation_config']['transcription_config']
         self.assertEqual(transcription['language_codes'], [])
         self.assertEqual(segments[0]['text'], 'नमस्ते hello')
@@ -607,27 +607,42 @@ class Validation(unittest.TestCase):
             for folder in ('metadata','thumbnails','transcript','audio-description','exports'):
                 (root/folder).mkdir()
                 (root/folder/'old').write_text('old generated data')
-            p=dict(id='keep',name='Keep',source='',sourceType='youtube',youtubeURL='original link',
-                   transcript=[1],summary='old',cues=[2],exports=['old'],undoStack=[3])
-            stages=[]
-            def generate(root,p,stage):
+            old_transcript = [dict(id='old-transcript', start=1, end=2, text='Old dialogue')]
+            old_cues = [dict(id='old-description', start=4, end=5, text='Old description')]
+            history = [[dict(id='prior-description', start=6, end=7, text='An earlier edit')]]
+            p = dict(id='keep', name='Keep', duration=10, source='', sourceType='youtube',
+                     youtubeURL='original link', transcript=deepcopy(old_transcript), summary='old',
+                     cues=deepcopy(old_cues), exports=['exports/old'], undoStack=deepcopy(history))
+            new_transcript = [dict(id='new-transcript', start=1, end=2, text='New dialogue')]
+            new_cues = [dict(id='new-description', start=4, end=5, text='New description')]
+            stages = []
+
+            def generate(root, p, stage):
                 stages.append(stage)
-                if stage=='transcribe':
-                    self.assertEqual(p['transcript'],[1])
-                    self.assertEqual(p['summary'],'old')
-                    self.assertEqual(p['cues'],[2])
-                    self.assertEqual(p['exports'],['old'])
-                    self.assertEqual(p['undoStack'],[3])
-                    self.assertTrue((root/'exports/old').exists())
-                    p['transcript']=['new transcript']
-                elif stage=='generate-summary': p['summary']='new summary'
-                else: p['cues']=['new AD']
-            with patch.object(engine,'ai_video',side_effect=generate):
-                engine.parity.execute(SimpleNamespace(command='regenerate-all',start_stage='generate-summary'),root,p,engine)
-            self.assertEqual(stages,['transcribe','generate-summary','generate-ad-cues'])
-            self.assertEqual((p['id'],p['youtubeURL']),('keep','original link'))
-            self.assertEqual(p['summary'],'new summary')
-            self.assertEqual(p['cues'],['new AD'])
+                if stage == 'transcribe':
+                    self.assertEqual(p['transcript'], old_transcript)
+                    self.assertEqual(p['summary'], 'old')
+                    self.assertEqual(p['cues'], old_cues)
+                    self.assertEqual(p['exports'], ['exports/old'])
+                    self.assertEqual(p['undoStack'], history)
+                    p['transcript'] = new_transcript
+                elif stage == 'generate-summary':
+                    p['summary'] = 'new summary'
+                else:
+                    p['cues'] = new_cues
+
+            with patch.object(engine, 'ai_video', side_effect=generate):
+                engine.parity.execute(SimpleNamespace(command='regenerate-all', start_stage='generate-summary'),
+                                      root, p, engine)
+
+            self.assertEqual(stages, ['transcribe', 'generate-summary', 'generate-ad-cues'])
+            self.assertEqual((p['id'], p['youtubeURL']), ('keep', 'original link'))
+            self.assertEqual(p['transcript'], new_transcript)
+            self.assertEqual(p['summary'], 'new summary')
+            self.assertEqual(p['cues'], new_cues)
+            for folder in ('metadata', 'thumbnails', 'transcript', 'audio-description', 'exports'):
+                self.assertEqual((root/folder/'old').read_text(), 'old generated data')
+
 
     def test_individual_analysis_preserves_unrelated_content_and_replaces_description_audio(self):
         original = dict(source='', sourceType='youtube', youtubeURL='https://www.youtube.com/watch?v=abcdefghijk', duration=10,
@@ -1384,6 +1399,12 @@ class Validation(unittest.TestCase):
             root=Path(temp); source=root/'sample video.mp4'
             engine.run([engine.tool('ffmpeg'),'-y','-v','error','-f','lavfi','-i','testsrc2=size=640x360:rate=24','-f','lavfi','-i','sine=frequency=440:sample_rate=48000','-t','8','-c:v','libx264','-c:a','aac',source])
             env=os.environ | {'VIDISTUDIO_CONFIG':str(root/'settings.json')}
+            packaged_engine = env.get('VIDISTUDIO_TEST_ENGINE')
+            if packaged_engine and not env.get('VIDISTUDIO_SPEECH_HOST'):
+                # The app normally supplies its adjacent helper when it starts the engine.
+                host = Path(packaged_engine).resolve().parent.parent / 'VidiStudio.SpeechHost.exe'
+                if host.is_file():
+                    env['VIDISTUDIO_SPEECH_HOST'] = str(host)
             (root/'settings.json').write_text(json.dumps({
                 'systemSpeechRate': 1.1,
                 'systemSpeechPitch': 1.15,
@@ -1405,8 +1426,10 @@ class Validation(unittest.TestCase):
             cli('save-segments', '--project', folder, '--input', transcript_input)
             cues=root/'cues.json'; cues.write_text(json.dumps([{'id':'test','start':1,'end':6,'text':'Colorful shapes move.'}]))
             cli('save-cues','--project',folder,'--input',cues)
-            cli('synthesize-tts','--project',folder)
-            generated_audio=folder/project()['cues'][0]['audio']
+            synthesis = cli('synthesize-tts', '--project', folder)
+            generated_cue = project()['cues'][0]
+            self.assertIn('audio', generated_cue, synthesis.stdout + synthesis.stderr)
+            generated_audio = folder / generated_cue['audio']
             self.assertTrue(generated_audio.exists())
             editable_segments = project()
             editable_segments['transcript'][0]['text'] = 'The edited final caption.'

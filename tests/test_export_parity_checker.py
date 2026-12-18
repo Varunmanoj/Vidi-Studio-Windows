@@ -46,7 +46,7 @@ class ExportParityChecker(unittest.TestCase):
     def test_changed_attachment_check_is_rejected(self):
         result = self.check_fixture(mutate=True)
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn('Export parity needs review: youtube_playback.py', result.stdout + result.stderr)
+        self.assertIn('Export parity needs review: engine/youtube_playback.py', result.stdout + result.stderr)
 
     def test_multitrack_engine_drift_is_rejected(self):
         result = self.check_fixture(mutate='tracks')

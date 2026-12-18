@@ -1,6 +1,9 @@
 """Reject regressions on either desktop, including mutations of the owning source."""
 import importlib.util
 import os
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
 import unittest
 
@@ -16,6 +19,132 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         if not all((workspace / name).is_dir() for name in ['VidiStudio Mac','Vidi-Studio-Windows']):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
+
+    def test_inspector_refresh_defaults_to_the_real_youtube_service(self):
+        self.mutated('Windows/MainWindow.YouTube.cs', 'YouTubeMetadataClient ?? YouTubeService.Shared',
+                     'YouTubeMetadataClient', 'linked YouTube videos must retain metadata lookup')
+
+    def test_short_editor_keeps_timed_text_visible_and_voice_identifiable(self):
+        for path, marker in (
+            ('Windows/MainWindow.xaml', 'SizeChanged="Segments_SizeChanged"'),
+            ('Windows/MainWindow.xaml', 'AutomationProperties.Name="{Binding ProviderLabel}"'),
+            ('Windows/MainWindow.xaml.cs', 'Grid.SetRow(body, compact ? 0 : 1)'),
+            ('Windows/MainWindow.xaml.cs', 'Grid.SetRow(details, compact ? 1 : 0)'),
+        ):
+            with self.subTest(marker=marker):
+                self.mutated(path, marker, '', 'keep timed text and its provider accessible')
+
+    def test_narration_switch_reuses_one_speech_engine_picker(self):
+        for marker in ('speechEngineGroup.Children.Remove(speechEngineRow)', 'narrationGroup.Children.Add(speechEngineRow)'):
+            with self.subTest(marker=marker):
+                self.mutated('Windows/Views/SettingsDialog.cs', marker, '', 'retain one labelled speech engine picker')
+
+    def test_editor_synthesizes_the_saved_cue_even_if_the_filter_hides_it(self):
+        for path, marker in (
+            ('Mac/ContentView.swift', 'synthesizeSegmentNarration(originalCue.id, in: saved)'),
+            ('Windows/MainWindow.xaml.cs', 'current.Cues.FirstOrDefault(item => item.Id == draft.Id)'),
+            ('Windows/MainWindow.xaml.cs', 'savedCue.Text == draft.Text'),
+            ('Windows/MainWindow.xaml.cs', 'await SynthesizeSegmentNarrationAsync(savedCue)'),
+            ('Windows/MainWindow.Commands.cs', 'await SynthesizeSegmentNarrationAsync(segment)'),
+        ):
+            with self.subTest(marker=marker):
+                self.mutated(path, marker, '', 'share guarded narration after saving')
+
+    def test_project_choices_and_gallery_announce_source(self):
+        for path, marker in (
+            ('Mac/SettingsView.swift', 'Text(project.name).accessibilityLabel(project.accessibleProjectName)'),
+            ('Mac/ProjectBrowserPage.swift', '.accessibilityLabel(project.accessibleProjectName)'),
+            ('Mac/ProjectGridView.swift', r'\(project.accessibleProjectName), duration'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'AutomationProperties.SetName(item, project.AccessibleProjectName)'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'AutomationProperties.SetName(option, choice.AccessibleProjectName)'),
+            ('Windows/Models/StudioProject.cs', '$"{AccessibleProjectName}, {ProjectSubtitleAnnouncement}'),
+        ):
+            with self.subTest(path=path, marker=marker):
+                self.mutated(path, marker, 'removed', 'must announce their source')
+
+    def test_settings_page_icons_and_empty_projects_alignment(self):
+        for path, original, changed, reason in (
+            ('Mac/SettingsView.swift', 'settingsSectionLabel(section)', 'Text(section)', 'reuse the sidebar icons'),
+            ('Windows/Views/SettingsDialog.cs', 'headingIcon.Glyph = glyphs[section]', 'headingIcon.Glyph = ""', 'reuse the sidebar icons'),
+            ('Mac/SettingsView.swift', '.frame(maxWidth: .infinity, alignment: .center)',
+             '.frame(maxWidth: .infinity, alignment: .leading)', 'center in the full grouped card'),
+            ('Windows/Views/SettingsDialog.Projects.cs', 'CheckCentered(element)', 'CheckCentered(content)', 'native center alignment checks'),
+        ):
+            with self.subTest(path=path, original=original):
+                self.mutated(path, original, changed, reason)
+
+    def test_empty_projects_picker_reuses_the_library_route(self):
+        for path, marker in (
+            ('Mac/SettingsView.swift', 'studio.prepareProjectForEditor(project, fromGallery: true)'),
+            ('Windows/Views/SettingsDialog.Projects.cs', '.OpenGalleryProjectAsync(project, confirmationOwner: this)'),
+        ):
+            with self.subTest(path=path):
+                self.mutated(path, marker, 'removed', 'Empty Projects must open a listed project')
+
+    def test_provider_precedes_generation_languages_in_both_settings_windows(self):
+        for path, marker in (
+            ('Mac/OpenAISettings.swift', 'defaultLanguagePicker(forYouTube: false)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'refreshLanguages = BuildOutputLanguages(providers);'),
+            ('Mac/ProjectSourcesSettingsView.swift', 'projectLanguagePicker(project)'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'editor.AddProjectLanguageSetting(providers, project, ReloadProject)'),
+            ('Windows/MainWindow.ProjectSettings.cs', 'AttachLanguageChoices(picker)'),
+        ):
+            with self.subTest(path=path):
+                modified = self.source.copy()
+                modified[path] = modified[path].replace(marker, 'removed')
+                with self.assertRaisesRegex(ValueError, 'Provider-aware settings'):
+                    contract.validate(modified)
+
+    def test_provider_verification_and_current_segment_history(self):
+        for path, token in (
+            ('Mac/OpenAISettings.swift', 'APIKeyStatusIcon(symbol: statusSymbol'),
+            ('Mac/GeminiAPISettingsView.swift', 'APIKeyStatusIcon(symbol: keyStatusSymbol'),
+            ('Mac/OpenAISettings.swift', 'VStack(alignment: .leading, spacing: 8) { connectionButtons }'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'Grid.SetColumn(icon, 1)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'PasswordRevealMode.Hidden'),
+            ('Mac/ProcessingHistory.swift', 'history(result.recordedRows[index].processing'),
+            ('Mac/ProcessingHistory.swift', 'processingResult(kind, language: overviewLanguageCode)'),
+            ('Mac/AIModelDisplay.swift', 'total == 1 ? "segment" : "segments"'),
+            ('Mac/ADOverviewView.swift', 'ForEach(sourceProject.overviewProcessing'),
+            ('Mac/LanguageResults.swift', 'if !overview, let result'),
+            ('Mac/LanguageResults.swift', 'AIModelDisplay.active(provider.title'),
+            ('Mac/OpenAISettings.swift', '($0, AIModelDisplay.name($0))'),
+            ('Windows/Models/AIModelDisplay.cs', 'total == 1 ? "segment" : "segments"'),
+            ('Windows/Models/ProcessingHistory.cs', 'project.ProcessingResult(kind, project.OverviewLanguageCode)'),
+            ('Windows/MainWindow.LanguageResults.cs', 'CurrentLanguageKinds.Contains(kind)'),
+            ('Windows/MainWindow.Presentation.cs', 'in p.OverviewProcessing()'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'new AIChoice(id, Models.AIModelDisplay.Name(id))'),
+            ('Mac/ContentView.swift', 'filter-narration-provider'),
+            ('Windows/MainWindow.SegmentFilter.cs', 'filter-text-provider'),
+            ('Windows/MainWindow.Commands.cs', 'ReturnFocusFromProjectPane(ProjectSplitView)'),
+            ('Mac/VidiStudioApp.swift', '.windowResizability(.contentMinSize)'),
+            ('Mac/SettingsWindowChrome.swift', '[.fullSizeContentView, .resizable]'),
+            ('Mac/ContentView.swift', 'scroll.scrollTo("ai-processing-history", anchor: .top)'),
+            ('Windows/MainWindow.Inspector.cs', 'header.Focus(FocusState.Keyboard)'),
+            ('Mac/StudioModel.swift', 'OpenAICatalog.bundled?.voices.contains(settings.openAIVoice)'),
+            ('Mac/ProjectIntegrityView.swift', 'Check the selected voice and connection in Settings.'),
+            ('Windows/ViewModels/StudioViewModel.cs', 'Contains(Settings.SpeechValue("openAIVoice"))'),
+            ('Windows/MainWindow.Accessibility.cs', 'await WaitForMenuCloseAsync(context)'),
+            ('Windows/Views/SettingsDialog.cs', 'ReferenceEquals(profile, SpeechDraft)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.Loaded += FocusSource'),
+            ('Mac/OpenAISettings.swift', '.selectionDisabled(!canSelect(option.0))'),
+            ('Mac/OpenAISettings.swift', '.disabled(!enabled || !canSelect(item.0))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectNarrationEngine("openai"))'),
+            ('Mac/SettingsView.swift', '.selectionDisabled(!studio.canSelectNarrationEngine("gemini"))'),
+            ('Mac/LanguageResults.swift', '!studio.canSelectProvider(provider.rawValue)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'row.IsEnabled = CanSelect?.Invoke(item) != false'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'field.SelectedItem = previous'),
+            ('Windows/Views/SettingsDialog.cs', 'if (!CanSelectNarrationEngine(selected.Id))'),
+            ('Windows/MainWindow.LanguageResults.cs', '!selected && CanChoose(provider)'),
+            ('Windows/MainWindow.LanguageResults.cs', 'AddHistory(selectedSegmentHistory, result, row.Processing'),
+        ):
+            with self.subTest(path=path, token=token):
+                self.mutated(path, token, '', 'AI provider settings or segment history')
+
+    def test_inspector_separates_saved_work_from_preferences(self):
+        for path in ("Mac/LanguageResults.swift", "Windows/MainWindow.LanguageResults.cs"):
+            with self.subTest(path=path):
+                self.mutated(path, '"Created with · "', '"Created with · " + "Next run"', 'keep future provider choices in Settings')
 
     def test_editor_preview_shares_height_with_section(self):
         self.mutated('Windows/MainWindow.xaml', 'Height="2*" MaxHeight="320"', 'Height="150"', 'share available height')
@@ -204,10 +333,226 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             ('Mac/ContentView.swift', 'libraryStudio.newProjectPresentation(for: windowOwner)'),
             ('Mac/ContentView.swift', 'studio.pickLocalVideo(attachedTo: sheet)'),
             ('Windows/Views/NewProjectDialog.cs', 'FileOpenPicker(pickerOwner.AppWindow.Id)'),
+            ('Windows/Views/NewProjectDialog.cs', 'fileRow.Children.Add(chooseVideo);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(fileRow);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(selectedFile);'),
+            ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);'),
             ('Windows/Views/NewProjectDialog.cs', 'AutomationProperties.SetName(control, label);'),
             ('Windows/Views/NewProjectDialog.cs', 'chooseVideo.Focus(FocusState.Programmatic);'),
         ):
             self.mutated(path, token, '', 'New Project must keep the native file picker owned and accessible')
+
+    def test_provider_order_and_versioned_model_labels(self):
+        self.mutated("Windows/Views/SettingsDialog.OpenAI.cs", 'providers.Children.Add(taskRows)', '',
+                     'Default provider must precede')
+        self.mutated("Mac/OpenAISettings.swift", 'ProviderChoice(title: "Default provider"', '',
+                     'Default provider must precede')
+        for path, token in (
+            ("Mac/GeminiAPISettingsView.swift", 'AIModelDisplay.name(current)'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", 'Models.AIModelDisplay.Name(id), capability'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", '"Gemini · " + group.Title'),
+            ("Windows/Models/AIModelDisplay.cs", 'case "flashlite": name += " Flash-Lite"'),
+        ):
+            self.mutated(path, token, "", "Keep versioned Gemini")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", "private void SelectLatestModels()",
+                     '// Gemini Flash — Latest', 'Never relabel')
+
+    def test_gemini_advanced_rows_use_available_width(self):
+        for token in ('HorizontalContentAlignment = HorizontalAlignment.Stretch',
+                      'AddSettingsRow(advanced, "API version", version, stackBelow: 320)',
+                      'AddSettingsRow(advanced, "Video processing", processing, stackBelow: 320)'):
+            self.mutated("Windows/Views/SettingsDialog.Gemini.cs", token, "", "Align Advanced labels and values")
+
+    def test_narration_connectivity_matrix_executes_native_policy(self):
+        # The build runs this suite. Compile the production policy on the host,
+        # using connection states as inputs without calling any provider.
+        with tempfile.TemporaryDirectory(prefix="narration-policy-") as name:
+            folder = Path(name)
+            if sys.platform == "darwin":
+                source = self.source["Mac/OnlineRequirements.swift"].split(
+                    "    static func narrationService(", 1)[1].split("    static let narrationCommands:", 1)[0]
+                entry = folder / "main.swift"
+                entry.write_text('''
+enum OnlineService { case gemini, openai, sarvam, elevenlabs }
+enum OnlineRequirements {
+    static func narrationService(''' + source + '''
+}
+for (engine, provider): (String, OnlineService) in [
+    ("gemini", .gemini), ("openai", .openai), ("sarvam", .sarvam), ("elevenlabs", .elevenlabs)
+] {
+    precondition(OnlineRequirements.narrationService(engine) == provider)
+    for online in [false, true, false, true] {
+        precondition(OnlineRequirements.narrationAvailable(engine, canReach: { online && $0 == provider }) == online)
+        precondition(!OnlineRequirements.narrationAvailable(engine, canReach: { $0 != provider }))
+        for local in ["system", "piper"] {
+            precondition(OnlineRequirements.narrationAvailable(local, canReach: { _ in false }))
+        }
+    }
+}
+''', encoding="utf-8")
+                binary = folder / "check"
+                subprocess.run(["xcrun", "swiftc", str(entry), "-o", str(binary)], check=True, timeout=60)
+                subprocess.run([str(binary)], check=True, timeout=15)
+            elif sys.platform == "win32":
+                source = self.source["Windows/Services/OnlineRequirements.cs"].split(
+                    "    internal static OnlineService? NarrationService(", 1)[1].split("    internal static bool NarrationCommand(", 1)[0]
+                (folder / "Program.cs").write_text('''
+using System;
+foreach (var (engine, provider) in new[] {
+    ("gemini", OnlineService.Gemini), ("openai", OnlineService.OpenAI),
+    ("sarvam", OnlineService.Sarvam), ("elevenlabs", OnlineService.ElevenLabs)
+}) {
+    if (OnlineRequirements.NarrationService(engine) != provider) throw new Exception(engine);
+    foreach (var online in new[] { false, true, false, true }) {
+        if (OnlineRequirements.NarrationAvailable(engine, s => online && s == provider) != online ||
+            OnlineRequirements.NarrationAvailable(engine, s => s != provider))
+            throw new Exception("Wrong availability for " + engine);
+        foreach (var local in new[] { "windows-core", "sapi5", "piper" })
+            if (!OnlineRequirements.NarrationAvailable(local, _ => false))
+                throw new Exception("Local engine unavailable: " + local);
+    }
+}
+enum OnlineService { Gemini, OpenAI, Sarvam, ElevenLabs }
+static class OnlineRequirements {
+    internal static OnlineService? NarrationService(''' + source + '\n}', encoding="utf-8")
+                major = subprocess.check_output(["dotnet", "--version"], text=True).strip().split(".")[0]
+                (folder / "Policy.csproj").write_text(
+                    '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
+                    f"<TargetFramework>net{major}.0</TargetFramework><UseAppHost>false</UseAppHost></PropertyGroup></Project>", encoding="utf-8")
+                (folder / "NuGet.Config").write_text(
+                    "<configuration><packageSources><clear /></packageSources></configuration>", encoding="utf-8")
+                subprocess.run(["dotnet", "run", "--project", str(folder / "Policy.csproj"),
+                                "-p:Platform=AnyCPU", "-p:PlatformTarget=AnyCPU", "-p:RuntimeIdentifier=",
+                                "-p:SelfContained=false", "-p:PublishReadyToRun=false"],
+                               check=True, timeout=90)
+            else:
+                self.skipTest("The native policy compiler requires Mac or Windows.")
+
+    def test_online_narration_and_local_voice_gating_stay_consistent(self):
+        for path, token in (
+            ("Mac/OnlineRequirements.swift", 'case "elevenlabs": .elevenlabs'),
+            ("Mac/OnlineRequirements.swift", 'narrationService(engine).map(canReach) ?? true'),
+            ("Mac/KeyboardShortcuts.swift", 'case "segment-one-synthesize": return narrationReady'),
+            ("Mac/ContentView.swift", 'shortcutActions.narrationReady = studio.narrationReady'),
+            ("Windows/Services/OnlineRequirements.cs", '"sarvam" => OnlineService.Sarvam'),
+            ("Windows/Services/OnlineRequirements.cs", 'NarrationService(engine) is not { } service || canReach(service)'),
+            ("Windows/MainWindow.BulkActions.cs", 'Model.Idle && narrationReady'),
+            ("Windows/MainWindow.Menus.cs", '"segment-one-synthesize" => Model.CanNarrate'),
+        ):
+            self.mutated(path, token, "", "Preserve narration connectivity gating")
+        self.mutated("Windows/MainWindow.xaml.cs", "        UpdateProjectIntegrityUi();\n        UpdateDesktopMenuStates();",
+                     "        UpdateDesktopMenuStates();", "Refresh narration controls after connectivity changes")
+
+    def test_gemini_project_tools_follow_effective_video_routing(self):
+        for path, token in (
+            ("Mac/KeyboardShortcuts.swift", "showsGeminiVideoTools && resultProject?.showsAnalysisCopyAction"),
+            ("Mac/ContentView.swift", "shortcutActions.showsGeminiVideoTools = studio.settings.showsGeminiVideoTools(project)"),
+            ("Mac/StudioModel.swift", "target.map({ settings.showsGeminiVideoTools($0) }) != true"),
+            ("Windows/MainWindow.Presentation.cs", "ProviderRouting.ShowsGeminiVideoTools(Model.Settings.Data, project) && project.CanManageAnalysisCopy"),
+            ("Windows/MainWindow.Presentation.cs", "PrepareAnalysisButton.IsEnabled = RefreshAnalysisButton.IsEnabled = false;"),
+            ("Windows/ViewModels/StudioViewModel.cs", '"check-video-availability") && !ShowsGeminiVideoTools'),
+        ):
+            self.mutated(path, token, "", "Gemini project tools follow effective video routing")
+
+    def test_passive_connectivity_changes_do_not_open_dialogs(self):
+        for path, update, warning in (
+            ("Mac/SettingsView.swift", "ConnectivityService.shared.noteVoiceConnection", "ConnectivityService.shared.warnVoiceSelection"),
+            ("Windows/Views/SettingsDialog.cs", "voiceSelectionWarning.NoteConnection", "WarnSelectedVoiceAsync"),
+        ):
+            self.mutated(path, update, warning, "Keep passive connectivity changes quiet")
+
+    def test_gemini_api_version_is_display_only(self):
+        self.mutated("Mac/GeminiAPISettingsView.swift", 'LabeledContent("API version", value: studio.settings.apiVersion)',
+                     'TextField("API version", text: $studio.settings.apiVersion)', "Keep Gemini API version read-only")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", 'var version = new TextBlock',
+                     'var version = new TextBox', "Keep Gemini API version read-only")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", 'AddSettingsRow(advanced, "API version", version, stackBelow: 320);',
+                     'AddSettingsRow(advanced, "API version", version, stackBelow: 320); draft["apiVersion"] = version.Text;', "Keep Gemini API version read-only")
+
+    def test_latest_aliases_stay_out_of_gemini_menus(self):
+        for path, token in (
+            ("Mac/StudioModel.swift", '!VertexModelPolicy.isRollingAlias($0.name)'),
+            ("Mac/GeminiAPISettingsView.swift", 'current.isEmpty || VertexModelPolicy.isRollingAlias(current)'),
+            ("Windows/Views/SettingsDialog.Gemini.cs", 'if (IsRollingAlias(id)) return false;'),
+        ):
+            self.mutated(path, token, "", "exclude rolling aliases")
+        self.mutated("Windows/Views/SettingsDialog.Gemini.cs", '"Flash", "Flash-Lite", "Pro"',
+                     '"Latest", "Flash", "Flash-Lite", "Pro"', 'Remove the Latest group')
+
+    def test_provider_refresh_and_original_media_details(self):
+        for path, token in (
+            ("Windows/MainWindow.LanguageResults.cs", 'analysisProviderFields[kind] = providerField'),
+            ("Windows/MainWindow.xaml.cs", 'RefreshAnalysisProviderFields();'),
+            ("Windows/ViewModels/StudioViewModel.cs", '? CanUseGeminiFiles : CanUseAIForProject(Project, command)'),
+            ("Windows/MainWindow.Presentation.cs", '"Video Bit Rate", info.VideoBitRate'),
+            ("Windows/Views/ProjectSourcesSettingsControl.cs", '"Frame rate", info.FrameRate'),
+            ("Windows/Models/ProjectVideoInformation.cs", '"r_frame_rate"'),
+            ("Mac/ContentView.swift", '"Video Bit Rate", information.videoBitRate'),
+            ("Mac/ProjectSourcesSettingsView.swift", '"Video format", value: info.videoCodec'),
+        ):
+            self.mutated(path, token, "", "Keep inspector and project information synchronized")
+
+    def test_large_video_openai_action_is_guarded_on_both_desktops(self):
+        for path, token in (
+            ('Mac/StudioModel.swift', 'case .alertThirdButtonReturn where !asCloud && openAIReady'),
+            ('Mac/ContentView.swift', 'openAIImport: openAIImport'),
+            ('Windows/Views/NewProjectDialog.cs', 'item.Click += ChooseOpenAI;'),
+            ('Windows/MainWindow.xaml.cs', 'IsSecondaryButtonEnabled = available'),
+            ('Mac/ProjectSourcesSettingsView.swift', 'LabeledContent("Video analysis provider") { Label("Gemini", systemImage: "sparkle") }'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', 'new TextBlock { Text = "Gemini"'),
+            ('Mac/ProjectSourcesSettingsView.swift', '"project-video-provider"'),
+            ('Windows/Views/ProjectSourcesSettingsControl.cs', '"project-video-provider"'),
+            ('Windows/ViewModels/StudioViewModel.cs', 'ProviderRouting.NeedsGeminiCopy(Settings.Data, original, command, extra)'),
+        ):
+            self.mutated(path, token, '', 'Large local video imports must share the guarded OpenAI choice and analysis path')
+
+    def test_gemini_key_discovery_reaches_both_task_pickers(self):
+        for path, token in (
+            ('Mac/StudioModel.swift', '$0.capability == capability && !allowed.contains($0.name)'),
+            ('Windows/Views/SettingsDialog.Gemini.cs', 'option.Id == id && option.Capability == capability'),
+        ):
+            self.mutated(path, token, '', 'Gemini task menus must include compatible models discovered for the key')
+
+    def test_only_custom_exposes_openai_analysis_controls(self):
+        for path, guard in (
+            ('Mac/OpenAISettings.swift', 'if studio.settings.openAIProfile == "custom" {'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'if (id != "custom" || draft["openAIModels"] is not JsonObject models) return;'),
+        ):
+            self.mutated(path, guard, '', 'OpenAI model and level menus require Custom quality')
+
+    def test_named_defaults_and_distinct_provider_icons(self):
+        for path, token in (
+            ("Mac/OpenAISettings.swift", "ProviderDisplay.inherited(studio.settings.localAIProvider)"),
+            ("Windows/Views/SettingsDialog.OpenAI.cs", "ProviderRouting.DefaultName(draft)"),
+            ("Mac/LanguageResults.swift", 'ProviderInformationRow(label: "Analysis provider"'),
+            ("Windows/MainWindow.LanguageResults.cs", 'AddProviderInfo(InspectorAIProcessingRows, "Analysis provider"'),
+            ("Mac/AIModelDisplay.swift", '("Gemini", "✦"), ("OpenAI", "◎")'),
+            ("Windows/Models/AIModelDisplay.cs", 'const string OpenAI = "◎"'),
+            ("Windows/Models/AIModelDisplay.cs", 'const string Gemini = "✦"'),
+        ):
+            self.mutated(path, token, '', "Missing provider label or icon")
+
+    def test_creation_cannot_start_automatic_analysis(self):
+        for path in ['Mac/StudioModel.swift', 'Windows/MainWindow.xaml.cs']:
+            self.mutated(path, '"--openai-original"', '"--openai-original", "analyze"',
+                         'Project creation must not start analysis or modify global providers')
+
+    def test_new_project_location_and_local_file_status(self):
+        self.mutated('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(details);',
+                     'localFields.Children.Add(details);\n        localFields.Children.Add(new MediaPlayerElement());',
+                     'New Project shows local file status without a video player')
+        for path, token in (
+            ('Mac/ContentView.swift', 'smallerAICopy: smallerAICopy, projectLocation: projectLocation, completion: finished'),
+            ('Mac/ContentView.swift', 'reuseExisting: false, projectLocation: projectLocation, completion: finished'),
+            ('Windows/Views/NewProjectDialog.cs', 'locationRow.ContextFlyout = locationMenu;'),
+        ):
+            self.mutated(path, token, '', 'New Project must offer a per-project location and its matching context action')
+
+    def test_windows_new_project_location_context_shortcut_stays_scoped(self):
+        for token in ('ScopeOwner = chooseLocation', 'Modifiers = VirtualKeyModifiers.Shift',
+                      'locationMenu.ShowAt(chooseLocation, new FlyoutShowOptions { ShowMode = FlyoutShowMode.Standard });'):
+            self.mutated('Windows/Views/NewProjectDialog.cs', token, '',
+                         'Windows New Project must open the same location context menu with focused Shift')
 
     def test_new_project_preserves_title_inset_in_taller_modes(self):
         self.mutated('Mac/ContentView.swift', 'maxHeight: preferredHeight, alignment: .topLeading',

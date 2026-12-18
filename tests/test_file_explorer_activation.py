@@ -160,6 +160,22 @@ class TestFileExplorerActivation(unittest.TestCase):
         self.assertIn("UpdateAdvancedControlsVisibility", settings)
         self.assertIn("DeveloperModeEnabled", (views / "SettingsDialog.cs").read_text(encoding="utf-8"))
 
+    def test_release_target_and_shared_speech_runtime_do_not_depend_on_build_machine(self):
+        script = (self.root / "script" / "build-windows.ps1").read_text()
+        self.assertIn("$targetRuntime = 'win-' + $Platform.ToLowerInvariant()", script)
+        build = next(line for line in script.splitlines() if line.startswith("& $msbuild "))
+        for arg in ("/restore", "/p:Platform=$Platform", "/p:RuntimeIdentifier=$targetRuntime"):
+            self.assertIn(arg, build)
+        project = ET.parse(self.root / "Vidi Studio Windows" / "Vidi Studio Windows.csproj")
+        hosts = project.findall(".//SpeechHostDotnet")
+        self.assertIn(r"$(ProgramW6432)\dotnet\sdk", hosts[0].attrib["Condition"])
+        self.assertEqual(hosts[-1].text, "dotnet")
+        speech = ET.parse(self.root / "SpeechHost" / "SpeechHost.csproj")
+        ready = speech.find(".//PublishReadyToRun")
+        self.assertEqual(ready.text.lower(), "true")
+        for platform in ("ARM64", "x64"):
+            self.assertIn(platform, ready.attrib["Condition"])
+
     def test_store_build_uses_manifest_registration_and_default_write_virtualization(self):
         project = (self.root / "Vidi Studio Windows" / "Vidi Studio Windows.csproj").read_text()
         build_script = (self.root / "script" / "build-windows.ps1").read_text()
@@ -192,7 +208,7 @@ class TestFileExplorerActivation(unittest.TestCase):
         source = self.main_window_cs_path.read_text(encoding="utf-8")
         self.assertIn("public async Task OpenVideoFileAsync(string videoPath)", source)
         self.assertIn("public async Task OpenYouTubeUrlAsync(string url)", source)
-        self.assertIn("public void BringToForeground()", source)
+        self.assertIn("public void BringToForeground(bool restoreMinimized = true)", source)
         self.assertIn("ExistingProjectForVideo", source)
         self.assertIn("ExistingProjectForYouTube", source)
         self.assertIn("import-video", source)
@@ -237,23 +253,27 @@ class TestFileExplorerActivation(unittest.TestCase):
 
     def test_in_app_context_menu_and_ai_gating(self):
         source = self.main_window_commands_cs_path.read_text(encoding="utf-8")
-        # Empty space context menu in project browser allows project creation without an API key
-        self.assertIn("New project from video…", source)
-        self.assertIn("New project from YouTube…", source)
-        self.assertIn("IsEnabled = Model.Idle", source)
-
-        # In-app project AI actions are gated on activeApiKey and on the
-        # project still having a readable manifest and an available folder.
-        self.assertIn("activeApiKey = Model.CanUseAI", source)
-        self.assertIn("usable = !project.IntegrityPlaceholder", source)
-        self.assertIn('Item("Export", (_, args) => { LoadForEditorAction(); Export_Click(this, args); }, activeApiKey && usable)', source)
-        self.assertIn('Item("Rename", (_, _) => _ = RenameProjectAsync(project), usable)', source)
-        self.assertIn('project.Integrity?.IsDamaged == true ? "Delete damaged project…"', source)
-
-        # In-app segment actions
-        self.assertIn("canSynthesize = Model.CurrentNarrationEngine() != \"gemini\" || Model.CanUseAI", source)
-        self.assertIn('Item("Rewrite description to fit", Rewrite_Click, Model.CanUseAI)', source)
-        self.assertIn('Item("Re-Analyze this segment", async (_, _) => {', source)
+        menus = (self.root / 'Vidi Studio Windows/MainWindow.Menus.cs').read_text(encoding='utf-8')
+        self.assertIn('Command("new-project"), Command("new-youtube-project")', menus)
+        self.assertIn('if (id is "new-project" or "new-youtube-project") return true;', menus)
+        self.assertIn('if (!Model.Idle) return false;', menus)
+        # Check the gallery project (which can differ from the editor) and
+        # permit offline export even when no analysis key has been entered.
+        start = source.index('private bool CanRunProjectContextCommand(')
+        policy = source[start:source.index('    }', start)]
+        self.assertIn('usable = !project.IntegrityPlaceholder', policy)
+        self.assertIn('if (!usable) return false;', policy)
+        self.assertIn('OnlineRequirements.Services(id, project, Model.Settings)', policy)
+        self.assertIn('"analyze" or "transcribe" or "generate-summary" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id)', policy)
+        self.assertIn('"generate-ad-cues" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id)', policy)
+        self.assertIn('if (id is "delete-project" or "trash-project") return CanDeleteProjectVideo(project);', policy)
+        self.assertNotIn('Model.CanUseAI &&', policy)
+        self.assertIn('if (!CanRunProjectContextCommand(id, project, editorBrowser)) return;', source)
+        self.assertIn('await RenameProjectAsync(project)', source)
+        self.assertIn('Export_Click(this, new RoutedEventArgs())', source)
+        self.assertIn('"segment-one-synthesize" => Model.CanNarrate', menus)
+        self.assertIn('"segment-one-rewrite" => Model.CanUseTextAI', menus)
+        self.assertIn('case "segment-one-reanalyze":', source)
         self.assertIn('await Model.RunAsync("reanalyze-transcript-segment", new[] { "--input", path })', source)
 
     def test_redirected_browser_link_is_copied_before_ui_dispatch(self):
@@ -267,7 +287,10 @@ class TestFileExplorerActivation(unittest.TestCase):
     def test_startup_logs_launch_milestones_for_silent_failures(self):
         source = self.app_xaml_cs_path.read_text(encoding="utf-8")
         self.assertIn("LogStartup", source)
-        self.assertIn("App constructed", source)
+        # Logging opens Settings. A packaged smoke activation must select its
+        # own config and credential namespace before any startup log access.
+        self.assertLess(source.index('VIDISTUDIO_UI_SMOKE_DIALOGS_ONLY'), source.index('LogStartup($"OnLaunched'))
+        self.assertIn('LogStartup("Launch completed.")', source)
         self.assertIn("OnLaunched", source)
         self.assertIn("Main window created.", source)
         self.assertIn("Startup failed: ", source)

@@ -34,18 +34,18 @@ public sealed partial class MainWindow
         var project = Model.Project;
         var newCount = project == null ? 0 : descriptions.Count(segment => !HasSegmentAudio(project, segment));
         var existingCount = descriptionCount - newCount;
-        var geminiReady = Model.CanNarrate;
+        var narrationReady = Model.CanNarrate;
         var narrationLabel = existingCount == 0
             ? $"Generate Audio for {newCount} Description{(newCount == 1 ? "" : "s")}"
             : newCount == 0
                 ? $"Regenerate Audio for {existingCount} Description{(existingCount == 1 ? "" : "s")}"
                 : $"Generate Audio for {newCount} New and Regenerate Audio for {existingCount} Existing Description{(existingCount == 1 ? "" : "s")}";
-        BulkNarrateButton.IsEnabled = descriptionCount > 0 && Model.Idle && geminiReady;
+        BulkNarrateButton.IsEnabled = descriptionCount > 0 && Model.Idle && narrationReady;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(BulkNarrateButton, narrationLabel);
         ToolTipService.SetToolTip(BulkNarrateButton,
             descriptionCount == 0
                 ? "Select one or more descriptions; transcript segments do not have narration"
-                : $"{narrationLabel}. Generates audio for the selected descriptions only, one after another, using the current voice. Existing narration remains available. A new alternative is saved for review; choose Keep Both, Replace Selected, or Discard New. Transcript segments are not narrated.");
+                : Model.OnlineReason("synthesize-tts") ?? $"{narrationLabel}. Generates audio for the selected descriptions only, one after another, using the current voice. Existing narration remains available. A new alternative is saved for review; choose Keep Both, Replace Selected, or Discard New. Transcript segments are not narrated.");
         BulkShiftButton.IsEnabled = count > 0 && Model.Idle;
         SelectionMenuButton.IsEnabled = Segments.Items.Count > 0 && Model.Idle;
         SelectTranscriptsItem.Visibility = Section.SelectedIndex is 0 or 3 ? Visibility.Visible : Visibility.Collapsed;

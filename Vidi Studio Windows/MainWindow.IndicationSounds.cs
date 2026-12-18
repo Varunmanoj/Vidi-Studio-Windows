@@ -18,7 +18,7 @@ public sealed partial class MainWindow
         indicatedCue = cue.Id;
         var sound = !Narration.IsOn
             ? (Model.Settings.GetBool("soundWhenNarrationOff", true) ? "Boink3" : null)
-            : Model.Settings.Get("narrationPlayback") != "ondevice" && !cue.AudioReady && Model.Settings.GetBool("soundWhenNarrationMissing", true) ? "ascend" : null;
+            : Model.Settings.SpeechValue("narrationPlayback") != "ondevice" && !cue.AudioReady && Model.Settings.GetBool("soundWhenNarrationMissing", true) ? "ascend" : null;
         if (sound == null) { StopIndicationSound(false); return; }
         if (!entering) return;
         var path = Path.Combine(AppContext.BaseDirectory, "Assets", "Sounds", sound + ".wav");

@@ -21,6 +21,7 @@ public sealed partial class MainWindow
         if (YouTubeService.ProjectWatchURL(project.YoutubeURL) is { } url) System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
     }
     private readonly HashSet<string> youtubeInspectorLoaded = new();
+    private YouTubeService? YouTubeMetadataClient { get; set; }
     private bool youtubeInspectorRefreshing;
     private (string Folder, string Message)? youtubeInspectorRefreshIssue;
     private void PopulateYouTubeInspector(Models.StudioProject project) {
@@ -220,7 +221,7 @@ public sealed partial class MainWindow
         try {
             var id = project.YoutubeURL is { } link ? SharedYouTubeLink.VideoId(link) : null;
             if (id == null) throw new YouTubeLinkIssueException(YouTubeLinkIssueException.UnavailableMessage);
-            var video = await YouTubeService.Shared.RefreshedProjectVideoAsync(id, project);
+            var video = await (YouTubeMetadataClient ?? YouTubeService.Shared).RefreshedProjectVideoAsync(id, project);
             while (Model.Busy && Model.Project?.Folder == project.Folder) await Task.Delay(100);
             if (Model.Project?.Folder != project.Folder) return;
             File.WriteAllText(file, video.Data.ToJsonString());

@@ -28,10 +28,11 @@ class TranscriptRangeTests(unittest.TestCase):
             exports=['exports/old.mp4'], exportMediaInfo={'exports/old.mp4': {'duration': 60}})
 
     def rows(self):
-        return [dict(id='before', start=6, end=8, text='Hello', speaker='A'),
-                dict(id='target', start=10, end=11, text='नमस्ते', speaker='A'),
+        # The selected segment gets the first alias, followed by its two neighbors.
+        return [dict(id='s1', start=6, end=8, text='Hello', speaker='A'),
+                dict(id='s0', start=10, end=11, text='नमस्ते', speaker='A'),
                 dict(start=11.1, end=13, text='Hello दुनिया', speaker='B'),
-                dict(id='after', start=20, end=22, text='Goodbye')]
+                dict(id='s2', start=20, end=22, text='Goodbye')]
 
     def analyze(self, p, results=None, draft=None, cfg=None):
         client = Mock()
@@ -96,7 +97,7 @@ class TranscriptRangeTests(unittest.TestCase):
         variants=['bad JSON',json.dumps({'transcript':[]})]
         for patch_row in [dict(start=float('nan')),dict(start=-1),dict(end=61),dict(id='far'),dict(id=['bad']),dict(text=''),dict(speaker=3)]:
             rows=self.rows();rows[1].update(patch_row);variants.append(json.dumps({'transcript':rows}))
-        rows=self.rows();rows[2]['id']='target';variants.append(json.dumps({'transcript':rows}))
+        rows=self.rows();rows[2]['id']='s0';variants.append(json.dumps({'transcript':rows}))
         for raw in variants:
             with self.subTest(raw=raw):
                 p=self.project();old=copy.deepcopy(p)

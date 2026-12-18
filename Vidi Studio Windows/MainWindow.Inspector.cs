@@ -69,7 +69,7 @@ public sealed partial class MainWindow
     {
         if (Model.Project is null) return;
         var engineID = Model.CurrentNarrationEngine();
-        var voiceID = Model.Settings.Get("systemVoice", "").Trim();
+        var voiceID = Model.Settings.SpeechValue("systemVoice", "").Trim();
         var host = Model.Settings.Get("sapiHostPath");
         if (string.IsNullOrWhiteSpace(host)) host = Model.Engine.SpeechHost;
         var request = engineID + "|" + host + "|" + voiceID;
@@ -77,11 +77,11 @@ public sealed partial class MainWindow
         {
             inspectorVoiceRequest = request;
             inspectorVoiceLanguage = "Unknown";
-            if (engineID is not ("piper" or "gemini" or "sarvam" or "elevenlabs")) _ = LoadInspectorVoiceLanguageAsync(request, host, engineID, voiceID);
+            if (engineID is not ("piper" or "gemini" or "sarvam" or "elevenlabs" or "openai")) _ = LoadInspectorVoiceLanguageAsync(request, host, engineID, voiceID);
         }
-        var language = engineID == "elevenlabs" ? (SettingsStore.GetString(Model.Settings.Data["elevenlabsSpeech"]?["language"],"auto") is var elevenLanguage && elevenLanguage != "auto" ? new System.Globalization.CultureInfo(elevenLanguage).DisplayName : "Automatic")
-            : engineID == "sarvam" ? SarvamSpeech.Catalog.Languages.GetValueOrDefault(SettingsStore.GetString(SarvamSpeech.Profile(Model.Settings.Data)["language"]), "Unknown")
-            : engineID == "gemini" ? "Multilingual"
+        var language = engineID == "elevenlabs" ? (SettingsStore.GetString(Model.Settings.Speech["elevenlabsSpeech"]?["language"],"auto") is var elevenLanguage && elevenLanguage != "auto" ? new System.Globalization.CultureInfo(elevenLanguage).DisplayName : "Automatic")
+            : engineID == "sarvam" ? SarvamSpeech.Catalog.Languages.GetValueOrDefault(SettingsStore.GetString(SarvamSpeech.Profile(Model.Settings.Speech)["language"]), "Unknown")
+            : engineID is "gemini" or "openai" ? "Multilingual"
             : engineID == "piper" ? Services.PiperService.Catalog.FirstOrDefault(v => v.Id == Model.CurrentNarrationVoice())?.LanguageLabel ?? "Unknown"
             : inspectorVoiceLanguage;
         var engine = Models.NarrationVoiceFormatting.EngineDisplayName(engineID);
@@ -112,8 +112,42 @@ public sealed partial class MainWindow
         catch (System.Exception ex) { Model.Engine.Log(ex.ToString()); }
     }
 
+    private Expander? processingHistorySection;
+
+    private void ShowProcessingHistory()
+    {
+        if (!CanRunDesktopCommand("show-processing-history") || processingHistorySection is not { } section) return;
+        if (!InspectorSplitView.IsPaneOpen) ToggleInspector_Click(this, new RoutedEventArgs());
+        section.IsExpanded = true;
+        // Wait for the menu to release focus before moving to the native expander.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () =>
+        {
+            if (!CanRunDesktopCommand("show-processing-history") || !InspectorSplitView.IsPaneOpen) return;
+            InspectorScrollViewer.UpdateLayout();
+            var header = Microsoft.UI.Xaml.Input.FocusManager.FindFirstFocusableElement(section) as Control ?? section;
+            header.Focus(FocusState.Keyboard);
+            header.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
+        });
+    }
+
     private void InitializeInspectorSections()
     {
+        void LinkAction(Button button, Symbol icon, RoutedEventHandler handler)
+        {
+            var label = (string)button.Content;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, label);
+            var menu = Views.MenuAccessKeys.Create();
+            var item = new MenuFlyoutItem { Text = label, Icon = new SymbolIcon(icon) };
+            menu.Opening += (_, _) => item.IsEnabled = button.IsEnabled && button.Visibility == Visibility.Visible;
+            item.Click += (_, args) => {
+                if (button.IsEnabled && button.Visibility == Visibility.Visible) handler(button, args);
+            };
+            menu.Items.Add(item);
+            button.ContextFlyout = menu;
+        }
+        LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click);
+        LinkAction(RefreshAnalysisButton, Symbol.Refresh, Command_Click);
+        LinkAction(OcrFrameButton, Symbol.Scan, Ocr_Click);
         if (InspectorScrollViewer.Content is not StackPanel container) return;
         foreach (var section in container.Children.OfType<StackPanel>().ToArray())
         {
@@ -123,6 +157,7 @@ public sealed partial class MainWindow
             string fallback = section == LanguageResultsPanel ? "Language and Saved Results" : section == AudioSourcePanel ? "Audio sources" : "Inspector section";
             string Title() => textHeading?.Text ?? (heading as Grid)?.Children.OfType<TextBlock>().FirstOrDefault()?.Text ?? fallback;
             var expander = new Expander { HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            if (section.Children.Contains(InspectorAIProcessingRows)) processingHistorySection = expander;
             // Preserve the named/dynamic header and the project integrity action.
             if (heading is TextBlock or Grid) { section.Children.Remove(heading); expander.Header = heading; }
             else expander.Header = fallback;

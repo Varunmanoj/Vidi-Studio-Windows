@@ -93,6 +93,8 @@ if ($vcTargets) {
     $vcTargetsPath = $vcTargets.FullName.TrimEnd('\') + '\\'
     $vcTargetsArgs += "/p:VCTargetsPath=$vcTargetsPath"
 }
+# Use the requested CPU during both restore and build, even on a different host.
+$targetRuntime = 'win-' + $Platform.ToLowerInvariant()
 $packageOptions = @()
 if ($Package) {
     $mode = if ($Store) { 'StoreUpload' } else { 'SideloadOnly' }
@@ -105,5 +107,5 @@ if ($Rebuild) {
         if ($cache -and (Test-Path $cache)) { Remove-Item $cache -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
-& $msbuild (Join-Path $projectRoot 'Vidi Studio Windows\Vidi Studio Windows.csproj') /restore $target /p:Configuration=$Configuration /p:Platform=$Platform /p:AppxPackageSigningEnabled=false /verbosity:minimal @packageOptions @vcTargetsArgs
+& $msbuild (Join-Path $projectRoot 'Vidi Studio Windows\Vidi Studio Windows.csproj') /restore $target /p:Configuration=$Configuration /p:Platform=$Platform /p:RuntimeIdentifier=$targetRuntime /p:AppxPackageSigningEnabled=false /verbosity:minimal @packageOptions @vcTargetsArgs
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }

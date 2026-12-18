@@ -1,12 +1,14 @@
 import contextlib
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 from copy import deepcopy
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from test_engine import engine, ENGINE
@@ -32,6 +34,55 @@ class ExportFormats(unittest.TestCase):
                             cues=[dict(id='ad', start=1, end=1.5, text='A shape moves.',
                                        audioText='A shape moves.', audio='audio-description/narration.wav')],
                             exports=[])
+
+    def test_delayed_source_audio_keeps_its_position_and_silent_tail(self):
+        # The soundtrack begins after the first frame and finishes before the last.
+        # Narration must stay on the video clock, independent of that delay.
+        engine.run([engine.tool('ffmpeg'), '-y', '-v', 'error', '-f', 'lavfi',
+                    '-i', 'testsrc2=size=192x108:rate=24:duration=2', '-itsoffset', '0.6',
+                    '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=48000:duration=0.25',
+                    '-c:v', 'libx264', '-c:a', 'aac', self.root/self.project['source']])
+
+        def check_track(path, index, described):
+            samples = subprocess.check_output([engine.tool('ffmpeg'), '-v', 'error', '-i', path,
+                                               '-map', f'0:a:{index}', '-ac', '1', '-ar', '8000',
+                                               '-f', 's16le', '-'])
+            pcm = [abs(sample) for sample, in struct.iter_unpack('<h', samples)]
+            self.assertAlmostEqual(len(pcm) / 8000, 2, delta=.06)
+            self.assertLess(max(pcm[:4000]), 100)  # before the original tone
+            self.assertGreater(max(pcm[5200:6400]), 500)  # source at 0.65–0.8 s
+            self.assertEqual(max(pcm[8400:10000]) > 500, described)  # AD at 1.05–1.25 s
+            self.assertLess(max(pcm[12000:]), 100)
+
+        for described in (False, True):
+            with self.subTest(described=described):
+                engine.export_program_audio(self.root, self.project, described=described)
+                check_track(self.root/self.project['exports'][-1], 0, described)
+        engine.export(self.root, self.project, selectable=True, captions='closed')
+        movie = self.root/self.project['exports'][-1]
+        check_track(movie, 0, False)
+        check_track(movie, 1, True)
+
+        # Selected tracks go through a separate muxer, including original-only audio.
+        for fmt in ('m4a', 'mka'):
+            with self.subTest(selected=fmt):
+                plan = engine.multitrack_exports.validate(
+                    self.root, self.project, dict(media='audio', format=fmt, original=True), engine)
+                with patch.object(engine, 'save'):
+                    engine.multitrack_exports.execute(self.root, self.project, plan, engine)
+                check_track(self.root/self.project['exports'][-1], 0, False)
+
+        # Imported narration can also be combined with this same delayed source.
+        imported = 'audio-description/imported.wav'
+        engine.run([engine.tool('ffmpeg'), '-v', 'error', '-i', self.root/'audio-description/narration.wav',
+                    '-af', 'adelay=1000:all=1,apad', '-t', '2', self.root/imported])
+        self.project['importedAudioDescription'] = dict(mode='narration', path=imported, duration=2)
+        args = SimpleNamespace(audio_only=False, audio_presentation='selectable', media_format='mov',
+                               captions='none', content='transcript', replace_existing=False)
+        engine.import_assets.combine_audio(args, self.root, self.project, engine)
+        movie = self.root/self.project['exports'][-1]
+        check_track(movie, 0, False)
+        check_track(movie, 1, True)
 
     def test_local_audio_choices_encode_each_selected_format_and_replace_safely(self):
         for format in engine.AUDIO_EXPORT_FORMATS:

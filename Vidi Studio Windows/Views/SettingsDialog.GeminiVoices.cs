@@ -22,6 +22,7 @@ public sealed partial class SettingsDialog
     private Button? refreshVoiceList;
     private TextBox? narrationSampleText;
     private Action? updateGeminiBrowserSamples;
+    private Action? renderGeminiBrowserChoices;
 
     private void BuildGeminiVoiceControls(StackPanel parent)
     {
@@ -41,11 +42,11 @@ public sealed partial class SettingsDialog
     {
         var gemini = provider == "gemini";
         geminiVoiceControls.Visibility = gemini ? Visibility.Visible : Visibility.Collapsed;
-        if (installedVoiceRow != null) installedVoiceRow.Visibility = gemini ? Visibility.Collapsed : Visibility.Visible;
-        if (refreshVoiceList != null) refreshVoiceList.Visibility = gemini ? Visibility.Collapsed : Visibility.Visible;
+        if (installedVoiceRow != null) installedVoiceRow.Visibility = gemini || provider == "openai" ? Visibility.Collapsed : Visibility.Visible;
+        if (refreshVoiceList != null) refreshVoiceList.Visibility = gemini || provider == "openai" ? Visibility.Collapsed : Visibility.Visible;
         if (!gemini) return;
         geminiConnectionLabel.Text = OnlineRequirements.Title(DraftAIConnection);
-        geminiVoiceLabel.Text = "Selected: " + GeminiVoices.Selected(draft).Name;
+        geminiVoiceLabel.Text = "Selected: " + GeminiVoices.Selected(SpeechDraft).Name;
         geminiCatalogControls.Visibility = DraftAIConnection != AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
         geminiExpressStatus.Visibility = DraftAIConnection == AiConnection.Express ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -82,7 +83,7 @@ public sealed partial class SettingsDialog
         CancellationTokenSource? activeSearch = null;
         bool busy = false;
         int searchRevision = 0;
-        bool Ready() => !closed && SettingsStore.GetString(draft["ttsMode"]) == "gemini" && DraftAIConnection == connection && DraftVoiceConnection == connection &&
+        bool Ready() => !closed && SettingsStore.GetString(SpeechDraft["ttsMode"]) == "gemini" && DraftAIConnection == connection && DraftVoiceConnection == connection &&
             ConnectivityService.Shared.Available(OnlineService.Gemini);
         Button searchLibrary = null!;
         searchLibrary = SpeechAction(panel, "Search Voice Library", "gemini-voice-library-search", () => _ = SearchLibraryAsync());
@@ -108,15 +109,19 @@ public sealed partial class SettingsDialog
         searchMenu.Opening += (_, _) => clear.IsEnabled = search.Text.Length > 0;
         searchMenu.Items.Add(focus); searchMenu.Items.Add(clear); search.ContextFlyout = searchMenu;
         Action updateSamples = () => { foreach (var update in rowActions) update(); };
-        panel.Loaded += (_, _) => { updateGeminiBrowserSamples = updateSamples; Render(); };
+        panel.Loaded += (_, _) => { updateGeminiBrowserSamples = updateSamples; renderGeminiBrowserChoices = Render; Render(); };
         panel.Unloaded += (_, _) =>
         {
             activeSearch?.Cancel();
-            if (updateGeminiBrowserSamples == updateSamples) updateGeminiBrowserSamples = null;
+            if (updateGeminiBrowserSamples == updateSamples)
+            {
+                updateGeminiBrowserSamples = null;
+                renderGeminiBrowserChoices = null;
+            }
         };
         RebuildFilters(); Render();
 
-        IEnumerable<Voice> Options() => GeminiVoices.Prebuilt.Concat(library).Append(GeminiVoices.Selected(draft)).DistinctBy(v => v.Id);
+        IEnumerable<Voice> Options() => GeminiVoices.Prebuilt.Concat(library).Append(GeminiVoices.Selected(SpeechDraft)).DistinctBy(v => v.Id);
 
         void RebuildFilters()
         {
@@ -136,7 +141,7 @@ public sealed partial class SettingsDialog
 
         void Render()
         {
-            var selected = GeminiVoices.Selected(draft).Id;
+            var selected = GeminiVoices.Selected(SpeechDraft).Id;
             var query = search.Text.Trim();
             searchLibrary.IsEnabled = !busy && Ready() && query.Length > 0;
             var filtered = Options().Where(voice =>
@@ -162,11 +167,12 @@ public sealed partial class SettingsDialog
                 var details = GeminiVoiceLanguage(voice) + (GeminiVoices.IsPrebuilt(voice.Id) ? ", " + voice.Note : "");
                 var choice = new RadioButton { Content = new TextBlock { Text = voice.Name + " · " + details, TextWrapping = TextWrapping.Wrap },
                     GroupName = "gemini-voice-choices", IsChecked = selected == voice.Id };
+                choice.IsEnabled = HasDraftApiKey;
                 AutomationProperties.SetName(choice, $"Select {voice.Name}, {details}");
                 void SelectVoice()
                 {
-                    if (GeminiVoices.Selected(draft).Id == voice.Id) return;
-                    GeminiVoices.Select(draft, voice);
+                    if (!HasDraftApiKey || GeminiVoices.Selected(SpeechDraft).Id == voice.Id) return;
+                    GeminiVoices.Select(SpeechDraft, voice);
                     choice.IsChecked = true;
                     UpdateGeminiVoiceControls("gemini");
                 }
@@ -174,7 +180,7 @@ public sealed partial class SettingsDialog
                 var menu = MenuAccessKeys.Create();
                 var select = new ToggleMenuFlyoutItem { Text = "Select " + voice.Name, Icon = MenuIcons.Create("Select") };
                 select.Click += (_, _) => SelectVoice();
-                menu.Opening += (_, _) => select.IsChecked = choice.IsChecked == true;
+                menu.Opening += (_, _) => { select.IsChecked = choice.IsChecked == true; select.IsEnabled = HasDraftApiKey; };
                 menu.Items.Add(select); choice.ContextFlyout = menu;
                 var play = new Button();
                 var ring = new ProgressRing { Width = 18, Height = 18 };

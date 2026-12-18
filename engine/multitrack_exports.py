@@ -193,6 +193,8 @@ def execute(root, project, plan, core, replace=False):
             if video: args += ['-map', '0:v:0']
             for index, (input_index, row) in enumerate(audio_rows):
                 args += ['-map', f'{input_index}:a:0', *metadata('a', index, row, default=index == 0)]
+                if input_index == 0:
+                    args += [f'-filter:a:{index}', core.PROGRAM_AUDIO_TRACK]
             for index, (input_index, row) in enumerate(caption_rows):
                 args += ['-map', f'{input_index}:s:0', *metadata('s', index, row)]
                 if format != 'mkv': args += [f'-tag:s:{index}', 'tx3g']

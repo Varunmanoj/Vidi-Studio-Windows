@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_segment_duration_bounds import declaration
 
@@ -32,6 +33,8 @@ class MediaTimeAccessibilityTests(unittest.TestCase):
             row = content[content.index('private struct TranscriptRow:'):content.index('private struct SegmentEditBatch:')]
             row = row.replace('    var color: Color { isDescription ? .purple : .blue }', '')
             source += '\n' + declaration((mac / 'VidiStudio/StudioModel.swift').read_text(), 'func timecode(')
+            source += '\n' + declaration((mac/'VidiStudio/LanguageResults.swift').read_text(), 'enum SavedAIProvider:').split('    static func projectFilterOptions')[0] + '}\n'
+            source += '\n' + declaration((mac/'VidiStudio/ProcessingHistory.swift').read_text(), 'enum SegmentProvider')
             source += '\nstruct Segment: Hashable { var id = "fixture"; var start: Double; var end: Double; var text = "Test content" }\n' + row
             source += '''
 precondition(timecode(90061.123) == "1d 01:01:01.123")
@@ -54,9 +57,10 @@ precondition(NarrationTimeFormat.spokenProjectDuration(.infinity) == "unavailabl
 precondition(NarrationTimeFormat.timestamp(90061.123) == "1d 01:01:01.123")
 print(String(data: try JSONSerialization.data(withJSONObject: result), encoding: .utf8)!)
 ''')
-            compiled = subprocess.run(['xcrun', 'swiftc', str(tmp / 'main.swift'), '-module-cache-path', str(tmp / 'modules'), '-o', str(tmp / 'swift-check')], capture_output=True, text=True)
-            self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
-            swift = subprocess.run([str(tmp / 'swift-check')], capture_output=True, text=True, check=True)
+            if sys.platform == 'darwin':
+                compiled = subprocess.run(['xcrun', 'swiftc', str(tmp / 'main.swift'), '-module-cache-path', str(tmp / 'modules'), '-o', str(tmp / 'swift-check')], capture_output=True, text=True)
+                self.assertEqual(compiled.returncode, 0, compiled.stdout + compiled.stderr)
+                swift = subprocess.run([str(tmp / 'swift-check')], capture_output=True, text=True, check=True)
             dotnet = shutil.which('dotnet')
             self.assertIsNotNone(dotnet, 'The C# formatter must be exercised too')
             major = subprocess.check_output([dotnet, '--version'], text=True).split('.')[0]
@@ -83,5 +87,6 @@ Console.WriteLine("RESULT:" + JsonSerializer.Serialize(values.Select(value => ne
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             csharp = json.loads(next(line[7:] for line in result.stdout.splitlines() if line.startswith('RESULT:')))
             expected = [[spoken, display] for _, spoken, display in cases]
-            self.assertEqual(json.loads(swift.stdout), expected)
+            if sys.platform == 'darwin':
+                self.assertEqual(json.loads(swift.stdout), expected)
             self.assertEqual(csharp, expected)

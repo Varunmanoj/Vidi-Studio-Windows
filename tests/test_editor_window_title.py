@@ -2,10 +2,12 @@
 from pathlib import Path
 import subprocess
 import tempfile
+import sys
 import unittest
 from tests.test_segment_duration_bounds import declaration
 
 class EditorWindowTitleTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == 'darwin', 'Requires the macOS Swift and AppKit toolchain')
     def test_titles_include_project_and_each_active_section(self):
         root = Path(__file__).resolve().parents[1]
         mac = root if (root / 'VidiStudio').exists() else root.parent / 'VidiStudio Mac'

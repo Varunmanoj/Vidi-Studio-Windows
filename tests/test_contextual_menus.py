@@ -20,7 +20,7 @@ SCOPES = {
     'generate-ad-cues': [2], 'import-descriptions': [2], 'delete-descriptions': [2],
     'synthesize-tts': [2,3,4], 'synthesize-changed': [2,3,4], 'review-narration-issues': [2,3,4],
     'review-narration-voices': [2,3,4], 'delete-narration': [2,3,4],
-    'import-ad-audio': [2,3], 'narration': [2,3], 'caption-ad-transcript': [2,3],
+    'import-ad-audio': [2,3], 'narration': [2,3], 'caption-ad-transcript': [0,2,3],
     'add': [0,2], 'reanalyze-selection': [0,2], 'undo': [0,2], 'redo': [0,2],
     'segment-select-all': [0,2,3], 'segment-delete-selected': [0,2,3], 'segment-edit-selected': [0,2,3],
     'segment-deselect-all': [0,2,3], 'follow': [0,2,3], 'filter-segments': [0,2,3],
@@ -56,6 +56,102 @@ def cases():
 
 
 class ContextualMenus(unittest.TestCase):
+    def test_mac_provider_selection_and_execution_matrix(self):
+        """Compile the production rules with availability inputs. No keys, AI responses or network access."""
+        if sys.platform != 'darwin': self.skipTest('macOS Swift SDK required')
+        def function(file, marker):
+            return declaration((MAC / 'VidiStudio' / file).read_text(), marker)
+        swift = """
+struct StudioProject {
+    var sourceType: String? = "upload"
+    var cloudVideo: String?, youtubeURL: String?, youtubeVideoID: String?
+    var videoAnalysisProvider: String?
+    var isYouTubeURLProject: Bool { sourceType == "youtube" }
+    var requiresLocalYouTubePlayback = false
+}
+enum OnlineService { case openai }
+struct ConnectivityService {
+    static let shared = ConnectivityService()
+    func available(_ service: OnlineService) -> Bool { true }
+}
+enum OnlineRequirements {
+    static let privateYouTubeAnalysisCommands: Set<String> = ["analyze"]
+""" + function('OnlineRequirements.swift', 'static func tasks(') + """
+}
+struct Choices {
+    var localAIProvider = "gemini-developer"
+    var aiProvider = "developer"
+    var localProviderOverrides: [String:String] = [:]
+    var openAIModels: [String:String] = [:]
+    func openAIChoices(_ task: String) -> [String] { openAIModels[task].map { [$0] } ?? [] }
+""" + function('OpenAISettings.swift', 'func localProvider(') + '\n' + function('ProviderRouting.swift', 'func provider(') + '\n' + function('ProviderRouting.swift', 'func showsGeminiVideoTools(') + '\n' + function('ProviderRouting.swift', 'func usesGeminiVideo(') + """
+}
+struct Policy {
+    let verifiedGeminiKey, openAIReady: Bool
+    var geminiReady: Bool { verifiedGeminiKey }
+    var settings = Choices()
+""" + function('OpenAISettings.swift', 'func canSelectProvider(') + '\n' + function('ProviderRouting.swift', 'func openAIAvailable(') + '\n' + function('ProviderRouting.swift', 'func readyForAI(') + """
+}
+let local = StudioProject(), youtube = StudioProject(sourceType: "youtube")
+var inherited = Choices(), pinned = local
+precondition(inherited.showsGeminiVideoTools(local))
+inherited.localAIProvider = "openai"
+precondition(!inherited.showsGeminiVideoTools(local))
+inherited.localProviderOverrides["screen_text"] = "gemini-developer"
+precondition(!inherited.showsGeminiVideoTools(local))
+inherited.localProviderOverrides["summary"] = "gemini-developer"
+precondition(inherited.showsGeminiVideoTools(local))
+pinned.videoAnalysisProvider = "openai"
+precondition(!inherited.showsGeminiVideoTools(pinned))
+pinned.videoAnalysisProvider = "gemini-developer"
+inherited.localProviderOverrides = [:]
+precondition(inherited.showsGeminiVideoTools(pinned))
+precondition(!inherited.showsGeminiVideoTools(youtube))
+let routes = ["transcribe":"transcript", "reanalyze-transcript-segment":"transcript",
+              "generate-summary":"summary", "generate-ad-cues":"audio_descriptions",
+              "reanalyze-segment":"audio_descriptions", "capture-frame":"screen_text",
+              "rewrite-cue":"text_rewrite", "translate-results":"text_rewrite",
+              "align-imported-text":"text_rewrite"]
+for gemini in [false,true] {
+    for openAI in [false,true] {
+        var policy = Policy(verifiedGeminiKey: gemini, openAIReady: openAI)
+        for task in Set(routes.values).union(["local_video", "tts_audio"]) {
+            policy.settings.openAIModels[task] = task
+        }
+        precondition(policy.canSelectProvider("openai", task: "tts_audio") == openAI)
+        precondition(policy.canSelectProvider("gemini", task: "tts_audio") == gemini)
+        precondition(policy.canSelectProvider("system", task: "tts_audio"))
+        for (id, available) in [("gemini-developer",gemini), ("openai",openAI)] {
+            policy.settings.localAIProvider = id
+            let other = id == "openai" ? "gemini-developer" : "openai"
+            precondition(policy.canSelectProvider(id) == available)
+            for (command, task) in routes {
+                precondition(policy.canSelectProvider("default", task: task) == available)
+                precondition(policy.readyForAI(command, project: local) == available, command)
+                policy.settings.localProviderOverrides[task] = other
+                precondition(policy.readyForAI(command, project: local) == (id == "openai" ? gemini : openAI))
+                precondition(policy.readyForAI(command, project: youtube) == gemini)
+                policy.settings.localProviderOverrides[task] = nil
+            }
+            precondition(policy.readyForAI("analyze", project: local) == available)
+            policy.settings.localProviderOverrides["transcript"] = other
+            precondition(policy.readyForAI("analyze", project: local) == (gemini && openAI))
+            precondition(policy.readyForAI("analyze", project: local, extra:["--start-stage","generate-summary"]) == available)
+            policy.settings.localProviderOverrides["transcript"] = nil
+        }
+        policy.settings.openAIModels["local_video"] = nil
+        precondition(!policy.canSelectProvider("openai", task:"transcript"))
+        precondition(!policy.readyForAI("transcribe", project: local))
+        precondition(policy.readyForAI("generate-summary", project: local) == openAI)
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            main = Path(directory) / "main.swift"
+            main.write_text(swift)
+            check = subprocess.run(['xcrun','swift',str(main)], capture_output=True, text=True, timeout=60)
+            self.assertEqual(check.returncode, 0, check.stderr)
+
     def test_mac_visibility_and_guarded_dispatch_across_all_tabs_and_sources(self):
         if sys.platform != 'darwin': self.skipTest('macOS Swift SDK required')
         source = (MAC / 'VidiStudio/KeyboardShortcuts.swift').read_text()
@@ -124,7 +220,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     precondition(copyScopes == [true, false])
     actions.available = false; actions.copyCurrentSection(); actions.run("copy-to")
     precondition(copyScopes == [true, false])
-    actions.activeSection = "descriptions"; actions.available = true
+    actions.activeSection = "descriptions"; actions.available = true; actions.narrationReady = true
     calls = []; actions.run("synthesize-tts"); precondition(calls == ["synthesize-tts"])
     actions.activeSection = "transcript"; actions.youtubeProject = true
     calls = []; actions.run("youtube-details"); precondition(calls == ["youtube-details"])
@@ -134,7 +230,39 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     precondition(actions.isCommandVisible("import-summary") && !actions.canRun("import-summary"))
     calls = []; actions.run("import-summary"); precondition(calls.isEmpty)
     let rowActions = ["segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-reanalyze", "segment-one-delete"]
-    actions.available = true; actions.youtubeProject = false; actions.ttsUsesGemini = false
+    actions.available = true; actions.youtubeProject = false; actions.narrationReady = true
+    // A verified key for a different task must never enable this command.
+    // Exercise the same dispatch path used by menus and shortcuts.
+    actions.summaryEditing = false; actions.segmentEditMode = false
+    for (section, command) in [("transcript","transcribe"), ("summary","generate-summary"), ("descriptions","generate-ad-cues")] {
+        actions.activeSection = section
+        for allowed in [false,true] {
+            actions.hasApiKey = !allowed
+            actions.aiCommands = allowed ? [command] : ["capture-frame"]
+            precondition(actions.isCommandVisible(command) && actions.canRun(command) == allowed)
+            calls = []; actions.run(command); precondition(calls == (allowed ? [command] : []))
+        }
+    }
+    actions.segmentEditMode = true
+    for (kind, task) in [("transcript","reanalyze-transcript-segment"), ("descriptions","reanalyze-segment")] {
+        actions.activeSection = kind
+        for allowed in [false,true] {
+            actions.aiCommands = allowed ? [task] : ["rewrite-cue"]
+            precondition(actions.canRun("reanalyze-selection") == allowed)
+            calls = []; actions.run("reanalyze-selection"); precondition(calls == (allowed ? ["reanalyze-selection"] : []))
+        }
+    }
+    actions.hasApiKey = true; actions.aiCommands = []
+    actions.activeSection = "descriptions"; actions.selectedSegmentCount = 1; actions.selectedSegmentKind = "descriptions"
+    for allowed in [false, true, false, true] {
+        actions.narrationReady = allowed
+        for command in ["synthesize-tts", "synthesize-changed", "segment-one-synthesize"] {
+            precondition(actions.canRun(command) == allowed)
+            calls = []; actions.run(command); precondition(calls == (allowed ? [command] : []))
+        }
+    }
+    precondition(actions.canRun("synthesize-tts"), "Local voice must not require a cloud key")
+    actions.aiCommands = nil
     actions.hasApiKey = true; actions.selectedSegmentHasAudio = true; actions.selectedSegmentAudioReady = true
     for tab in ["transcript", "summary", "descriptions", "ad-overview", "ad-transcript"] {
       actions.activeSection = tab; actions.summaryEditing = false
@@ -157,7 +285,7 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
       }
     }
     actions.activeSection = "ad-transcript"; actions.segmentEditMode = true; actions.selectedSegmentCount = 1; actions.selectedSegmentKind = "descriptions"
-    actions.hasApiKey = false; actions.ttsUsesGemini = true; actions.selectedSegmentHasAudio = false; actions.selectedSegmentAudioReady = false
+    actions.hasApiKey = false; actions.narrationReady = false; actions.selectedSegmentHasAudio = false; actions.selectedSegmentAudioReady = false
     for command in ["segment-one-rewrite", "segment-one-synthesize", "segment-one-delete-audio", "segment-one-preview"] { precondition(!actions.canRun(command)) }
     actions.selectedSegmentPreviewing = true; actions.segmentPreviewPaused = false
     precondition(actions.canRun("segment-one-preview") && actions.canRun("segment-one-preview-stop"))
@@ -181,6 +309,19 @@ struct ConnectivityService { static let shared = ConnectivityService(); func ava
     actions.run("segment-one-edit"); precondition(calls.last == "latest:segment-one-edit")
     actions.selectedSegmentCount = 2
     precondition(menuChanges.count == 1, "A real selection change must still invalidate menu availability")
+    var oversized = StudioProject()
+    oversized.showsAnalysisCopyAction = true
+    oversized.originalExceedsAnalysisCopyLimit = true
+    actions.resultProject = oversized
+    actions.handler = { calls.append($0) }
+    for usesGemini in [false, true, false] {
+        actions.showsGeminiVideoTools = usesGemini
+        calls = []
+        precondition(actions.isCommandVisible("regenerate-ai-copy") == usesGemini)
+        precondition(actions.canRun("regenerate-ai-copy") == usesGemini)
+        actions.run("regenerate-ai-copy")
+        precondition(calls == (usesGemini ? ["regenerate-ai-copy"] : []))
+    }
     print("PASS: all tabs, both source types, hidden dispatch rejection, active dispatch and busy guards")
 } }
 """
@@ -202,6 +343,8 @@ class Project { public bool IsYouTube; public object? AnalysisCopy, OriginalAudi
 class Studio { public Project? Project = new(); }
 class Check {
     class Row { public bool IsDescription; }
+    class Warning { public bool IsOpen; }
+    Warning ProjectIntegrityBar = new();
     Row? SingleSelectedSegment() => null;
     string? ProjectVideoPath(Project? project, bool isCopy) => null;
     bool ShowAnalysisCopyAction(Project? project) => false;

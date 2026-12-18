@@ -31,7 +31,8 @@ public sealed partial class SettingsDialog
     private Windows.Media.Playback.MediaPlayer? elevenPlayer;
     private string? elevenPlaying;
     private readonly object elevenSampleOwner=new();
-    private JsonObject ElevenProfile=>ElevenLabsSpeech.Profile(draft);
+    private JsonObject ElevenProfile=>ElevenLabsSpeech.Profile(SpeechDraft);
+    private Button? elevenSampleButton;
     private static string ES(JsonNode? value,string fallback="")=>ElevenLabsSpeech.S(value,fallback);
     private JsonObject? ElevenModel=>elevenModels.OfType<JsonObject>().FirstOrDefault(m=>ES(m["id"])==ES(ElevenProfile["model"]));
     private void PrepareElevenLabs(StackPanel parent)
@@ -43,7 +44,7 @@ public sealed partial class SettingsDialog
         elevenBuilt=true;elevenRowsHost.Content=elevenRows;elevenKey=model.Settings.Get("elevenlabsApiKey");
         elevenTimer=DispatcherQueue.CreateTimer();elevenTimer.Interval=TimeSpan.FromMilliseconds(700);elevenTimer.Tick+=async(_,_)=>{elevenTimer.Stop();await RefreshElevenLabs();};
         elevenQueryTimer=DispatcherQueue.CreateTimer();elevenQueryTimer.Interval=TimeSpan.FromMilliseconds(350);elevenQueryTimer.Tick+=async(_,_)=>{elevenQueryTimer.Stop();await LoadElevenVoices();};
-        System.ComponentModel.PropertyChangedEventHandler changed=(_,args)=>{if(args.PropertyName=="Busy"&&!model.Busy&&!closed&&ES(draft["ttsMode"])=="elevenlabs")_ = RefreshElevenLabs();};
+        System.ComponentModel.PropertyChangedEventHandler changed=(_,args)=>{if(args.PropertyName=="Busy"&&!model.Busy&&!closed&&ES(SpeechDraft["ttsMode"])=="elevenlabs")_ = RefreshElevenLabs();};
         model.PropertyChanged+=changed;
         Closed+=(_,_)=>{model.PropertyChanged-=changed;elevenTimer.Stop();elevenQueryTimer.Stop();StopElevenDemo();elevenPlayer?.Dispose();};
         elevenControls.Children.Add(ScreenReaderHeading.Mark(new TextBlock{Text="ElevenLabs Voices",FontSize=18}));
@@ -62,18 +63,20 @@ public sealed partial class SettingsDialog
         var buttons=new StackPanel();var check=SpeechAction(buttons,"Check API Key","elevenlabs-key-check",async()=>{elevenTimer.Stop();await RefreshElevenLabs();},elevenKey.Length>0);
         var dashboard=SpeechAction(buttons,"Open ElevenLabs API Keys","elevenlabs-key-dashboard",async()=>await Windows.System.Launcher.LaunchUriAsync(new Uri("https://elevenlabs.io/app/settings/api-keys")));
         SpeechActionsRow(buttons,"elevenlabs-key-actions",check,dashboard);elevenControls.Children.Add(buttons);
-        void UpdateFunding()
+        void UpdateVoiceFieldVisibility(string key)
         {
-            elevenFields.Visibility = elevenKey.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+            elevenFields.Visibility = key.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         }
-        UpdateFunding();
+        UpdateVoiceFieldVisibility(elevenKey);
         password.PasswordChanged+=(_,_)=>{
             #if DEBUG
-            if(elevenFixture)return;
+            // The native fixture exercises the normal key-dependent layout
+            // without persisting a credential or starting a network request.
+            if(elevenFixture){UpdateVoiceFieldVisibility(password.Password.Trim());return;}
 #endif
             var next=password.Password.Trim();if(next==elevenKey)return;
             if(!CredentialStore.ElevenLabs.Write(next)){elevenMessage.Text="Could not save the ElevenLabs API key to Credential Manager.";return;}
-            var previous=elevenKey;elevenKey=next;UpdateFunding();elevenRevision++;elevenQuery++;StopElevenDemo();elevenTimer.Stop();
+            var previous=elevenKey;elevenKey=next;UpdateVoiceFieldVisibility(elevenKey);elevenRevision++;elevenQuery++;StopElevenDemo();elevenTimer.Stop();
             elevenModels=new();elevenVoices=new();elevenFilterOptions=new();elevenAccents=new();elevenPlan.Children.Clear();elevenRows.Children.Clear();elevenFields.Children.Clear();elevenChecking=false;elevenLoading=false;draft["elevenlabsKeyStatus"]="unverified";draft["elevenlabsCredentialRevision"]=SettingsStore.GetDouble(draft["elevenlabsCredentialRevision"],0)+1;
             elevenStatus.Text=next.Length==0?"No API key":"API key saved — not yet checked";check.IsEnabled=delete.IsEnabled=next.Length>0;
             if(previous.Length>0)_=ForgetElevenKey(previous);
@@ -165,7 +168,22 @@ public sealed partial class SettingsDialog
             SpeechAdjustmentControl(elevenFields,title,field=="cloneStrength"?"elevenlabs-clone-strength":"elevenlabs-"+field,profile,field,field=="speed"?1:field=="similarity"?.75:field=="stability"?.5:0,field=="speed"?.7:0,field=="speed"?1.2:1,percentage:field is "stability" or "similarity" or "style" or "cloneStrength");
         }
         SpeechChoiceControl(elevenFields,"Audio quality","elevenlabs-format",ES(profile["format"],"mp3_44100_128"),elevenFormats.Select(n=>(ES(n?["id"]),ES(n?["name"]))),value=>profile["format"]=value);
-        SpeechAction(elevenFields,"Restore Voice Defaults","elevenlabs-controls-reset",()=>{foreach(var (key,value) in new[]{("stability",.5),("stabilityMode",.5),("similarity",.75),("style",0.0),("speed",1.0),("cloneStrength",0.0)})profile[key]=value;profile["speakerBoost"]=true;profile["format"]="mp3_44100_128";BuildElevenFields();});
+        elevenSampleButton = SpeechAction(elevenFields, "Play Sample", "elevenlabs-sample-play", () =>
+        {
+            if (ElevenSampleActive()) StopElevenSample();
+            else PlayElevenSample();
+        });
+        SetVoiceSampleMenu(elevenSampleButton, "elevenlabs-sample", CanPlayElevenSample, PlayElevenSample,
+            ElevenSampleActive, StopElevenSample);
+        var restoreDefaults = SpeechAction(elevenFields, "Restore Defaults", "elevenlabs-controls-reset", () =>
+        {
+            StopElevenDemo();
+            ElevenLabsSpeech.RestoreTuning(profile);
+            BuildElevenFields();
+        });
+        IconButtonContent.Set(restoreDefaults, "Restore Defaults", Symbol.Refresh);
+        SpeechActionsRow(elevenFields, "elevenlabs-sample-actions", elevenSampleButton, restoreDefaults);
+        UpdateElevenSampleButton();
     }
     private void RenderElevenMetadataFilters()
     {
@@ -214,8 +232,30 @@ public sealed partial class SettingsDialog
         var label=(active?"Stop demo of ":"Play demo of ")+ES(voice["name"])+(variant==null?"":", "+ElevenLanguage(ES(variant["locale"],ES(variant["language"]))));
         AutomationProperties.SetName(button,label);ToolTipService.SetToolTip(button,label);return button;
     }
+    private JsonObject? ElevenSampleVoice() => elevenVoices.OfType<JsonObject>().FirstOrDefault(voice =>
+        ES(voice["id"]) == ES(ElevenProfile["voice"]) &&
+        (ES(voice["preview"]).Length > 0 || (voice["variants"] as JsonArray ?? new()).Any(variant => ES(variant?["preview"]).Length > 0)));
+    private bool ElevenSampleActive() => elevenPlaying != null && elevenPlaying == ES(ElevenProfile["voice"]);
+    private bool CanPlayElevenSample() => ElevenSampleVoice() != null && !VoiceSampleSession.Busy;
+    private void PlayElevenSample()
+    {
+        if (CanPlayElevenSample() && ElevenSampleVoice() is { } voice) _ = PlayElevenDemo(voice);
+    }
+    private void StopElevenSample()
+    {
+        StopElevenDemo();
+        RenderElevenRows();
+    }
+    private void UpdateElevenSampleButton()
+    {
+        if (elevenSampleButton == null) return;
+        var active = ElevenSampleActive();
+        IconButtonContent.Set(elevenSampleButton, active ? "Stop Sample" : "Play Sample", active ? Symbol.Stop : Symbol.Play);
+        elevenSampleButton.IsEnabled = active || CanPlayElevenSample();
+    }
     private void RenderElevenRows()
     {
+        UpdateElevenSampleButton();
         elevenRows.Children.Clear();
         foreach(var voice in elevenVoices.OfType<JsonObject>()) {
             var id=ES(voice["id"]);var family=new StackPanel{Spacing=6};family.Children.Add(ScreenReaderHeading.Mark(new TextBlock{Text=ES(voice["name"]),FontSize=16}));
@@ -269,7 +309,7 @@ public sealed partial class SettingsDialog
             elevenModels=JsonNode.Parse("""[{"id":"future-model","name":"Future Model","controls":["stability","similarity","style","speed","cloneStrength","speakerBoost"],"languages":[{"id":"en","name":"English"}]}]""")!.AsArray();
             elevenVoices=JsonNode.Parse("""[{"id":"voice-a","name":"Sample voice","language":"en","accent":"British","category":"professional","tuning":{"future-model":"fine_tuned"},"preview":"https://storage.googleapis.com/example.mp3","variants":[]},{"id":"voice-b","name":"Sample voice","language":"hi","accent":"Indian","preview":"","variants":[]}]""")!.AsArray();
             elevenFormats=JsonNode.Parse("""[{"id":"mp3_44100_128","name":"MP3 · 44.1 kHz · 128 kbps"}]""")!.AsArray();
-            draft["ttsMode"]="elevenlabs";SelectElevenModel("future-model");SelectElevenVoice(elevenVoices[0]!.AsObject());
+            SpeechDraft["ttsMode"]="elevenlabs";SelectElevenModel("future-model");SelectElevenVoice(elevenVoices[0]!.AsObject());
             NavigateForSmokeTest(0);NavigateForSmokeTest(2);mode.SelectedItem=((IEnumerable<SpeechEngineOption>)mode.ItemsSource).First(option=>option.Id=="elevenlabs");await Task.Delay(150);BuildElevenFields();
             var password=SpeechItems<PasswordBox>(elevenControls).Single();var stored=password.Password;password.Password="isolated-fixture-key";elevenStatus.Text="API key verified";
             RenderElevenPlan(JsonNode.Parse("""{"plan":{"tier":"future_tier","status":"active","character_count":1200,"character_limit":1000,"voice_slots_used":2,"voice_limit":10,"billing_period":"monthly_period"}}""")!.AsObject());
@@ -313,7 +353,7 @@ public sealed partial class SettingsDialog
                 summaryHeading.StartBringIntoView(new BringIntoViewOptions{VerticalAlignmentRatio=0,AnimationDesired=false});await Task.Delay(150);await capture(theme+"-summary");
             }
             password.Password=stored;
-            if(SettingsStore.NormalizeNarrationPlayback(draft)&&ES(draft["narrationPlayback"])!="generated")throw new InvalidOperationException("ElevenLabs cloud playback was not normalized.");
+            if(SettingsStore.NormalizeNarrationPlayback(SpeechDraft)&&ES(SpeechDraft["narrationPlayback"])!="generated")throw new InvalidOperationException("ElevenLabs cloud playback was not normalized.");
         }
         finally {
             StopElevenDemo();elevenModels=oldModels;elevenVoices=oldVoices;elevenKey=originalKey;elevenFixture=false;

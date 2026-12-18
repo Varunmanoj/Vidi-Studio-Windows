@@ -35,6 +35,18 @@ public partial class App : Application
         ActiveTheme = theme is "light" or "dark" ? theme : "system";
         ThemeChanged?.Invoke(ActiveTheme);
     }
+    internal static void VideoProviderChanged(Models.StudioProject saved)
+    {
+        foreach (var window in Windows.ToArray())
+        {
+            if (window.Model.Project is { } active && active.Folder == saved.Folder)
+                active.VideoAnalysisProvider = saved.VideoAnalysisProvider;
+            foreach (var listed in window.Model.Projects.Where(p => p.Folder == saved.Folder))
+                listed.VideoAnalysisProvider = saved.VideoAnalysisProvider;
+            window.RefreshAIAvailability();
+        }
+    }
+
     internal static void RefreshAIAvailability()
     {
         foreach (var window in Windows.ToArray()) window.RefreshAIAvailability();
@@ -54,14 +66,6 @@ public partial class App : Application
     public App()
     {
         InitializeComponent();
-        if (UsesLocalIntegrations)
-        {
-            _ = Task.Run(() =>
-            {
-                try { LocalBrowserExtension.Refresh(); }
-                catch (Exception ex) { LogStartup("Local browser extension update failed: " + ex.Message); }
-            });
-        }
         UnhandledException += (_, e) =>
         {
             try { new Services.EngineClient(new Services.SettingsStore()).Log(e.Exception.ToString()); } catch { }
@@ -70,8 +74,6 @@ public partial class App : Application
             if (!string.IsNullOrEmpty(report)) System.IO.File.WriteAllText(report, e.Exception.ToString());
 #endif
         };
-        // Startup milestones make a silent launch failure diagnosable from diagnostics.log.
-        LogStartup($"App constructed · version {typeof(App).Assembly.GetName().Version}");
     }
     private static void LogStartup(string message)
     {
@@ -146,7 +148,11 @@ public partial class App : Application
         if (folder != null) ProjectLibrary().Model.RefreshListedProjectIntegrity(folder);
         var window = new MainWindow(folder);
         Windows.Add(window);
-        if (Windows.Count == 1) _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
+        if (Windows.Count == 1)
+        {
+            ProviderCatalogRefresh.Start(window.Model.Settings);
+            _ = VertexProjectAvailability.CheckOnLaunchAsync(window.Model.Settings);
+        }
         System.ComponentModel.PropertyChangedEventHandler changed = (_, args) => { if (args.PropertyName == "Project") OpenProjectsChanged?.Invoke(); };
         window.Model.PropertyChanged += changed;
         window.Closed += (_, _) => { window.Model.PropertyChanged -= changed; Windows.Remove(window); OpenProjectsChanged?.Invoke(); };
@@ -164,7 +170,6 @@ public partial class App : Application
     {
         var activation = AppInstance.GetCurrent().GetActivatedEventArgs();
         var launchArguments = activation.Data is Windows.ApplicationModel.Activation.LaunchActivatedEventArgs launch ? launch.Arguments : args.Arguments;
-        LogStartup($"OnLaunched · kind {activation.Kind} · args {Truncate(launchArguments, 200)}");
 
 #if DEBUG
         const string smokePrefix = "--vidi-smoke ";
@@ -174,9 +179,12 @@ public partial class App : Application
             var environment = System.Text.Json.JsonSerializer.Deserialize<Dictionary<string, string>>(json)!;
             foreach (var key in new[] { "VIDISTUDIO_UI_SMOKE_REPORT", "VIDISTUDIO_UI_SMOKE_PROJECT", "VIDISTUDIO_CONFIG" })
                 Environment.SetEnvironmentVariable(key, environment[key]);
+            Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_PROVIDER_HISTORY"));
+            Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_NATIVE_PROVIDERS"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GEMINI_VOICES_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_JUMP_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_JUMP_ONLY"));
+            Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_CAPTION_OVERLAY_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_EXPORT_SOUND_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GENERATION_ANNOUNCEMENTS_ONLY"));
             Environment.SetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY", environment.GetValueOrDefault("VIDISTUDIO_UI_SMOKE_GOOGLE_RETURN_ONLY"));
@@ -191,6 +199,17 @@ public partial class App : Application
         }
 #endif
 
+        // Defer normal settings and Credential Manager access until packaged test
+        // activation has selected its isolated config and credential namespace.
+        LogStartup($"OnLaunched · version {typeof(App).Assembly.GetName().Version} · kind {activation.Kind}");
+        if (UsesLocalIntegrations)
+        {
+            _ = Task.Run(() =>
+            {
+                try { LocalBrowserExtension.Refresh(); }
+                catch (Exception ex) { LogStartup("Local browser extension update failed: " + ex.Message); }
+            });
+        }
         if (UsesLocalIntegrations && launchArguments.Contains("--register-context-menu", StringComparison.OrdinalIgnoreCase))
         {
             Services.ShellIntegration.RegisterContextMenu();

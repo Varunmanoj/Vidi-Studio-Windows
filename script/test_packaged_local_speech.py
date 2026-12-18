@@ -1,4 +1,4 @@
-"""Exercise a Windows Release's packaged engine, shared runtime and installed offline voices."""
+"""Exercise a Windows package's engine, speech runtime and installed offline voices."""
 import argparse
 import array
 import json
@@ -8,8 +8,10 @@ import tempfile
 from pathlib import Path
 
 
-def check(app, model):
-    host = app / "VidiStudio.SpeechHost.exe"
+def check(app, model, *, debug=False):
+    # Release shares the app runtime. Debug keeps its self-contained host in speech/.
+    runtime = app / "speech" if debug else app
+    host = runtime / "VidiStudio.SpeechHost.exe"
     engine = app / "engine-bin/vidistudio-engine.exe"
     ffmpeg = engine.parent / "media/ffmpeg.exe"
     with tempfile.TemporaryDirectory() as directory:
@@ -34,8 +36,8 @@ def check(app, model):
                                         text=True, encoding="utf-8", capture_output=True, check=True, timeout=60,
                                         env=environment | {"COREHOST_TRACE": "1", "COREHOST_TRACEFILE": str(trace)})
                 lines = trace.read_text(encoding="utf-8-sig", errors="replace").lower()
-                if str(app / "coreclr.dll").lower() not in lines:
-                    raise RuntimeError(f"{mode} host trace did not resolve CoreCLR from the package root")
+                if str(runtime / "coreclr.dll").lower() not in lines:
+                    raise RuntimeError(f"{mode} host trace did not resolve CoreCLR from the bundled runtime")
                 voices = json.loads(result.stdout)
                 if not voices:
                     raise RuntimeError(f"No installed {mode} voice available for offline validation")
@@ -58,7 +60,8 @@ def check(app, model):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path, help="Root of the installed or unpacked Windows Release")
+    parser.add_argument("app", type=Path, help="Root of the installed or unpacked Windows package")
     parser.add_argument("model", type=Path, help="Already downloaded Piper .onnx with adjacent .onnx.json")
+    parser.add_argument("--debug", action="store_true", help="Check the self-contained Debug speech host")
     args = parser.parse_args()
-    check(args.app.resolve(), args.model.resolve())
+    check(args.app.resolve(), args.model.resolve(), debug=args.debug)

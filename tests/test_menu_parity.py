@@ -19,6 +19,62 @@ class DesktopMenuParity(unittest.TestCase):
         windows_root = Path(os.environ.get('VIDISTUDIO_WINDOWS_ROOT', root / 'Vidi-Studio-Windows'))
         cls.windows = (windows_root / 'Vidi Studio Windows/MainWindow.Menus.cs').read_text(encoding='utf-8')
 
+    def test_project_processing_menu_has_keyboard_access_and_editor_scoping(self):
+        import runpy
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_processing_menu']
+        check(self.mac, self.windows)
+        for platform, token in (
+            (0, 'processingActions.run("ai-provider-settings")'),
+            (0, 'keyboardShortcut("h", modifiers: [.command, .option, .shift])'),
+            (0, 'editor?.youtubeProject ?? allProjects?.project?.isYouTubeURLProject'),
+            (1, 'ShowSettingsSectionAsync(2, ProjectManagementTarget())'),
+            (1, 'Ctrl+Alt+Shift+P'),
+            (1, 'if (id == "show-processing-history") return desktopEditorVisible && Model.Project != null'),
+        ):
+            sources = [self.mac, self.windows]
+            with self.subTest(platform=platform, token=token):
+                self.assertIn(token, sources[platform])
+                sources[platform] = sources[platform].replace(token, '')
+                with self.assertRaisesRegex(ValueError, 'AI Processing'):
+                    check(*sources)
+
+    def test_gemini_model_and_file_menus_match(self):
+        import runpy
+        root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_gemini_controls']
+        files = ('VidiStudio Mac/VidiStudio/GeminiAPISettingsView.swift', 'VidiStudio Mac/VidiStudio/ContentView.swift',
+                 'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.Gemini.cs',
+                 'Vidi-Studio-Windows/Vidi Studio Windows/MainWindow.Inspector.cs')
+        sources = [(root / file).read_text(encoding='utf-8') for file in files]
+        check(*sources)
+        for i, token in ((0, 'guard canSelectLatest else'), (1, '.contextMenu { readFrame }'),
+                         (2, 'latest.ContextFlyout = latestMenu;'), (2, 'processing.ContextFlyout = processingMenu;'),
+                         (3, 'LinkAction(PrepareAnalysisButton, Symbol.Upload, Command_Click)')):
+            patch = list(sources)
+            patch[i] = patch[i].replace(token, '')
+            with self.assertRaisesRegex(ValueError, 'Gemini controls'):
+                check(*patch)
+
+    def test_provider_settings_menus_share_controls_and_availability(self):
+        import runpy
+        root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))
+        check = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'script/contextual_menu_contract.py'))['check_provider_settings']
+        sources = [(root / path).read_text(encoding='utf-8') for path in (
+            'VidiStudio Mac/VidiStudio/OpenAISettings.swift', 'VidiStudio Mac/VidiStudio/SettingsView.swift',
+            'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.OpenAI.cs',
+            'Vidi-Studio-Windows/Vidi Studio Windows/Views/SettingsDialog.cs')]
+        check(*sources)
+        for index, token in ((0, 'guard enabled, canSelect(next)'), (0, '.selectionDisabled(!canSelect(option.0))'),
+                             (0, '.disabled(!enabled || !canSelect(item.0))'), (1, 'guard studio.canSelectNarrationEngine(engine'),
+                             (2, 'if (field.IsEnabled && Allowed(choice))'), (3, 'mode.IsEnabled && CanSelectNarrationEngine'), (0, 'openai-model-'), (0, '.contextMenu { connectionMenu }'),
+                             (1, 'narration-source'), (2, 'item.IsChecked = Equals(field.SelectedItem, choice)'),
+                             (2, 'delete.IsEnabled = remove.IsEnabled'), (2, 'openai-voice'), (3, 'SetVoiceSampleMenu(samplePlayButton')):
+            with self.subTest(index=index, token=token):
+                changed = list(sources)
+                changed[index] = changed[index].replace(token, '')
+                with self.assertRaises(ValueError):
+                    check(*changed)
+
     def test_search_highlight_setting_menus_share_controls(self):
         import runpy
         root = Path(os.environ.get('VIDISTUDIO_DESKTOP_WORKSPACE', Path(__file__).resolve().parents[2]))
@@ -326,6 +382,8 @@ class DesktopMenuParity(unittest.TestCase):
         mutations = [
             (mac.replace('SegmentActionsMenu(actions: [', 'SegmentActionsMenu(actions: [\n.init(title: "Copy and Translate…"),', 1), win, mac_language, win_language),
             (mac.replace('.contextMenu { segmentRowContextMenu(row) }', '.contextMenu { Button("Copy and Translate…") {} }'), win, mac_language, win_language),
+            (mac.replace('Menu("Delete", systemImage: "trash")', 'Menu("Delete", systemImage: "eraser")'), win, mac_language, win_language),
+            (mac, win.replace('deletion.Items.Add(CreateRowItem("segment-one-delete-audio"))', ''), mac_language, win_language),
             (mac, win.replace('Text = SegmentCommandTitle(id, segment)', 'Text = "Copy and Translate…"'), mac_language, win_language),
             (mac, win, mac_language.replace('Button(editorActions.currentSectionCopyTitle,', 'Button("Missing",'), win_language),
             (mac, win, mac_language, win_language.replace('Content = CurrentSectionCopyTitle', 'Content = "Missing"')),

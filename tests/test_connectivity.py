@@ -94,14 +94,9 @@ class NativeConnectivity(unittest.TestCase):
     def test_mac_requirements_and_connection_transitions(self):
         root=Path(__file__).resolve().parents[1]
         mac=root if (root/'VidiStudio').exists() else root.parent/'VidiStudio Mac'
-        with tempfile.TemporaryDirectory() as directory:
-            source=Path(directory)/'ConnectivityService.swift'
-            source.write_text((mac/'VidiStudio/ConnectivityService.swift').read_text().replace('static let shared = ConnectivityService()', 'static let shared = ConnectivityService(monitoring: false)'))
-            executable=Path(directory)/'connectivity-harness'
-            compiled=subprocess.run(['xcrun','swiftc','-parse-as-library',str(source),str(mac/'VidiStudio/OnlineRequirements.swift'),str(mac/'VidiStudio/VertexProjectAvailability.swift'),str(mac/'tests/connectivity_harness.swift'),'-module-cache-path',str(Path(directory)/'modules'),'-o',str(executable)],capture_output=True,text=True)
-            self.assertEqual(compiled.returncode,0,compiled.stdout+compiled.stderr)
-            completed=subprocess.run([str(executable)],check=True,capture_output=True,text=True,timeout=10)
-            self.assertIn('PASS: online requirements',completed.stdout)
+        sys.path.insert(0, str(mac/'script'))
+        from native_tests import run
+        run('connectivity_harness.swift')
 
 class WindowsPolicy(unittest.TestCase):
     @unittest.skipUnless(shutil.which('dotnet'), 'requires .NET SDK')
@@ -113,8 +108,11 @@ class WindowsPolicy(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             folder=Path(directory)
             project=folder/'Policy.csproj'
-            sources=[windows/'Vidi Studio Windows/Services/OnlineRequirements.cs',windows/'tests/connectivity_policy_harness.cs']
+            sys.path.insert(0, str(windows/'script'))
+            from portable_models import stage
+            stage(folder)
+            sources=[windows/'tests/connectivity_policy_harness.cs']
             project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net'+version+'.0</TargetFramework><Nullable>enable</Nullable></PropertyGroup><ItemGroup>'+''.join('<Compile Include="'+escape(str(p))+'"/>' for p in sources)+'</ItemGroup></Project>')
-            result=subprocess.run(['dotnet','run','--project',str(project),'--verbosity','quiet'],capture_output=True,text=True,timeout=60)
+            result=subprocess.run(['dotnet','run','--project',str(project),'--verbosity','quiet'],env=dict(os.environ,VIDISTUDIO_CONFIG=str(folder/'settings.json')),capture_output=True,text=True,timeout=60)
             self.assertEqual(result.returncode,0,result.stdout+result.stderr)
             self.assertIn('PASS: Windows online requirements',result.stdout)

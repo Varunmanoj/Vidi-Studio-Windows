@@ -342,7 +342,7 @@ public sealed partial class SettingsDialog
         var developerMode = developerModeToggle = new ToggleSwitch
         {
             IsOn = DeveloperModeEnabled,
-            IsEnabled = HasPersonalGeminiKey,
+            IsEnabled = HasAIKey,
             OnContent = "",
             OffContent = "",
             MinWidth = 0
@@ -353,7 +353,7 @@ public sealed partial class SettingsDialog
         CompactRow(advanced, "Developer mode", CompactSettingsControl(developerMode));
         void SetDeveloperMode(bool enabled)
         {
-            draft["developerMode"] = enabled && HasPersonalGeminiKey;
+            draft["developerMode"] = enabled && HasAIKey;
             UpdateDeveloperPromptsVisibility();
         }
         developerMode.Toggled += (_, _) => SetDeveloperMode(developerMode.IsOn);
@@ -363,7 +363,7 @@ public sealed partial class SettingsDialog
         developerMenu.Opening += (_, _) =>
         {
             developerItem.IsChecked = DeveloperModeEnabled;
-            developerItem.IsEnabled = HasPersonalGeminiKey;
+            developerItem.IsEnabled = HasAIKey;
         };
         developerItem.Click += (_, _) => SetDeveloperMode(developerItem.IsChecked);
         developerMode.ContextFlyout = developerMenu;

@@ -112,10 +112,16 @@ public sealed partial class MainWindow
     }
     private void ToggleLibrary_Click(object sender, RoutedEventArgs e)
     {
+        // WinUI may move focus as soon as IsPaneOpen changes. Return it before
+        // that happens as well as handling native pane-closing requests.
+        if (ProjectSplitView.IsPaneOpen) ReturnFocusFromProjectPane(ProjectSplitView);
         ProjectSplitView.IsPaneOpen = !ProjectSplitView.IsPaneOpen;
         UpdateEditorProjectButtons();
     }
     private void ProjectPane_Closing(SplitView sender, SplitViewPaneClosingEventArgs args)
+        => ReturnFocusFromProjectPane(sender);
+
+    private void ReturnFocusFromProjectPane(SplitView sender)
     {
         // Keep keyboard focus reachable when the control containing it slides away.
         if (sender.XamlRoot is not { } xamlRoot) return;
@@ -342,8 +348,8 @@ public sealed partial class MainWindow
         if (OnlineRequirements.Services(id, project, Model.Settings).Any(service => ConnectivityService.Shared.Reason(service) != null)) return false;
         return id switch {
             "youtube-open-browser" => YouTubeService.ProjectWatchURL(project.YoutubeURL) != null,
-            "analyze" or "transcribe" or "generate-summary" => !project.RequiresLocalYouTubePlayback && Model.CanUseTextAI,
-            "generate-ad-cues" => !project.RequiresLocalYouTubePlayback && Model.CanUseTextAI && project.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && project.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
+            "analyze" or "transcribe" or "generate-summary" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id),
+            "generate-ad-cues" => !project.RequiresLocalYouTubePlayback && Model.CanUseAIForProject(project, id) && project.SavedResults.Any(r => r.Kind == "transcript" && r.State == "saved") && project.SavedResults.Any(r => r.Kind == "summary" && r.State == "saved"),
             "delete-content" => project.SavedResults.Count > 0 || project.Exports.Count > 0 || project.Thumbnails.Count > 0 || project.Cues.Count > 0 || project.HasTranscript || project.HasSummary || (project.IsYouTube && (project.OriginalAudio != null || project.YouTubePlaybackVideo != null)),
             "prepare-video" => !project.IsYouTube || ConnectivityService.Shared.Available(OnlineService.YouTube),
             _ => true
@@ -481,6 +487,13 @@ public sealed partial class MainWindow
         }
         catch (Exception ex) { _ = ShowError(ex); }
     }
+    private async Task SynthesizeSegmentNarrationAsync(Segment segment)
+    {
+        if (!desktopEditorVisible || validationShowcaseActive || windowClosed || !Model.Idle ||
+            !segment.IsDescription || !SegmentBelongsToCurrentTab(segment)) return;
+        await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id });
+    }
+
     private async System.Threading.Tasks.Task RunSegmentRowCommandAsync(string id, Segment segment)
     {
         if (!CanRunRowCommand(id, segment)) return;
@@ -492,7 +505,7 @@ public sealed partial class MainWindow
             case "segment-one-skip": StopProjectPlayback(); Seek(segment.Start); break;
             case "segment-one-preview": SegmentPreview_Click(new Button { Tag = segment }, new RoutedEventArgs()); break;
             case "segment-one-preview-stop": StopSegmentPreview(); break;
-            case "segment-one-synthesize": await SynthesizeNarrationWithConfirmationAsync(new[] { "--segment", segment.Id }); break;
+            case "segment-one-synthesize": await SynthesizeSegmentNarrationAsync(segment); break;
             case "segment-one-rewrite": await Model.RunAsync("rewrite-cue", new[] { "--segment", segment.Id }); break;
             case "segment-one-import-audio": await ImportSegmentNarrationAsync(segment); break;
             case "segment-one-delete-audio":
@@ -525,13 +538,10 @@ public sealed partial class MainWindow
             var actions = moreActionsOnly
                 ? segment.IsDescription ? new[] { "segment-one-rewrite", "segment-one-synthesize", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-delete" }
                     : new[] { "segment-one-edit", "segment-one-reanalyze", "segment-one-delete" }
-                : new[] { "segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-delete-audio", "segment-one-reanalyze", "segment-one-delete" };
-            foreach (var id in actions)
+                : new[] { "segment-one-edit", "segment-one-play", "segment-one-skip", "segment-one-preview", "segment-one-preview-stop", "segment-one-synthesize", "segment-one-rewrite", "segment-one-import-audio", "segment-one-reanalyze", "segment-one-delete" };
+
+            MenuFlyoutItem CreateRowItem(string id)
             {
-                if (!RowCommandVisible(id, segment.IsDescription) || !SegmentBelongsToCurrentTab(segment) || id == "segment-one-preview-stop" && !ReferenceEquals(previewingSegment, segment)) continue;
-                if (moreActionsOnly ? id == "segment-one-delete-audio" || id == "segment-one-delete" && !segment.IsDescription
-                    : id is "segment-one-play" or "segment-one-preview" or "segment-one-synthesize" or "segment-one-delete-audio" or "segment-one-reanalyze" || id == "segment-one-delete" && !segment.IsDescription)
-                    menu.Items.Add(new MenuFlyoutSeparator());
                 var item = new MenuFlyoutItem { Text = SegmentCommandTitle(id, segment), Icon = DesktopCommandIcon(id, segment),
                     IsEnabled = CanRunRowCommand(id, segment), Tag = id };
                 item.Click += async (_, _) => {
@@ -539,7 +549,27 @@ public sealed partial class MainWindow
                     catch (OperationCanceledException) { }
                     catch (Exception ex) { await ShowError(ex); }
                 };
-                menu.Items.Add(item);
+                return item;
+            }
+
+            foreach (var id in actions)
+            {
+                if (!RowCommandVisible(id, segment.IsDescription) || !SegmentBelongsToCurrentTab(segment) || id == "segment-one-preview-stop" && !ReferenceEquals(previewingSegment, segment)) continue;
+                if (moreActionsOnly ? id == "segment-one-delete-audio" || id == "segment-one-delete" && !segment.IsDescription
+                    : id is "segment-one-play" or "segment-one-preview" or "segment-one-synthesize" or "segment-one-reanalyze" or "segment-one-delete")
+                    menu.Items.Add(new MenuFlyoutSeparator());
+                if (!moreActionsOnly && segment.IsDescription && id == "segment-one-delete")
+                {
+                    var deletion = new MenuFlyoutSubItem
+                    {
+                        Text = "Delete", Icon = DesktopCommandIcon(id, segment),
+                        IsEnabled = CanRunRowCommand(id, segment)
+                    };
+                    deletion.Items.Add(CreateRowItem("segment-one-delete"));
+                    deletion.Items.Add(CreateRowItem("segment-one-delete-audio"));
+                    menu.Items.Add(deletion);
+                }
+                else menu.Items.Add(CreateRowItem(id));
             }
         }
         else
@@ -661,7 +691,7 @@ public sealed partial class MainWindow
     {
         var project = Model.Project;
         var mode = Model.Settings.Get("captionDisplayMode", "off");
-        UpdateCaptionOverlayButton();
+        UpdateCaptionOverlayButton(mode);
         var position = timestamp ?? Position;
         string Active(IEnumerable<Segment> rows) => string.Join("\n", rows.Where(c => c.Start <= position && position < c.End).Select(c => c.Text));
         CaptionText.Text = project != null && mode is "transcript" or "combined" ? Active(project.Transcript) : "";

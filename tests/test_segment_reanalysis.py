@@ -17,9 +17,10 @@ class ReanalysisTests(unittest.TestCase):
                   dict(id='after',start=20,end=22,text='Looks inside',origin='ai',audio='after.wav'),
                   dict(id='far-end',start=40,end=42,text='Closing',origin='manual')],exports=['old.mp4'])
     def result(self,overlap=False):
-        return json.dumps(dict(audioDescriptions=[dict(id='before',start=6,end=8,text='A box'),
-            dict(id='target',start=10,end=16 if overlap else 14,text='She lifts the lid, revealing a red scarf.'),
-            dict(id='after',start=20,end=22,text='Looks inside')]))
+        # The selected segment gets the first alias, followed by its two neighbors.
+        return json.dumps(dict(audioDescriptions=[dict(id='s1',start=6,end=8,text='A box'),
+            dict(id='s0',start=10,end=16 if overlap else 14,text='She lifts the lid, revealing a red scarf.'),
+            dict(id='s2',start=20,end=22,text='Looks inside')]))
     def run_analysis(self,p,results):
         client=Mock()
         with tempfile.TemporaryDirectory() as folder, patch.object(e,'client_and_model',return_value=(client,'video-model')), patch.object(adapter,'video_interaction',side_effect=results) as call, patch.object(e,'emit'):

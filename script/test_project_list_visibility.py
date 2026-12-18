@@ -6,12 +6,10 @@ from xml.sax.saxutils import escape
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = ROOT / 'build/project-list-visibility-test'
 BUILD.mkdir(parents=True, exist_ok=True)
-sources = [ROOT / 'Vidi Studio Windows/Models/StudioProject.cs',
-           ROOT / 'Vidi Studio Windows/Models/ProjectIntegrity.cs',
-           ROOT / 'Vidi Studio Windows/Services/SettingsStore.cs',
-           ROOT / 'Vidi Studio Windows/Services/ProjectListVisibility.cs',
-           ROOT / 'Vidi Studio Windows/Services/ProjectFolderIdentity.cs',
-           ROOT / 'tests/project_list_visibility_harness.cs']
+from portable_models import stage
+
+stage(BUILD)
+sources = [*sorted(BUILD.glob('*.cs')), ROOT / 'tests/project_list_visibility_harness.cs']
 project = BUILD / 'ProjectListVisibility.csproj'
 project.write_text('<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType>'
                    '<TargetFramework>net10.0</TargetFramework><Nullable>enable</Nullable>'

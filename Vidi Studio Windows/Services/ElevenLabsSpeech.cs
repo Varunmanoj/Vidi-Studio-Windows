@@ -11,10 +11,23 @@ namespace Vidi_Studio_Windows.Services;
 
 internal static class ElevenLabsSpeech
 {
+    internal static void RestoreTuning(JsonObject profile)
+    {
+        profile["stability"] = .5;
+        profile["stabilityMode"] = .5;
+        profile["similarity"] = .75;
+        profile["style"] = 0;
+        profile["speed"] = 1;
+        profile["cloneStrength"] = 0;
+        profile["speakerBoost"] = true;
+        profile["format"] = "mp3_44100_128";
+    }
+
     internal static JsonObject Profile(JsonObject data)
     {
         if(data["elevenlabsSpeech"] is not JsonObject profile) {
-            profile=new JsonObject { ["model"]="",["voice"]="",["voiceName"]="",["language"]="auto",["format"]="mp3_44100_128",["controls"]=new JsonArray(),["stability"]=.5,["stabilityMode"]=.5,["similarity"]=.75,["style"]=0,["speed"]=1,["cloneStrength"]=0,["speakerBoost"]=true };
+            profile=new JsonObject { ["model"]="",["voice"]="",["voiceName"]="",["language"]="auto",["controls"]=new JsonArray() };
+            RestoreTuning(profile);
             data["elevenlabsSpeech"]=profile;
         }
         return profile;
@@ -35,7 +48,7 @@ internal static class ElevenLabsSpeech
         var start=new ProcessStartInfo(File.Exists(frozen)?frozen:"python.exe") { UseShellExecute=false,CreateNoWindow=true,RedirectStandardOutput=true,RedirectStandardError=true };
         if(!File.Exists(frozen))start.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory,"engine","vidistudio_engine.py"));
         foreach(var arg in new[]{"elevenlabs-settings","--elevenlabs-action",action,"--elevenlabs-request",(payload??new()).ToJsonString()})start.ArgumentList.Add(arg);
-        foreach(var name in new[]{"VIDISTUDIO_API_KEY","VIDISTUDIO_SARVAM_API_KEY","VIDISTUDIO_ELEVENLABS_API_KEY"})start.Environment.Remove(name);
+        foreach(var name in new[]{"VIDISTUDIO_API_KEY","VIDISTUDIO_OPENAI_API_KEY","OPENAI_API_KEY","VIDISTUDIO_SARVAM_API_KEY","VIDISTUDIO_ELEVENLABS_API_KEY"})start.Environment.Remove(name);
         start.Environment["VIDISTUDIO_ELEVENLABS_API_KEY"]=key;start.Environment["PYTHONUTF8"]="1";
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(cancellation);timeout.CancelAfter(TimeSpan.FromSeconds(150));
         using var process=Process.Start(start)??throw new IOException("Could not start the voice service.");

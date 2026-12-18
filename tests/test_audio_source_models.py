@@ -5,7 +5,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
-from xml.sax.saxutils import escape
+import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,12 +16,13 @@ class AudioSourceModels(unittest.TestCase):
         sdk = subprocess.check_output(['dotnet', '--version'], text=True).strip().split('.')[0]
         with tempfile.TemporaryDirectory(prefix='vidistudio-audio-models-') as temporary:
             folder = Path(temporary)
-            files = ['StudioProject.cs', 'ProjectIntegrity.cs', 'AudioSources.cs', 'LanguageResult.cs']
-            includes = ''.join(f'<Compile Include="{escape(str(ROOT / "Vidi Studio Windows/Models" / name))}" />' for name in files)
+            sys.path.insert(0, str(ROOT / 'script'))
+            from portable_models import stage
+            stage(folder)
             (folder/'Models.csproj').write_text(
                 f'<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><TargetFramework>net{sdk}.0</TargetFramework>'
                 '<OutputType>Exe</OutputType><Nullable>enable</Nullable><NuGetAudit>false</NuGetAudit>'
-                '</PropertyGroup><ItemGroup>' + includes + '</ItemGroup></Project>')
+                '</PropertyGroup></Project>')
             (folder/'NuGet.Config').write_text('<configuration><packageSources><clear/></packageSources></configuration>')
             (folder/'Program.cs').write_text(r'''
 using System;
@@ -50,9 +51,10 @@ try {
     """;
     File.WriteAllText(Path.Combine(folder, "project.json"), manifest);
     var viewed = StudioProject.Load(folder);
-    if (viewed.Summary != "Auto saved" || viewed.SummaryOrigin != "manual" || viewed.SectionLanguage("summary") != "hi") throw new Exception("Viewing projection must preserve target and restore saved provenance");
+    if (viewed.Summary != "Auto saved" || viewed.SummaryOrigin != "manual" || viewed.SectionLanguage("summary") != "auto" || viewed.OperationLanguage("generate-summary") != "auto") throw new Exception("View Project Language must override earlier targets and restore saved provenance");
     File.WriteAllText(Path.Combine(folder, "project.json"), manifest.Replace("\"selectedLanguage\":\"auto\"", "\"selectedLanguage\":\"hi\""));
-    if (StudioProject.Load(folder).Summary != "Hindi saved") throw new Exception("Viewing language must switch saved content on reopening");
+    var hindi = StudioProject.Load(folder);
+    if (hindi.Summary != "Hindi saved" || hindi.SectionLanguage("summary") != "hi" || hindi.SummaryOrigin != "imported") throw new Exception("Viewing language must switch saved content on reopening");
 } finally { Directory.Delete(folder, true); }
 var reportProject = new StudioProject { SelectedLanguage = "hi", OverviewLanguage = "auto", NarrationEngine = "old", NarrationVoice = "old voice", DescriptionTimingAudit = new() { Count = 9 }, LanguageResults = new() { new LanguageResult { Id = "hi", Kind = "descriptions", Language = "hi", Payload = JsonSerializer.SerializeToElement(new { cues = new object[0], descriptionTimingAudit = new { count = 2, segments = new object[0] } }) } } };
 var overview = reportProject.OverviewProject;

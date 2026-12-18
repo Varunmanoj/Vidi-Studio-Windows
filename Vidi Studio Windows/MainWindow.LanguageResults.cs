@@ -55,28 +55,122 @@ public sealed partial class MainWindow
         RefreshInspectorAIProcessing(project);
     }
 
+    private readonly StackPanel selectedSegmentHistory = new() { Spacing = 4 };
+
+    private static void AddProcessingHeading(StackPanel container, string heading)
+    {
+        var title = new TextBlock { Text = heading, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level3);
+        container.Children.Add(title);
+    }
+
+    private static void AddHistory(StackPanel container, LanguageResult result, ProcessingRefs? refs, string? segmentId, string heading, Segment? segment = null)
+    {
+        AddProcessingHeading(container, heading);
+        if (refs?.History is not { Length: > 0 } ids)
+        {
+            var text = segment == null ? result.VersionFact("text") : result.EarlierFact(segment, "text") ?? result.VersionFact("text");
+            if (text != null) AddProviderInfo(container, "Earlier result · Text", text.Title);
+            else container.Children.Add(new TextBlock { Text = "Not recorded", TextWrapping = TextWrapping.Wrap });
+            if (segment != null && result.EarlierFact(segment, "narration") is { } audio)
+                AddProviderInfo(container, "Earlier result · Narration", audio.Title);
+            return;
+        }
+        foreach (var id in ids)
+        {
+            if (result.ProcessingSteps?.GetValueOrDefault(id) is not { } step) continue;
+            AddProviderInfo(container, step.ActionLabel, step.Detail(segmentId));
+            if (step.Channel == "text")
+                foreach (var kind in new[] { "transcript", "summary" })
+                    if (kind != result.Kind && step.SourceProcessing?.GetValueOrDefault(kind) is { } source &&
+                        step.SourceResultIDs?.GetValueOrDefault(kind) != result.SourceResultIDs?.GetValueOrDefault(kind))
+                        AddProviderInfo(container, ProcessingTask(result.Kind) + " earlier source · " + LanguageResult.KindTitle(kind), source.Title);
+        }
+    }
+
+    private void RefreshSelectedProcessingHistory(bool announce = false)
+    {
+        selectedSegmentHistory.Children.Clear();
+        if (Model.Project is not { } project || Section.SelectedIndex is not (0 or 2 or 3) ||
+            Segments.SelectedItems.Count != 1 || Segments.SelectedItems[0] is not Segment row) return;
+        var kind = row.IsDescription ? "descriptions" : "transcript";
+        if (!CurrentLanguageKinds.Contains(kind) || project.ProcessingResult(kind, project.SelectedLanguage) is not { } result) return;
+        AddHistory(selectedSegmentHistory, result, row.Processing, row.Id, $"{ProcessingTask(kind)} segment {row.SegmentNumber} history", row);
+        if (announce)
+        {
+            Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(Segments)?.RaiseNotificationEvent(
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationKind.Other,
+                Microsoft.UI.Xaml.Automation.Peers.AutomationNotificationProcessing.MostRecent, row.ProviderLabel, "selected-segment-provider");
+        }
+    }
+
+    private static string ProcessingTask(string kind) => kind == "descriptions" ? "Description" : LanguageResult.KindTitle(kind);
+
+    private string[] ProcessingKinds => Section.SelectedIndex == 4 ? new[] { "transcript", "summary", "descriptions" } :
+        CurrentLanguageKinds.Where(kind => kind != "adAudio").ToArray();
+
+    private static Grid AddProviderInfo(StackPanel panel, string label, string value, string? spoken = null) =>
+        AddInfo(panel, label, ProviderDisplay.Marked(value), spoken ?? value);
+
+    private readonly Dictionary<string, TextBlock> analysisProviderFields = new();
+
+    // Refresh only the effective provider. Keep selection, keyboard focus,
+    // version labels and recorded step history intact while Settings is open.
+    private void RefreshAnalysisProviderFields()
+    {
+        if (Model.Project is not { } project) return;
+        foreach (var (kind, value) in analysisProviderFields)
+        {
+            var label = ProviderRouting.AnalysisLabel(Model.Settings.Data, project, kind);
+            value.Text = ProviderDisplay.Marked(label);
+            ToolTipService.SetToolTip(value, label);
+            AutomationProperties.SetName(value, "Analysis provider: " + label);
+        }
+        UpdateAvailability();
+    }
+
     private void RefreshInspectorAIProcessing(StudioProject project)
     {
+        analysisProviderFields.Clear();
         InspectorAIProcessingRows.Children.Clear();
         var overview = Section.SelectedIndex == 4;
-        var kinds = overview ? new[] { "transcript", "summary", "descriptions" } : CurrentLanguageKinds.Where(kind => kind != "adAudio");
+        var kinds = ProcessingKinds;
         var language = overview ? project.OverviewLanguageCode : project.SelectedLanguage;
         foreach (var kind in kinds)
         {
-            var id = project.ActiveResultID(kind, language);
-            var result = project.SavedResults.FirstOrDefault(candidate => candidate.Id == id && candidate.Kind == kind &&
-                candidate.Language == language && candidate.State == "saved");
-            AddAIProviderRow(kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind), result, "text");
-            if (result?.ShowsNarrationProvider == true) AddAIProviderRow("Narration", result, "narration");
+            var result = project.ProcessingResult(kind, language);
+            var label = kind == "descriptions" ? "Audio Descriptions" : LanguageResult.KindTitle(kind);
+            if (kinds.Length > 1) AddProcessingHeading(InspectorAIProcessingRows, label);
+            var analysisRow = AddProviderInfo(InspectorAIProcessingRows, "Analysis provider", "");
+            var providerField = analysisRow.Children.OfType<TextBlock>().Last();
+            AutomationProperties.SetAutomationId(providerField, "analysis-provider-" + kind);
+            analysisProviderFields[kind] = providerField;
+            AddAIProviderRow(label, result, "text");
+            if (result?.ProcessingSteps != null && result.ProviderSummary("timing", project) is string timing)
+                AddProviderInfo(InspectorAIProcessingRows, result.TimingLabel, timing, timing);
+            if (kind == "descriptions" && result?.ShowsNarrationProvider == true)
+                AddAIProviderRow("Narration", result, "narration");
+            if (overview || result == null) continue;
+            foreach (var source in new[] { "transcript", "summary" })
+                if (source != result.Kind && result.SourceProcessing?.GetValueOrDefault(source) is { } input)
+                    AddProviderInfo(InspectorAIProcessingRows, ProcessingTask(kind) + " source · " + LanguageResult.KindTitle(source), input.Title);
+            if (result.Kind == "summary") AddHistory(InspectorAIProcessingRows, result, result.Processing, null, "Summary history");
         }
+        RefreshAnalysisProviderFields();
+        InspectorAIProcessingRows.Children.Add(selectedSegmentHistory);
+        RefreshSelectedProcessingHistory();
         UpdateInspectorAIProcessing();
 
         void AddAIProviderRow(string label, LanguageResult? result, string task)
         {
-            var processing = result?.AIProcessing?.GetValueOrDefault(task);
+            var processing = result?.VersionFact(task);
             var row = new StackPanel { Spacing = 4 };
-            var value = result == null ? "No saved result" : processing?.Title ?? "Not recorded";
-            AddInfo(row, label, value, value);
+            var counts = result?.ProviderSummary(task, project);
+            var legacy = result?.PreviousAIProcessing?.GetValueOrDefault(task) ?? (result?.ProcessingSteps == null ? processing : null);
+            var value = result == null ? "No saved result" : counts ?? processing?.Title ?? "Not recorded";
+            AddProviderInfo(row, "Created with · " + label, value, value);
+            if (counts != null && legacy != null)
+                AddProviderInfo(row, "Version label · " + label, legacy.Title);
             InspectorAIProcessingRows.Children.Add(row);
             if (result == null || processing?.Source == "recorded") return;
 
@@ -93,6 +187,9 @@ public sealed partial class MainWindow
                 current.Id == project.Id && current.SavedResults.Any(candidate => candidate.Id == result.Id &&
                     candidate.State == "saved" && candidate.AIProcessing?.GetValueOrDefault(task)?.Source != "recorded");
 
+            bool CanChoose(string id) => CanAssign() &&
+                ProviderRouting.CanSelect(Model.Settings.Data, Model.Settings.Get("apiKey"), id);
+
             MenuFlyout ProviderMenu()
             {
                 var menu = Views.MenuAccessKeys.Create();
@@ -105,12 +202,12 @@ public sealed partial class MainWindow
                         var item = new MenuFlyoutItem
                         {
                             Text = SavedAIProcessing.ProviderTitle(provider),
-                            Icon = Views.MenuIcons.Create(selected ? "Select" : "Assign AI Provider"),
-                            IsEnabled = !selected && CanAssign()
+                            Icon = Views.MenuIcons.Create(selected ? "Select" : SavedAIProcessing.ProviderTitle(provider)),
+                            IsEnabled = !selected && CanChoose(provider)
                         };
                         item.Click += async (_, _) =>
                         {
-                            if (CanAssign())
+                            if (!selected && CanChoose(provider))
                                 await RunLanguageActionAsync("assign-result-ai-provider",
                                     new[] { "--result-id", result.Id, "--ai-task", task, "--ai-provider", provider });
                         };
@@ -124,9 +221,12 @@ public sealed partial class MainWindow
 
     private void UpdateInspectorAIProcessing()
     {
+        var stage = Model.ProcessingSection ?? (Model.IsSynthesizingNarration ? "descriptions" : null);
         var message = Model.Busy && Model.ActiveAIProcessing is { } provider && provider.ProjectId == Model.Project?.Id
-            ? "Processing with " + SavedAIProcessing.ProviderTitle(provider.Provider) : "";
-        InspectorCurrentAIProcessing.Text = message;
+            && (stage == null || ProcessingKinds.Contains(stage))
+            ? "Processing with " + AIModelDisplay.Active(SavedAIProcessing.ProviderTitle(provider.Provider), provider.Model) : "";
+        InspectorCurrentAIProcessing.Text = ProviderDisplay.Marked(message);
+        AutomationProperties.SetName(InspectorCurrentAIProcessing, message);
         InspectorCurrentAIProcessing.Visibility = message.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -196,29 +296,39 @@ public sealed partial class MainWindow
             settingsChanged?.Invoke();
         }
         var panel = new StackPanel { Spacing = 8 };
-        panel.Children.Add(new TextBlock { Text = "Language and Saved Results", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-        var choices = OutputLanguage.Options.Where(v => editing || project.AvailableViewingLanguages.Contains(v.Id)).Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
-        if (!editing && !choices.Any(v => v.Id == project.SelectedLanguage)) choices.Insert(0, new OutputLanguage("unavailable", "No saved content selected"));
-        var language = new ComboBox { Header = editing ? "Edit Project Language" : "View Project Language", ItemsSource = choices, DisplayMemberPath = "Title", SelectedItem = choices.FirstOrDefault(v => v.Id == project.SelectedLanguage) ?? choices.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(language, editing ? "Edit Project Language" : "View Project Language");
-        Register(language, false);
-        language.SelectionChanged += async (_, _) => {
-            if (language.SelectedItem is OutputLanguage value && value.Id != "unavailable" && value.Id != project.SelectedLanguage) {
-                StopSegmentPreview(); narrationPlayer.Pause(); readback.Stop();
-                await Run("select-language", new[] { "--language", value.Id });
-            }
-        };
-        if (!editing && project.AvailableViewingLanguages.Count == 0) language.IsEnabled = false;
-        panel.Children.Add(language);
-        if (!settingsContext) {
+        panel.Children.Add(new TextBlock { Text = settingsContext ? "Saved Results" : "Language and Saved Results", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
+        if (!settingsContext)
+        {
+            var choices = OutputLanguage.Options.Where(v => editing || project.AvailableViewingLanguages.Contains(v.Id))
+                .Select(v => new OutputLanguage(v.Id, project.ViewingLanguageTitle(v.Id))).ToList();
+            if (!editing && !choices.Any(v => v.Id == project.SelectedLanguage))
+                choices.Insert(0, new OutputLanguage("unavailable", "No saved content selected"));
+            var language = new ComboBox { Header = editing ? "Edit Project Language" : "View Project Language", ItemsSource = choices, DisplayMemberPath = "Title", SelectedItem = choices.FirstOrDefault(v => v.Id == project.SelectedLanguage) ?? choices.FirstOrDefault(), HorizontalAlignment = HorizontalAlignment.Stretch };
+            AutomationProperties.SetName(language, editing ? "Edit Project Language" : "View Project Language");
+            Register(language, false);
+            language.SelectionChanged += async (_, _) => {
+                if (language.SelectedItem is OutputLanguage value && value.Id != "unavailable" && value.Id != project.SelectedLanguage)
+                    await Run("select-language", new[] { "--language", value.Id });
+            };
+            if (!editing && project.AvailableViewingLanguages.Count == 0) language.IsEnabled = false;
+            panel.Children.Add(language);
             var copyAll = new Button { Content = CurrentSectionCopyTitle, IsEnabled = CanCopyLanguageResults };
             ToolTipService.SetToolTip(copyAll, copyAll.Content);
             copyAll.Click += async (_, _) => await RunDesktopCommandAsync("copy-to", copyCurrentSectionOnly: true); panel.Children.Add(copyAll);
         }
         if (settingsContext) {
-            var edit = new Button { Content = editing ? "Finish Editing Languages" : "Edit Languages", IsEnabled = !Model.Busy && !HasUnsavedLanguageSummary };
+            var edit = new Button { Content = editing ? "Finish Editing Result Languages" : "Edit Result Languages", IsEnabled = !Model.Busy && !HasUnsavedLanguageSummary };
             ToolTipService.SetToolTip(edit, edit.Content);
-            edit.Click += (_, _) => setSettingsEditing?.Invoke(!editing); panel.Children.Add(edit);
+            void ToggleEditing() { if (edit.IsEnabled) setSettingsEditing?.Invoke(!editing); }
+            edit.Click += (_, _) => ToggleEditing();
+            var menu = Views.MenuAccessKeys.Create();
+            var option = new MenuFlyoutItem { Text = (string)edit.Content,
+                Icon = Views.MenuIcons.Create("Project Language") };
+            option.Click += (_, _) => ToggleEditing();
+            menu.Opening += (_, _) => option.IsEnabled = edit.IsEnabled;
+            menu.Items.Add(option);
+            edit.ContextFlyout = menu;
+            panel.Children.Add(edit);
         } else if (Section.SelectedIndex is 0 or 1 or 2 or 3) {
             var edit = new Button { Content = DesktopCommandTitle("segment-edit-mode"), Tag = "segment-edit-mode" };
             edit.Click += async (_, _) => await RunDesktopCommandAsync("segment-edit-mode");

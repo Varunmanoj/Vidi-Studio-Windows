@@ -57,14 +57,31 @@ class XamlReferences(unittest.TestCase):
                 hits = checker.deep_retired_identifier_hits(self.tmp)
                 self.assertEqual(len(hits), 1)
                 self.assertIn('InspectorNarrateSelectedButton', hits[0])
+                # Force identifiers across read boundaries in both kinds of generated output.
+                for name in checker.RETIRED_INSPECTOR_NAMES:
+                    artifact.write_bytes(b'\x00' * 11 + name.encode('utf-8') + b'.IsEnabled = true;')
+                    with self.assertRaisesRegex(self.failureException, name):
+                        self.assert_no_retired_names(project, block_size=16)
                 shutil.rmtree(project)
 
+    def assert_no_retired_names(self, project, block_size=1024 * 1024):
+        # Check every output, including ignored packages, in one bounded pass per file.
+        names = [name.encode('utf-8') for name in checker.RETIRED_INSPECTOR_NAMES]
+        overlap = max(map(len, names)) - 1
+        for path in project.rglob('*'):
+            if not path.is_file():
+                continue
+            with path.open('rb') as source:
+                tail = b''
+                while block := source.read(block_size):
+                    window = tail + block
+                    for name in names:
+                        if name in window:
+                            self.fail(f'{name.decode("utf-8")} found in {path}')
+                    tail = window[-overlap:]
+
     def test_deep_scan_is_clean_on_current_checkout(self):
-        project = ROOT/'Vidi Studio Windows'
-        for name in checker.RETIRED_INSPECTOR_NAMES:
-            for path in project.rglob('*'):
-                if path.is_file() and name.encode('utf-8') in path.read_bytes():
-                    self.fail(f'{name} found in {path}')
+        self.assert_no_retired_names(ROOT/'Vidi Studio Windows')
 
 
 if __name__ == '__main__':

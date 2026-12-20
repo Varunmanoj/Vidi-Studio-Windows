@@ -353,6 +353,11 @@ class DesktopUILayoutParityTests(unittest.TestCase):
         for path, token in (
             ('Mac/ContentView.swift', 'libraryStudio.newProjectPresentation(for: windowOwner)'),
             ('Mac/ContentView.swift', 'studio.pickLocalVideo(attachedTo: sheet)'),
+            ('Windows/Views/NewProjectDialog.cs', 'originalAssets = new ImportAssetsPicker(owner, () => CompanionWindow,'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'new FileOpenPicker(pickerOwner.AppWindow.Id)'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'choose.IsLoaded && dialogWindow() == pickerOwner'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'if (StillOpen()) choose.Focus(FocusState.Programmatic)'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'if (!StillOpen() || string.IsNullOrWhiteSpace(path)'),
             ('Windows/Views/NewProjectDialog.cs', 'FileOpenPicker(pickerOwner.AppWindow.Id)'),
             ('Windows/Views/NewProjectDialog.cs', 'fileRow.Children.Add(chooseVideo);'),
             ('Windows/Views/NewProjectDialog.cs', 'localFields.Children.Add(fileRow);'),

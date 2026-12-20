@@ -9,7 +9,7 @@ using System.Linq;
 using System.Threading.Tasks;
 using Vidi_Studio_Windows.Services;
 using Windows.Storage;
-using Windows.Storage.Pickers;
+using Microsoft.Windows.Storage.Pickers;
 using Vidi_Studio_Windows.Models;
 
 namespace Vidi_Studio_Windows.Views;
@@ -18,6 +18,9 @@ namespace Vidi_Studio_Windows.Views;
 public sealed class ImportAssetsPicker : UserControl
 {
     private readonly Window owner;
+    // The main window supplies project metadata. Only the live dialog owns native pickers.
+    private readonly Func<Window?> dialogWindow;
+    private bool choosingFile;
     private readonly StackPanel panel = new() { Spacing = 10 };
     private readonly StackPanel textPanel = new() { Spacing = 0 };
     private FrameworkElement? originalSection;
@@ -52,9 +55,10 @@ public sealed class ImportAssetsPicker : UserControl
     private bool hasUsablePlaybackVideo;
     public bool CanImport => Selection.HasAny && (localPlaybackVideo == null || CanChoosePlaybackVideo);
 
-    public ImportAssetsPicker(Window owner, ImportScope scope = ImportScope.All, double width = 640, bool showOriginal = true, bool iconOnlyRemoval = false)
+    public ImportAssetsPicker(Window owner, Func<Window?> dialogWindow, ImportScope scope = ImportScope.All, double width = 640, bool showOriginal = true, bool iconOnlyRemoval = false)
     {
         this.owner = owner;
+        this.dialogWindow = dialogWindow;
         this.scope = scope;
         Width = width;
         Content = panel;
@@ -154,7 +158,7 @@ public sealed class ImportAssetsPicker : UserControl
         UpdateState();
     }
 
-    public void EnableLocalPlaybackVideo(StudioProject project, Func<Window> pickerOwner)
+    public void EnableLocalPlaybackVideo(StudioProject project)
     {
         hasUsablePlaybackVideo = project.HasVideoExportSource;
         hasSavedPlaybackVideo = project.YouTubePlaybackVideo != null;
@@ -163,7 +167,7 @@ public sealed class ImportAssetsPicker : UserControl
         if (!project.IsYouTube || scope != ImportScope.All) return;
         var row = Row("", Array.Empty<string>(), () => localPlaybackVideo, value => localPlaybackVideo = value,
             chooseTitle: "Choose Local Playback Video…", clearTitle: "Clear Local Playback Video Selection",
-            savedName: project.YouTubePlaybackVideo?.SourceName, pickFile: () => NewProjectDialog.PickVideoAsync(pickerOwner()),
+            savedName: project.YouTubePlaybackVideo?.SourceName, pickFile: NewProjectDialog.PickVideoAsync,
             canChoose: () => CanChoosePlaybackVideo, blockedMessage: () => hasSavedOriginalAudio
                 ? "Remove the original audio file to choose a video." : "Clear the original audio selection to choose a video.");
         panel.Children.Insert(0, Section("Local playback video", row));
@@ -190,7 +194,7 @@ public sealed class ImportAssetsPicker : UserControl
     }
 
     private Border Row(string label, string[] extensions, Func<string?> get, Action<string?> set,
-        string? chooseTitle = null, string? clearTitle = null, string? savedName = null, Func<Task<StorageFile?>>? pickFile = null,
+        string? chooseTitle = null, string? clearTitle = null, string? savedName = null, Func<Window, Task<StorageFile?>>? pickFile = null,
         Func<bool>? canChoose = null, Func<string>? blockedMessage = null, string? emptyName = null, bool iconOnlyRemoval = false)
     {
         var grid = new Grid { ColumnSpacing = 8 };
@@ -232,22 +236,34 @@ public sealed class ImportAssetsPicker : UserControl
         }
         async Task ChooseFileAsync()
         {
-            if (canChoose?.Invoke() == false) return;
+            if (choosingFile || canChoose?.Invoke() == false || dialogWindow() is not { } pickerOwner) return;
+            bool StillOpen() => choose.IsLoaded && dialogWindow() == pickerOwner;
+            choosingFile = true;
             try
             {
-                StorageFile? file;
-                if (pickFile != null) file = await pickFile();
+                string? path;
+                if (pickFile != null) path = (await pickFile(pickerOwner))?.Path;
                 else
                 {
-                    var picker = new FileOpenPicker();
+                    var picker = new FileOpenPicker(pickerOwner.AppWindow.Id);
                     foreach (var extension in extensions) picker.FileTypeFilter.Add(extension);
-                    WinRT.Interop.InitializeWithWindow.Initialize(picker, WinRT.Interop.WindowNative.GetWindowHandle(owner));
-                    file = await picker.PickSingleFileAsync();
+                    path = (await picker.PickSingleFileAsync())?.Path;
                 }
-                if (file == null || canChoose?.Invoke() == false) return;
-                set(file.Path); Refresh();
+                if (!StillOpen() || string.IsNullOrWhiteSpace(path) || canChoose?.Invoke() == false) return;
+                set(path);
+                Refresh();
             }
-            catch (Exception ex) { validation.Text = "The file chooser could not open: " + ex.Message; validation.Visibility = Visibility.Visible; }
+            catch (Exception ex)
+            {
+                if (!StillOpen()) return;
+                validation.Text = "The file chooser could not open: " + ex.Message;
+                validation.Visibility = Visibility.Visible;
+            }
+            finally
+            {
+                choosingFile = false;
+                if (StillOpen()) choose.Focus(FocusState.Programmatic);
+            }
         }
         choose.Click += async (_, _) => await ChooseFileAsync();
         void ClearSelection()
@@ -279,6 +295,8 @@ public sealed class ImportAssetsPicker : UserControl
 #if DEBUG
     internal void VerifyOriginalAudioForSmokeTest(Func<ImportAssetSelection> read)
     {
+        if (dialogWindow() is not { } host || host == owner || host.Content.XamlRoot != XamlRoot)
+            throw new InvalidOperationException("The original audio picker must belong to the visible New Project window.");
         bool Visible(bool selected) => new[] { originalPlayback, originalTranscription }.All(box =>
             box.Visibility == (selected ? Visibility.Visible : Visibility.Collapsed) &&
             box.ContextFlyout is MenuFlyout menu && menu.Items.Count == 2 &&
@@ -413,9 +431,9 @@ public sealed class ImportAssetsDialog : ContentDialog
         DefaultButton = ContentDialogButton.Primary;
         Width = MaxWidth = 740;
         Resources["ContentDialogMaxWidth"] = 740d;
-        picker = new ImportAssetsPicker(owner, scope);
+        picker = new ImportAssetsPicker(owner, () => CompanionWindow, scope);
         picker.SetContext(project.IsYouTube, project.Transcript.Count > 0);
-        picker.EnableLocalPlaybackVideo(project, () => CompanionWindow ?? owner);
+        picker.EnableLocalPlaybackVideo(project);
         picker.SelectionChanged += (_, _) => UpdateState();
         var panel = new StackPanel { Spacing = 14, Width = 640 };
         panel.Children.Add(new TextBlock { Text = project.Name, TextTrimming = TextTrimming.CharacterEllipsis, Opacity = .75 });

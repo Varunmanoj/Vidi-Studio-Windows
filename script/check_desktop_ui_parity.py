@@ -44,6 +44,14 @@ def validate(source):
     def require(path, token, reason):
         if token not in source[path]: raise ValueError(path + ': ' + reason)
 
+    require('Mac/ContentView.swift', 'ProgressView("Fetching video details…")', 'YouTube fetch progress must remain visible on Mac')
+    picker = 'Windows/Views/NewProjectDialog.cs'
+    for token in ('youtubeLoadingRing.IsActive = true;', 'youtubeLoading.Visibility = Visibility.Visible;',
+                  'AutomationProperties.SetLiveSetting(youtubeLoadingRing, AutomationLiveSetting.Polite);'):
+        require(picker, token, 'YouTube fetch must show accessible progress')
+    if 'youtubeStatus.Text = "Fetching' in source[picker]:
+        raise ValueError('YouTube progress cannot appear as an error')
+
     for path, tokens in (
         ('Mac/AIKeyBanner.swift', ('@AppStorage("dismissedAIKeyWarning")', 'Gemini and OpenAI API keys missing.',
             'if !dismissed && !notice.message.isEmpty', 'Dismiss API Key Warning', 'action: dismiss')),

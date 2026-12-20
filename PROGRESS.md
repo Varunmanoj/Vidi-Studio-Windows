@@ -1,3 +1,11 @@
+## 2026-12-20 — Progress while fetching YouTube video details, 1.0.558 (package 1.0.558.0)
+
+- Fetch Details had sent its loading text to the red error panel. New Project now shows the named native progress ring and a neutral status while waiting. Editing the URL or changing the source cancels the pending request. A late response cannot replace the next preview or hide its progress.
+- Ran the icon, menu and desktop layout checks. The paired suite completed 136 tests with one opt-in skip. The Windows regression suite ran 242 tests with one skip and no failures.
+- Installed 1.0.558.0 on Windows 11 ARM64 with a single Start entry and compared 1,892 bundled engine files. The installed service fetched a public 421-second test video. The packaged YouTube layout test passed.
+- Inspected light and dark New Project captures of pending and inaccessible links in the packaged Debug app. The smoke fixture now waits for the URL change event before starting its request. It exercises successful preview, private and unavailable errors, retry, URL edits, late responses and source changes.
+- Verified both ARM64 and x64 Store uploads and direct installers with packaged local speech preview and synthesis for Windows Core, SAPI and Piper. x64 ran under emulation. The GitHub installers are self-signed evaluation builds.
+
 ## 2026-12-20 — Desktop publication, 1.0.557 (package 1.0.557.0)
 
 - [PR 4](https://github.com/Varunmanoj/Vidi-Studio-Windows/pull/4) merged into master at ca2a54d6b048635807e3a2af5b811475490225a8 with the same tree as 4821c6d53b9d. The targeted Windows regression suite completed 241 tests with one skip and no failures. All six YouTube tests passed separately, including live release checks.

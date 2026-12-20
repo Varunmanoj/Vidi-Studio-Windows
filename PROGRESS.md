@@ -1,3 +1,12 @@
+## 2026-12-20 — Desktop publication, 1.0.557 (package 1.0.557.0)
+
+- [PR 4](https://github.com/Varunmanoj/Vidi-Studio-Windows/pull/4) merged into master at ca2a54d6b048635807e3a2af5b811475490225a8 with the same tree as 4821c6d53b9d. The targeted Windows regression suite completed 241 tests with one skip and no failures. All six YouTube tests passed separately, including live release checks.
+- Verified x64 and ARM64 direct packages in dist/release/1.0.557.0/ and separate isolated uploads in dist/microsoft-store/1.0.557.0/. All four packages fetched public YouTube details. Tested Windows 11 ARM64 with x64 emulation.
+- Microsoft Partner Center submission 8 showed both 1.0.557.0 architectures as Validated. Reopened the English (US) listing and verified the saved What's New includes OpenAI and the audio chooser fix. Left the submission in draft for review without submitting for certification.
+- [Mac](https://github.com/Varunmanoj/VidiStudio-Mac/releases/tag/v1.0.557) and [Windows](https://github.com/Varunmanoj/Vidi-Studio-Windows/releases/tag/v1.0.557) are public GitHub evaluation prereleases. Both tags point to the tested merge commits. Checked release notes, including OpenAI for local projects. All ten anonymous asset downloads matched the original byte counts and SHA-256 hashes.
+- [Website PR 4](https://github.com/Varunmanoj/VidiStudio/pull/4) merged at e7a62a347592822aec6eb145638e9a6ec7bf7835. Local TypeScript, production build and both Help guides passed with 17 chapters, 122 topic links and 17 searches per platform. Cloudflare Pages reported success. The live JS bundle and both Help data files matched the tested build byte for byte.
+- Local preview and production passed the homepage, [download page](https://accessivideo.pages.dev/download), keyboard navigation, version labels, Store and release links, Help search and export anchor checks at 390 and 1440 pixels in light and dark modes. Rechecked the linked Mac DMG and both Windows ZIPs anonymously after deployment. Sizes and hashes matched.
+
 ## 2026-12-20 — Keep New Project visible while choosing audio, 1.0.557 (1.0.557.0)
 
 - Bound shared asset choosers to the live dialog window, including New Project and Import Assets. Guarded concurrent choices and late results. Return focus to the triggering button and preserve the previous selection on cancellation.

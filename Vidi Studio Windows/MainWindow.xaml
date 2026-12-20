@@ -76,7 +76,7 @@
    </StackPanel>
    <views:ConnectivityNotice/>
    <InfoBar x:Name="PrivateYouTubeAnalysisBar" Visibility="{Binding IsOpen, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhenTrue}}" Severity="Informational" IsOpen="False" IsClosable="False" Margin="16,8,16,0"/>
-   <InfoBar x:Name="ApiKeyWarningBar" Visibility="{Binding IsOpen, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhenTrue}}" Severity="Warning" IsOpen="False" IsClosable="False" Margin="16,8,16,0" Title="AI access required">
+   <InfoBar x:Name="ApiKeyWarningBar" Visibility="{Binding IsOpen, RelativeSource={RelativeSource Self}, Converter={StaticResource VisibleWhenTrue}}" Severity="Warning" IsOpen="False" IsClosable="True" Closing="ApiKeyWarningBar_Closing" AutomationProperties.AutomationId="ai-key-notice" Margin="16,8,16,0" Title="AI access">
     <InfoBar.Content>
      <StackPanel Orientation="Horizontal" Spacing="8">
       <Button x:Name="AiAccessSettingsAction" Click="OpenGeminiSettings_Click" AutomationProperties.AutomationId="ai-access-settings-action"/>

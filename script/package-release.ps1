@@ -122,6 +122,8 @@ Public release also requires completing the repository FFmpeg distribution revie
     Get-FileHash $msix -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLowerInvariant())  $([IO.Path]::GetFileName($_.Path))" } |
         Set-Content (Join-Path $output 'SHA256SUMS.txt') -Encoding ASCII
     Compress-Archive -CompressionLevel NoCompression -Path (Join-Path $output '*') -DestinationPath (Join-Path (Split-Path $output -Parent) "$name.zip") -Force
+    & $Python (Join-Path $PSScriptRoot 'youtube_release.py') --verify (Join-Path (Split-Path $output -Parent) "$name.zip")
+    if ($LASTEXITCODE -ne 0) { throw 'Final direct-download ZIP failed YouTube configuration verification.' }
     Write-Output "Created $msix"
     Write-Output "Signer $($certificate.Thumbprint); trust status $($signature.Status)"
 } finally {

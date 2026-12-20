@@ -1,5 +1,13 @@
 # Desktop UI layout parity
 
+## API access and YouTube original audio
+
+In Settings → AI, keep each masked Gemini and OpenAI field beside its status, Copy and Delete actions in that order. Keep Copy visible. Disable it and its menu action when that provider’s field is empty or contains only whitespace. The other field remains independent. Give the icons provider-specific names. Announce success or failure without speaking the key. Copy leaves the field masked. Delete requires confirmation. A green check indicates successful verification.
+
+All Projects and the project editor show a shared warning for either missing key or both. Keep the AI Settings action and accessible close button visible with wrapped text in compact windows and both themes. Closing the warning in either window permanently hides it across app restarts for the local user. Provider verification and feature requirements still apply. Mac uses a native button and app preferences. Windows uses the InfoBar close button and local app settings.
+
+Under Original audio (optional), show the file name or empty state beside Choose Audio File…. Only show Remove Selection and the separate Use original audio and Transcription source radio groups after file selection. Both default to YouTube. In New Project, place an X icon beside Choose Audio File… and keep Remove Selection as its tooltip, accessibility name and menu title. Clearing the file resets both choices. Preserve keyboard navigation, option names and selection state for VoiceOver and Narrator.
+
 Both desktop Help windows load the published /docs page on every open. The website controls its navigation, content, images and styling. A native header provides loading progress and Open in Browser. An unavailable connection displays “Documentation requires internet.” Retry appears immediately before Open in Browser after a page-load error. Starting a retry clears the error and restores the loading spinner.
 
 Mac is the reference for shared organization and workflows. Use native SwiftUI/AppKit and WinUI controls; visual parity does not mean replacing native window chrome or copying OS-specific pixels.

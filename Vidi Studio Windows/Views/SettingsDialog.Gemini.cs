@@ -310,9 +310,10 @@ public sealed partial class SettingsDialog
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
+        keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var key = new PasswordBox
         {
-            Header = "Personal Gemini API key",
+            Header = "Personal Gemini API key", PasswordRevealMode = PasswordRevealMode.Hidden,
             Password = SettingsStore.GetString(draft["apiKey"]),
             HorizontalAlignment = HorizontalAlignment.Stretch
         };
@@ -370,15 +371,26 @@ public sealed partial class SettingsDialog
             status.Text = "Gemini API key deleted from Windows Credential Manager.";
         }
         deleteKeyButton.Click += async (_, _) => await RequestGeminiKeyDeletion();
-        var deleteKeyMenu = new MenuFlyout();
-        var deleteKeyItem = new MenuFlyoutItem { Text = "Delete Gemini API Key…", Icon = new SymbolIcon(Symbol.Delete) };
-        deleteKeyItem.Click += async (_, _) => await RequestGeminiKeyDeletion();
-        deleteKeyMenu.Items.Add(deleteKeyItem);
-        deleteKeyButton.ContextFlyout = deleteKeyMenu;
+        var copy = ApiKeyCopyButton(key, "Gemini");
+        MenuFlyout KeyMenu()
+        {
+            var menu = MenuAccessKeys.Create();
+            var copyItem = new MenuFlyoutItem { Text = "Copy Gemini API Key", Icon = new SymbolIcon(Symbol.Copy) };
+            copyItem.Click += (_, _) => CopyApiKey(key, "Gemini", copy);
+            var deleteKeyItem = new MenuFlyoutItem { Text = "Delete Gemini API Key…", Icon = new SymbolIcon(Symbol.Delete) };
+            deleteKeyItem.Click += async (_, _) => await RequestGeminiKeyDeletion();
+            menu.Items.Add(copyItem);
+            menu.Items.Add(deleteKeyItem);
+            menu.Opening += (_, _) => { copyItem.IsEnabled = copy.IsEnabled; deleteKeyItem.IsEnabled = deleteKeyButton.IsEnabled; };
+            return menu;
+        }
+        copy.ContextFlyout = KeyMenu();
+        deleteKeyButton.ContextFlyout = KeyMenu();
         apiKeyStatusText = new TextBlock();
         apiStatusIcon = ApiKeyStatusIcon(apiKeyStatusText,"gemini-key-status");
         Grid.SetColumn(apiStatusIcon,1); keyRow.Children.Add(apiStatusIcon);
-        Grid.SetColumn(deleteKeyButton, 2);
+        Grid.SetColumn(copy, 2); keyRow.Children.Add(copy);
+        Grid.SetColumn(deleteKeyButton, 3);
         keyRow.Children.Add(deleteKeyButton);
 
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(deleteKeyButton,"gemini-key-delete-icon");

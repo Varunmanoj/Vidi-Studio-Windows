@@ -68,6 +68,7 @@ class DesktopMenuParity(unittest.TestCase):
                              (0, '.disabled(!enabled || !canSelect(item.0))'), (1, 'guard studio.canSelectNarrationEngine(engine'),
                              (2, 'if (field.IsEnabled && Allowed(choice))'), (3, 'mode.IsEnabled && CanSelectNarrationEngine'), (0, 'openai-model-'), (0, '.contextMenu { connectionMenu }'),
                              (1, 'narration-source'), (2, 'item.IsChecked = Equals(field.SelectedItem, choice)'),
+                             (0, 'action: copyKey).disabled(!present)'), (2, 'copyItem.IsEnabled = copy.IsEnabled'),
                              (2, 'delete.IsEnabled = remove.IsEnabled'), (2, 'openai-voice'), (3, 'SetVoiceSampleMenu(samplePlayButton')):
             with self.subTest(index=index, token=token):
                 changed = list(sources)

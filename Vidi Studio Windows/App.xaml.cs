@@ -47,6 +47,21 @@ public partial class App : Application
         }
     }
 
+    internal sealed class KeyWarningPreference(ApplicationDataContainer settings)
+    {
+        internal bool Dismissed => settings.Values["dismissedAIKeyWarning"] is true;
+        internal void Dismiss() => settings.Values["dismissedAIKeyWarning"] = true;
+    }
+
+    private static readonly KeyWarningPreference KeyWarning = new(ApplicationData.Current.LocalSettings);
+    internal static bool KeyWarningDismissed => KeyWarning.Dismissed;
+
+    internal static void DismissKeyWarning()
+    {
+        KeyWarning.Dismiss();
+        foreach (var window in Windows.ToArray()) window.HideKeyWarning();
+    }
+
     internal static void RefreshAIAvailability()
     {
         foreach (var window in Windows.ToArray()) window.RefreshAIAvailability();

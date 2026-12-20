@@ -12,6 +12,11 @@ using System.Xml;
 
 namespace Vidi_Studio_Windows.Services;
 
+internal sealed class YouTubeConfigurationException : InvalidOperationException
+{
+    public YouTubeConfigurationException() : base("YouTube video details have not been configured for this build. Contact the VidiStudio publisher.") { }
+}
+
 internal sealed class PrivateYouTubeAccessException : InvalidOperationException
 {
     public PrivateYouTubeAccessException() : base(YouTubeVideo.PrivateVideoMessage) { }
@@ -102,14 +107,23 @@ public sealed class YouTubeService
     internal YouTubeService(HttpClient client, string key)
     {
         http = client;
-        apiKey = key;
+        apiKey = key.Trim();
     }
 
     public YouTubeService()
     {
         http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(45) };
         var file = Path.Combine(AppContext.BaseDirectory, "youtube-config.json");
-        apiKey = File.Exists(file) ? JsonNode.Parse(File.ReadAllText(file))?["apiKey"]?.ToString() ?? "" : "";
+        try
+        {
+            apiKey = JsonNode.Parse(File.ReadAllText(file)) is JsonObject config &&
+                config["apiKey"] is JsonValue value && value.TryGetValue<string>(out var key) ? key.Trim() : "";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+        {
+            // A broken resource must not prevent launch or local project use.
+            apiKey = "";
+        }
     }
 
     internal async Task<YouTubeVideo> RefreshedProjectVideoAsync(string id, Models.StudioProject project, CancellationToken ct = default)
@@ -121,10 +135,12 @@ public sealed class YouTubeService
 
     public async Task<YouTubeVideo> VideoAsync(string id, CancellationToken ct = default)
     {
-        if (apiKey.Length == 0) throw new InvalidOperationException("YouTube video details have not been configured for this build. Contact the VidiStudio publisher.");
+        if (apiKey.Length == 0) throw new YouTubeConfigurationException();
         var endpoint = "https://www.googleapis.com/youtube/v3/videos?part=snippet,contentDetails,status,statistics&id=" +
-            Uri.EscapeDataString(id) + "&key=" + Uri.EscapeDataString(apiKey);
-        using var response = await http.GetAsync(endpoint, ct);
+            Uri.EscapeDataString(id);
+        using var request = new HttpRequestMessage(HttpMethod.Get, endpoint);
+        request.Headers.Add("X-Goog-Api-Key", apiKey);
+        using var response = await http.SendAsync(request, ct);
         if (response.StatusCode == HttpStatusCode.NotFound)
             throw new YouTubeLinkIssueException(YouTubeLinkIssueException.UnavailableMessage);
         var data = await response.Content.ReadAsStringAsync(ct);

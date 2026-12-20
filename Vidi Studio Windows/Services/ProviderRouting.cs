@@ -37,6 +37,27 @@ internal static class OpenAIKeyVerification
     }
 }
 
+internal readonly record struct AIKeyNotice(AIKeyNotice.State Gemini, AIKeyNotice.State OpenAI)
+{
+    internal enum State { Ready, Missing, Invalid, Unchecked }
+
+    internal static State Status(bool needed, bool present, bool verified, bool invalid = false) =>
+        !present ? State.Missing : !needed ? State.Ready : invalid ? State.Invalid : verified ? State.Ready : State.Unchecked;
+
+    private static string Describe(State state, string provider) => state switch
+    {
+        State.Missing => $"{provider} API key missing.",
+        State.Invalid => $"{provider} API key invalid.",
+        State.Unchecked => $"Verify your {provider} API key.",
+        _ => ""
+    };
+
+    internal bool Invalid => Gemini == State.Invalid || OpenAI == State.Invalid;
+    internal string Message => Gemini == State.Missing && OpenAI == State.Missing
+        ? "Gemini and OpenAI API keys missing."
+        : (Describe(Gemini, "Gemini") + " " + Describe(OpenAI, "OpenAI")).Trim();
+}
+
 internal static class ProviderRouting
 {
     internal static readonly (string Id, string Label)[] Tasks = [

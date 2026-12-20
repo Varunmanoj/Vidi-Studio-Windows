@@ -20,6 +20,13 @@ class DesktopUILayoutParityTests(unittest.TestCase):
             raise unittest.SkipTest('Paired desktop source checks need both checkouts; native parity remains unverified.')
         cls.source = contract.sources(workspace)
 
+    def test_youtube_fetch_progress_is_separate_from_errors(self):
+        path = 'Windows/Views/NewProjectDialog.cs'
+        self.mutated(path, 'youtubeLoadingRing.IsActive = true;', '', 'YouTube fetch must show accessible progress')
+        self.mutated(path, 'youtubeLoading.Visibility = Visibility.Visible;',
+                     'youtubeStatus.Text = "Fetching video details…"; youtubeLoading.Visibility = Visibility.Visible;',
+                     'YouTube progress cannot appear as an error')
+
     def test_inspector_refresh_defaults_to_the_real_youtube_service(self):
         self.mutated('Windows/MainWindow.YouTube.cs', 'YouTubeMetadataClient ?? YouTubeService.Shared',
                      'YouTubeMetadataClient', 'linked YouTube videos must retain metadata lookup')

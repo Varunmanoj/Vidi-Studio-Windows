@@ -3265,6 +3265,8 @@ public sealed partial class MainWindow
                             VerifyCompactDialogLayout(dialog);
                             await CaptureSmokeImage((FrameworkElement)root, Path.Combine(Path.GetDirectoryName(report)!, $"new-project-{source}-{initialTheme}.png"));
                         });
+                        await newProject.VerifyYouTubeLinkForSmokeTestAsync(state =>
+                            CaptureSmokeImage((FrameworkElement)root, Path.Combine(Path.GetDirectoryName(report)!, $"new-project-fetch-{state}-{initialTheme}.png")));
                     }
                     if (ReferenceEquals(dialog, deleteDialog))
                     {

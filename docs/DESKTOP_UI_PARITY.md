@@ -1,5 +1,9 @@
 # Desktop UI layout parity
 
+## YouTube Fetch Details
+
+New Project shows a native spinner and “Fetching video details…” below the link on both desktops. Reserve the red cross for errors. Keep the URL editable and disable repeated requests while fetching. Windows announces progress politely and clears it on completion, link edits or a switch to Video File.
+
 ## API access and YouTube original audio
 
 In Settings → AI, keep each masked Gemini and OpenAI field beside its status, Copy and Delete actions in that order. Keep Copy visible. Disable it and its menu action when that provider’s field is empty or contains only whitespace. The other field remains independent. Give the icons provider-specific names. Announce success or failure without speaking the key. Copy leaves the field masked. Delete requires confirmation. A green check indicates successful verification.

@@ -78,7 +78,7 @@ public sealed class NewProjectDialog : ContentDialog
     };
     public bool CombineRequested { get; private set; }
     private readonly Border youtubePreview = new() { Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)) };
-    private readonly ProgressRing youtubeLoadingRing = new() { Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly ProgressRing youtubeLoadingRing = new() { IsActive = false, Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly StackPanel youtubeLoading = new() { HorizontalAlignment = HorizontalAlignment.Center, Spacing = 8, Visibility = Visibility.Collapsed };
     private readonly Border youtubeError;
     private readonly TextBlock youtubeStatus;
@@ -177,9 +177,23 @@ public sealed class NewProjectDialog : ContentDialog
         ShowYouTubePreview(fetchedYouTubeId!, title, "Test channel", $"https://i.ytimg.com/vi/{fetchedYouTubeId}/hqdefault.jpg");
         UpdateSource();
     }
-    internal async Task VerifyYouTubeLinkForSmokeTestAsync(Func<FrameworkElement, Task> capture)
+    internal async Task VerifyYouTubeLinkForSmokeTestAsync(Func<string, Task> capture)
     {
-        SelectYouTubeForSmokeTest("https://www.youtube.com/watch?v=jNQXAC9IVRw");
+        // Wait for WinUI to deliver TextChanged before simulating the next user action.
+        async Task EnterLinkAsync(string url)
+        {
+            var changed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            void Changed(object sender, TextChangedEventArgs args) => changed.TrySetResult(true);
+            youtubeUrl.TextChanged += Changed;
+            try
+            {
+                youtubeUrl.Text = url;
+                await changed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            finally { youtubeUrl.TextChanged -= Changed; }
+        }
+        youtube.IsChecked = true;
+        await EnterLinkAsync("https://www.youtube.com/watch?v=jNQXAC9IVRw");
         var data = new System.Text.Json.Nodes.JsonObject
         {
             ["videoID"] = "jNQXAC9IVRw",
@@ -187,18 +201,34 @@ public sealed class NewProjectDialog : ContentDialog
             ["visibility"] = "unlisted",
             ["duration"] = 30.0
         };
-        await FetchYouTubeDetailsAsync((id, _) => Task.FromResult(new YouTubeVideo(data)));
+        await Task.Yield();
+        var pending = new TaskCompletionSource<YouTubeVideo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var fetch = FetchYouTubeDetailsAsync((_, _) => pending.Task);
+        youtubeLoading.UpdateLayout();
+        if (!youtubeLoadingRing.IsActive || youtubeLoading.Visibility != Visibility.Visible ||
+            youtubeLoadingRing.ActualWidth <= 0 || youtubeLoadingRing.ActualHeight <= 0 ||
+            AutomationProperties.GetName(youtubeLoadingRing) != "Fetching video details" ||
+            youtubeError.Visibility != Visibility.Collapsed || youtubePreview.Visibility != Visibility.Collapsed ||
+            fetchDetails.IsEnabled || IsPrimaryButtonEnabled)
+            throw new InvalidOperationException("Fetching must show a named spinner without an error, preview or enabled actions.");
+        await Task.Delay(180);
+        await capture("loading");
+        pending.SetResult(new YouTubeVideo(data));
+        await fetch;
+        if (youtubeLoadingRing.IsActive || youtubeLoading.Visibility != Visibility.Collapsed || !fetchDetails.IsEnabled)
+            throw new InvalidOperationException("The spinner did not stop after a successful fetch.");
         if (!IsPrimaryButtonEnabled || SelectedYouTubeVideo?.Visibility != "unlisted" ||
             youtubeError.Visibility != Visibility.Collapsed ||
             youtubePreview.Child is not Grid previewCard ||
             !previewCard.Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().Any(text => text.Text == "Visibility: Unlisted"))
-            throw new InvalidOperationException("Fetch Details did not show the unlisted video visibility and enable Create Project.");
+            throw new InvalidOperationException($"Fetch Details did not show the unlisted video visibility and enable Create Project. Enabled={IsPrimaryButtonEnabled}, preview={youtubePreview.Visibility}, visibility={SelectedYouTubeVideo?.Visibility}, error={youtubeStatus.Text}, location set={!string.IsNullOrWhiteSpace(LibraryPath)}");
 
         foreach (var message in new[] { YouTubeVideo.PrivateVideoMessage, YouTubeLinkIssueException.UnavailableMessage })
         {
             await FetchYouTubeDetailsAsync((_, _) => Task.FromException<YouTubeVideo>(new YouTubeLinkIssueException(message)));
             if (IsPrimaryButtonEnabled || SelectedYouTubeVideo != null || youtubePreview.Visibility != Visibility.Collapsed ||
-                youtubeError.Visibility != Visibility.Visible || youtubeStatus.Text != message)
+                youtubeError.Visibility != Visibility.Visible || youtubeStatus.Text != message ||
+                youtubeLoadingRing.IsActive || youtubeLoading.Visibility != Visibility.Collapsed || !fetchDetails.IsEnabled)
                 throw new InvalidOperationException("Fetch Details did not clear the preview and block creation for an inaccessible link.");
             var icon = (FontIcon)((Grid)youtubeError.Child).Children[0];
             youtubeError.UpdateLayout();
@@ -208,7 +238,25 @@ public sealed class NewProjectDialog : ContentDialog
                 !textBrush.Color.Equals(iconBrush.Color) || textBrush.Color.R <= textBrush.Color.G || textBrush.Color.R <= textBrush.Color.B)
                 throw new InvalidOperationException("The YouTube error must show larger wrapping red text beside a matching cross.");
         }
-        await capture(youtubeError);
+        await capture("error");
+        var stale = new TaskCompletionSource<YouTubeVideo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var retry = FetchYouTubeDetailsAsync((_, _) => stale.Task);
+        if (!youtubeLoadingRing.IsActive || youtubeError.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Retry must clear the previous error.");
+        await EnterLinkAsync("https://youtu.be/M7lc1UVf-VE");
+        if (youtubeLoadingRing.IsActive || youtubeLoading.Visibility != Visibility.Collapsed || !fetchDetails.IsEnabled)
+            throw new InvalidOperationException("Editing the link must stop the pending spinner.");
+        var next = new TaskCompletionSource<YouTubeVideo>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var replacement = FetchYouTubeDetailsAsync((_, _) => next.Task);
+        stale.SetException(new YouTubeLinkIssueException(YouTubeLinkIssueException.UnavailableMessage));
+        await retry;
+        if (!youtubeLoadingRing.IsActive || youtubeError.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("An outdated response interrupted the new fetch.");
+        local.IsChecked = true;
+        next.SetCanceled();
+        await replacement;
+        if (youtubeLoadingRing.IsActive || youtubeLoading.Visibility != Visibility.Collapsed)
+            throw new InvalidOperationException("Switching sources must stop the pending spinner.");
     }
 #endif
 
@@ -261,7 +309,8 @@ public sealed class NewProjectDialog : ContentDialog
         youtubeFields.Children.Add(youtubePreview);
         youtubeLoading.Children.Add(youtubeLoadingRing);
         youtubeLoading.Children.Add(new TextBlock { Text = "Fetching video details…", TextAlignment = TextAlignment.Center });
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(youtubeLoadingRing, "Fetching video details");
+        AutomationProperties.SetName(youtubeLoadingRing, "Fetching video details");
+        AutomationProperties.SetLiveSetting(youtubeLoadingRing, AutomationLiveSetting.Polite);
         youtubeFields.Children.Add(youtubeLoading);
         youtubeError = (Border)XamlReader.Load("""
             <Border xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -377,11 +426,12 @@ public sealed class NewProjectDialog : ContentDialog
                 Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(youtubeStatus)?
                     .RaiseAutomationEvent(Microsoft.UI.Xaml.Automation.Peers.AutomationEvents.LiveRegionChanged);
         });
-        local.Checked += (_, _) => UpdateSource(); youtube.Checked += (_, _) => UpdateSource();
+        local.Checked += (_, _) => { CancelYouTubeFetch(); UpdateSource(); };
+        youtube.Checked += (_, _) => UpdateSource();
         youtubeUrl.TextChanged += (_, _) => UpdateYouTubeDetails();
         PrimaryButtonClick += (_, args) => { if (!IsPrimaryButtonEnabled) args.Cancel = true; };
         SecondaryButtonClick += (_, args) => { args.Cancel = !IsSecondaryButtonEnabled; CombineRequested = !args.Cancel; };
-        Closing += (_, _) => { inspection?.Cancel(); youtubeInspection?.Cancel(); };
+        Closing += (_, _) => { inspection?.Cancel(); CancelYouTubeFetch(); };
         Opened += (_, _) =>
         {
             UpdateSource();
@@ -477,11 +527,20 @@ public sealed class NewProjectDialog : ContentDialog
         youtubeStatus.Text = "";
     }
 
+    private void CancelYouTubeFetch()
+    {
+        var pending = youtubeInspection;
+        youtubeInspection = null;
+        pending?.Cancel();
+        youtubeLoadingRing.IsActive = false;
+        youtubeLoading.Visibility = Visibility.Collapsed;
+    }
     private void UpdateYouTubeDetails()
     {
         // The picker sets the URL and its fetched preview together.
         if (SelectedYouTubeVideo?.Url == YouTubeUrl) return;
-        youtubeInspection?.Cancel(); youtubeInspection = null;
+        CancelYouTubeFetch();
+        SelectedYouTubeVideo = null;
         fetchedYouTubeId = null; youtubePreview.Visibility = Visibility.Collapsed;
         youtubeStatus.Text = "";
         UpdateSource();
@@ -491,11 +550,15 @@ public sealed class NewProjectDialog : ContentDialog
         if (!ConnectivityService.Shared.Available(OnlineService.YouTube)) { youtubeStatus.Text = ConnectivityService.Shared.Reason(OnlineService.YouTube); return; }
         var id = ValidYouTubeId(YouTubeUrl);
         if (id == null) return;
-        youtubeInspection?.Cancel();
+        if (!IsYouTube || youtubeInspection != null) return;
         var request = new CancellationTokenSource(); youtubeInspection = request;
         SelectedYouTubeVideo = null;
         fetchedYouTubeId = null; youtubePreview.Visibility = Visibility.Collapsed;
-        youtubeStatus.Text = "Fetching video details…"; UpdateSource();
+        youtubeStatus.Text = "";
+        youtubeLoading.Visibility = Visibility.Visible;
+        youtubeLoadingRing.IsActive = true;
+        UpdateSource();
+        FrameworkElementAutomationPeer.FromElement(youtubeLoadingRing)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         try
         {
             var video = await fetchVideo(id, request.Token);
@@ -516,7 +579,13 @@ public sealed class NewProjectDialog : ContentDialog
         }
         finally
         {
-            if (youtubeInspection == request) { youtubeInspection = null; UpdateSource(); }
+            if (youtubeInspection == request)
+            {
+                youtubeInspection = null;
+                youtubeLoadingRing.IsActive = false;
+                youtubeLoading.Visibility = Visibility.Collapsed;
+                UpdateSource();
+            }
             request.Dispose();
         }
     }

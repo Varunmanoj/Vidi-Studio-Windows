@@ -319,10 +319,10 @@ public sealed class NewProjectDialog : ContentDialog
         audioPanel.Children.Add(importDescription);
 
         contents.Children.Add(CompactDialogLayout.Card(audioPanel,"Audio Description"));
-        assets = new ImportAssetsPicker(owner, width: 630, showOriginal: false);
+        assets = new ImportAssetsPicker(owner, () => CompanionWindow, width: 630, showOriginal: false);
         assetsCard = new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(8), Child = assets };
         contents.Children.Add(assetsCard);
-        originalAssets = new ImportAssetsPicker(owner, ImportScope.OriginalAudio, width: 630, iconOnlyRemoval: true);
+        originalAssets = new ImportAssetsPicker(owner, () => CompanionWindow, ImportScope.OriginalAudio, width: 630, iconOnlyRemoval: true);
         originalAssets.SetContext(true, false);
         originalAssetsCard = new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(8), Child = originalAssets };
         contents.Children.Add(originalAssetsCard);

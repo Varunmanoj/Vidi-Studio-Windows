@@ -1,3 +1,10 @@
+## 2026-12-20 — Keep New Project visible while choosing audio, 1.0.557 (1.0.557.0)
+
+- Bound shared asset choosers to the live dialog window, including New Project and Import Assets. Guarded concurrent choices and late results. Return focus to the triggering button and preserve the previous selection on cancellation.
+- Ran the icon, menu and layout checks and all 129 menu and layout tests. Added regression checks for dialog ownership, late results and focus. Built ARM64 Release and Debug and x64 Release. Installed the ARM64 release on Windows 11. DialogsOnly (including light and dark appearance) and YouTubeLayoutOnly passed. GallerySettingsOnly lost foreground focus during the first run and passed on its isolated rerun.
+- In the installed release opened New Project from All Projects. The native Open dialog had New Project as owner and kept that window visible and disabled. Confirmed choosing an MP3 returned to that window with the file attached. Reopened the chooser and pressed Escape. The selected file remained and focus returned to Choose Audio File. The editor shares the same dialog code. No user project was created.
+- Both direct packages passed architecture, engine, OneCore, SAPI and Piper checks. Direct downloads use a self-signed evaluation certificate. The VM does not trust the signing root.
+
 ## 2026-12-20 — Desktop publication, 1.0.556 (package 1.0.556.0)
 
 - [PR 3](https://github.com/Varunmanoj/Vidi-Studio-Windows/pull/3) merged into master at `7f9b8a2bf478b58e9f0496ece41bc0e7b301a65f` with the same tree as tested commit `b06f96df66a9`. Release direct-download ZIPs in `dist/release/1.0.556.0/` contain the x64 and ARM64 self-signed MSIX builds and dependencies. Each matched the nine locked FFmpeg media payloads. The source archive includes the matching upstream FFmpeg source, vendor metadata and notices. The vendor's other dependency sources and build scripts remain an open distribution review item.

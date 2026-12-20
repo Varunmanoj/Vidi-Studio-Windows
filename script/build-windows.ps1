@@ -21,6 +21,11 @@ if (!(Test-Path -LiteralPath $buildPython)) {
     $pythonCommand = Get-Command python, python3 -ErrorAction SilentlyContinue | Select-Object -First 1
     $buildPython = if ($pythonCommand) { $pythonCommand.Source } else { $null }
 }
+if ($Configuration -eq 'Release') {
+    if (!$buildPython) { throw 'Python is required to verify the publisher configuration.' }
+    & $buildPython (Join-Path $PSScriptRoot 'youtube_release.py')
+    if ($LASTEXITCODE -ne 0) { throw 'Missing or invalid publisher YouTube configuration.' }
+}
 if ($buildPython) {
     & $buildPython (Join-Path $PSScriptRoot 'sync_version.py') --sync
     if ($LASTEXITCODE -ne 0) { throw 'Desktop version synchronization failed.' }
@@ -107,5 +112,16 @@ if ($Rebuild) {
         if ($cache -and (Test-Path $cache)) { Remove-Item $cache -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
+if ($buildPython) { $packageOptions += "/p:VidiBuildPython=$buildPython" }
 & $msbuild (Join-Path $projectRoot 'Vidi Studio Windows\Vidi Studio Windows.csproj') /restore $target /p:Configuration=$Configuration /p:Platform=$Platform /p:RuntimeIdentifier=$targetRuntime /p:AppxPackageSigningEnabled=false /verbosity:minimal @packageOptions @vcTargetsArgs
 if ($LASTEXITCODE -ne 0) { throw 'Windows build failed.' }
+if ($Package -and $Configuration -eq 'Release') {
+    $version = ([xml](Get-Content -LiteralPath (Join-Path $projectRoot 'Vidi Studio Windows\Package.appxmanifest') -Raw)).Package.Identity.Version
+    $extension = if ($Store) { 'msixupload' } else { 'msix' }
+    $output = Join-Path $projectRoot 'Vidi Studio Windows\AppPackages'
+    $artifact = Get-ChildItem -LiteralPath $output -Recurse -File -Filter "*_$($version)_$($Platform).$extension" |
+        Sort-Object LastWriteTime -Descending | Select-Object -First 1
+    if (!$artifact) { throw "No $Platform $version $extension package found for verification." }
+    & $buildPython (Join-Path $PSScriptRoot 'youtube_release.py') --verify $artifact.FullName
+    if ($LASTEXITCODE -ne 0) { throw "YouTube verification failed inside $($artifact.Name)." }
+}

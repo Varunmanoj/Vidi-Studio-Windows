@@ -2814,8 +2814,26 @@ public sealed partial class MainWindow : Window
         var item = new MenuFlyoutItem { Text = title, Icon = Views.MenuIcons.Create(icon) };
         item.Click += (_, _) => { if (button.IsEnabled && button.Visibility == Visibility.Visible) invoke(); };
         menu.Items.Add(item);
+        var dismiss = new MenuFlyoutItem { Text = "Dismiss API Key Warning", Icon = new SymbolIcon(Symbol.Cancel) };
+        dismiss.Click += (_, _) => {
+            if (!ApiKeyWarningBar.IsOpen) return;
+            App.DismissKeyWarning();
+        };
+        menu.Items.Add(dismiss);
         button.ContextFlyout = menu;
+        ApiKeyWarningBar.ContextFlyout = menu;
     }
+
+    internal void HideKeyWarning()
+    {
+        if (ApiKeyWarningBar != null) ApiKeyWarningBar.IsOpen = false;
+    }
+
+    private void ApiKeyWarningBar_Closing(InfoBar sender, InfoBarClosingEventArgs args)
+    {
+        if (args.Reason == InfoBarCloseReason.CloseButton) App.DismissKeyWarning();
+    }
+
     private async void OpenGeminiSettings_Click(object sender, RoutedEventArgs e) => await ShowSettingsSectionAsync(3);
 
     private async void AiRetry_Click(object sender, RoutedEventArgs e)
@@ -2886,14 +2904,12 @@ public sealed partial class MainWindow : Window
     {
         UpdateEditorProjectButtons();
         var hasKey = Model.HasApiKey;
-        var needsGemini = Model.Project == null
-            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) != "openai"
-            : ProviderRouting.Tasks.Any(task => !ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id));
-        var needsOpenAI = (Model.Project == null
-            ? SettingsStore.GetString(Model.Settings.Data["localAIProvider"]) == "openai"
-            : ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(Model.Settings.Data, Model.Project, task.Id))) &&
-                !OpenAIKeyVerification.Ready(Model.Settings.Data);
-        var isInvalid = needsGemini && Model.IsApiKeyInvalid;
+        var editorProject = desktopEditorVisible ? Model.Project : null;
+        // The gallery offers both providers. In the editor use the actual task routing.
+        var needsGemini = editorProject == null ||
+            ProviderRouting.Tasks.Any(task => !ProviderRouting.OpenAI(Model.Settings.Data, editorProject, task.Id));
+        var needsOpenAI = editorProject == null ||
+            ProviderRouting.Tasks.Any(task => ProviderRouting.OpenAI(Model.Settings.Data, editorProject, task.Id));
         var privateYouTube = desktopEditorVisible && Model.Project?.RequiresLocalYouTubePlayback == true;
         try { Services.ShellIntegration.UpdateContextMenuState(); } catch { }
 
@@ -2905,12 +2921,14 @@ public sealed partial class MainWindow : Window
 
         if (ApiKeyWarningBar != null)
         {
-            var needsKey = needsOpenAI || needsGemini && !Model.Settings.HasPersonalGeminiKey;
-            ApiKeyWarningBar.IsOpen = !privateYouTube && (isInvalid || needsKey);
-            ApiKeyWarningBar.Severity = isInvalid ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
-            ApiKeyWarningBar.Title = isInvalid ? "Gemini API key invalid" : "AI access required";
-            ApiKeyWarningBar.Message = isInvalid ? "Google rejected your Gemini API key. Enter a valid key in AI Settings." :
-                needsOpenAI ? "Verify your OpenAI key in Settings > AI." : "Verify your Gemini key in Settings > AI.";
+            var notice = privateYouTube || App.KeyWarningDismissed ? default : new AIKeyNotice(
+                AIKeyNotice.Status(needsGemini, Model.Settings.HasPersonalGeminiKey,
+                    DeveloperKeyVerification.Accepts(Model.Settings.Get("apiKey")), Model.Settings.DeveloperKeyInvalid),
+                AIKeyNotice.Status(needsOpenAI, !string.IsNullOrWhiteSpace(OpenAIKeyVerification.Key),
+                    OpenAIKeyVerification.Ready(Model.Settings.Data)));
+            ApiKeyWarningBar.Severity = notice.Invalid ? InfoBarSeverity.Error : InfoBarSeverity.Warning;
+            ApiKeyWarningBar.Message = notice.Message;
+            ApiKeyWarningBar.IsOpen = notice.Message.Length > 0;
             SetAiAccessAction(AiAccessSettingsAction, "AI Settings…", "settings", () => _ = ShowSettingsSectionAsync(3));
         }
 

@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Windows.ApplicationModel.DataTransfer;
 using Microsoft.UI.Xaml.Controls;
 using System;
 using System.Collections.Generic;
@@ -45,6 +47,43 @@ internal sealed partial class ProviderComboBox : ComboBox
 
 public sealed partial class SettingsDialog
 {
+    private Button ApiKeyCopyButton(PasswordBox field, string provider)
+    {
+        var button = new Button { Content = new SymbolIcon(Symbol.Copy), VerticalAlignment = VerticalAlignment.Bottom,
+            MinWidth = 36, Padding = new Thickness(8, 6, 8, 6) };
+        var label = $"Copy {provider} API key";
+        AutomationProperties.SetName(button, label);
+        AutomationProperties.SetAutomationId(button, provider.ToLowerInvariant() + "-key-copy-icon");
+        ToolTipService.SetToolTip(button, label);
+        void UpdateAvailability() => button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password);
+        UpdateAvailability();
+        field.PasswordChanged += (_, _) => UpdateAvailability();
+        button.Click += (_, _) => CopyApiKey(field, provider, button);
+        return button;
+    }
+
+    internal static bool TryCopyApiKey(PasswordBox field, Func<DataPackage, ClipboardContentOptions, bool> write)
+    {
+        var value = field.Password.Trim();
+        if (value.Length == 0) return false;
+        try
+        {
+            var package = new DataPackage();
+            package.SetText(value);
+            return write(package, new ClipboardContentOptions { IsAllowedInHistory = false, IsRoamable = false });
+        }
+        catch (Exception) { return false; } // Clipboard failures must never expose the key.
+    }
+
+    private void CopyApiKey(PasswordBox field, string provider, Button button)
+    {
+        if (closed || !button.IsEnabled || string.IsNullOrWhiteSpace(field.Password)) return;
+        var copied = TryCopyApiKey(field, Clipboard.SetContentWithOptions);
+        status.Text = copied ? $"{provider} API key copied." : $"Couldn’t copy the {provider} API key.";
+        FrameworkElementAutomationPeer.CreatePeerForElement(button)?.RaiseNotificationEvent(
+            AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent, status.Text, "settings-api-key-copy");
+    }
+
     private bool CanSelectProvider(string id, string? task = null) =>
         ProviderRouting.CanSelect(draft, SettingsStore.GetString(draft["apiKey"]), id, task);
 
@@ -211,13 +250,49 @@ public sealed partial class SettingsDialog
                 throw new InvalidOperationException("Expected isolated Windows credential slots.");
             var row = key.Parent as Grid ?? throw new InvalidOperationException("Key must be inline.");
             var status = row.Children.OfType<FontIcon>().Single();
-            var trash = row.Children.OfType<Button>().Single();
-            if (Grid.GetColumn(status) != 1 || Grid.GetColumn(trash) != 2 ||
+            var copy = row.Children.OfType<Button>().Single(item => AutomationProperties.GetAutomationId(item) == provider + "-key-copy-icon");
+            var trash = row.Children.OfType<Button>().Single(item => AutomationProperties.GetAutomationId(item) == provider + "-key-delete-icon");
+            var present = !string.IsNullOrWhiteSpace(key.Password);
+            if (Grid.GetColumn(status) != 1 || Grid.GetColumn(copy) != 2 || Grid.GetColumn(trash) != 3 ||
+                copy.IsEnabled != present || copy.Visibility != Visibility.Visible || copy.ActualWidth <= 0 ||
+                AutomationProperties.GetName(copy) != (provider == "openai" ? "Copy OpenAI API key" : "Copy Gemini API key") ||
+                copy.ContextFlyout is not MenuFlyout copyMenu || !copyMenu.Items.OfType<MenuFlyoutItem>()
+                    .Any(item => item.Icon != null && item.Text == (provider == "openai" ? "Copy OpenAI API Key" : "Copy Gemini API Key")) ||
+                status.TransformToVisual(row).TransformPoint(new()).X + status.ActualWidth > copy.TransformToVisual(row).TransformPoint(new()).X + 1 ||
+                (present && (trash.ActualWidth <= 0 ||
+                    copy.TransformToVisual(row).TransformPoint(new()).X + copy.ActualWidth > trash.TransformToVisual(row).TransformPoint(new()).X + 1)) ||
                 string.IsNullOrWhiteSpace(AutomationProperties.GetName(status)) ||
                 AutomationProperties.GetAutomationId(status) != provider + "-key-status" || key.ActualWidth <= 0 ||
                 key.TransformToVisual(row).TransformPoint(new()).X + key.ActualWidth >
                 status.TransformToVisual(row).TransformPoint(new()).X + 1)
                 throw new InvalidOperationException(provider + " key or status clipped.");
+            // A PasswordBox only dispatches PasswordChanged reliably in a live XAML tree.
+            // Exercise the same button factory without ever changing a stored credential.
+            var sample = new PasswordBox { IsTabStop = false, PasswordRevealMode = PasswordRevealMode.Hidden };
+            var sampleCopy = ApiKeyCopyButton(sample, provider);
+            sampleCopy.IsTabStop = false;
+            var fixture = new StackPanel { IsHitTestVisible = false, Opacity = 0, Width = 1, Height = 1 };
+            fixture.Children.Add(sample);
+            fixture.Children.Add(sampleCopy);
+            row.Children.Add(fixture);
+            try
+            {
+                for (var attempt = 0; attempt < 100 && (!sample.IsLoaded || !sampleCopy.IsLoaded); attempt++)
+                    await Task.Delay(10);
+                if (!sample.IsLoaded || !sampleCopy.IsLoaded)
+                    throw new InvalidOperationException(provider + " isolated key controls were not loaded.");
+                foreach (var value in new[] { "", "  ", "example", " ", " example ", "" })
+                {
+                    var enabled = !string.IsNullOrWhiteSpace(value);
+                    sample.Password = value;
+                    for (var attempt = 0; attempt < 100 && sampleCopy.IsEnabled != enabled; attempt++)
+                        await Task.Delay(10);
+                    if (sample.Password != value || sampleCopy.Visibility != Visibility.Visible ||
+                        sampleCopy.IsEnabled != enabled || copy.IsEnabled != present)
+                        throw new InvalidOperationException($"{provider} Copy availability did not follow its own field (expected enabled={enabled}, actual={sampleCopy.IsEnabled}).");
+                }
+            }
+            finally { row.Children.Remove(fixture); }
             var actions = SpeechItems<Panel>(currentSectionPanel!).Single(p => AutomationProperties.GetAutomationId(p) == provider + "-key-actions");
             VerifyKeyActionsForSmokeTest(actions);
             foreach (var button in actions.Children.OfType<Button>())
@@ -533,6 +608,7 @@ public sealed partial class SettingsDialog
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        keyRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var field = new PasswordBox { Password = OpenAIKeyVerification.Key, PasswordRevealMode = PasswordRevealMode.Hidden,
             HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(field, "OpenAI API key");
@@ -547,7 +623,9 @@ public sealed partial class SettingsDialog
         IconButtonContent.SetDestructive(remove, true);
         keyRow.Children.Add(field);
         Grid.SetColumn(icon, 1); keyRow.Children.Add(icon);
-        Grid.SetColumn(remove, 2); keyRow.Children.Add(remove);
+        var copy = ApiKeyCopyButton(field, "OpenAI");
+        Grid.SetColumn(copy, 2); keyRow.Children.Add(copy);
+        Grid.SetColumn(remove, 3); keyRow.Children.Add(remove);
         AddGeminiRow(group, "API key", keyRow, true);
 
         const string checkLabel = "Check API Key & Reload Models";
@@ -644,15 +722,18 @@ public sealed partial class SettingsDialog
             var menu = MenuAccessKeys.Create();
             var verify = new MenuFlyoutItem { Text = checkLabel, Icon = new SymbolIcon(Symbol.Refresh) };
             var manage = new MenuFlyoutItem { Text = siteLabel, Icon = new SymbolIcon(Symbol.OpenLocal) };
+            var copyItem = new MenuFlyoutItem { Text = "Copy OpenAI API Key", Icon = new SymbolIcon(Symbol.Copy) };
+            copyItem.Click += (_, _) => CopyApiKey(field, "OpenAI", copy);
             var delete = new MenuFlyoutItem { Text = "Delete OpenAI API Key…", Icon = new SymbolIcon(Symbol.Delete) };
-            menu.Items.Add(verify); menu.Items.Add(manage); menu.Items.Add(delete);
+            menu.Items.Add(verify); menu.Items.Add(manage); menu.Items.Add(copyItem); menu.Items.Add(delete);
             verify.Click += async (_, _) => await Check();
             manage.Click += async (_, _) => await OpenSite();
             delete.Click += async (_, _) => await Delete();
-            menu.Opening += (_, _) => { Update(); verify.IsEnabled = check.IsEnabled; delete.IsEnabled = remove.IsEnabled; };
+            menu.Opening += (_, _) => { Update(); verify.IsEnabled = check.IsEnabled; copyItem.IsEnabled = copy.IsEnabled; delete.IsEnabled = remove.IsEnabled; };
             return menu;
         }
-        check.ContextFlyout = ConnectionMenu(); site.ContextFlyout = ConnectionMenu(); remove.ContextFlyout = ConnectionMenu();
+        check.ContextFlyout = ConnectionMenu(); site.ContextFlyout = ConnectionMenu();
+        copy.ContextFlyout = ConnectionMenu(); remove.ContextFlyout = ConnectionMenu();
         check.Click += async (_, _) => await Check();
         site.Click += async (_, _) => await OpenSite();
         remove.Click += async (_, _) => await Delete();

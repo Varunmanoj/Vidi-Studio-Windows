@@ -97,6 +97,27 @@ class DesktopUILayoutParityTests(unittest.TestCase):
 
     def test_provider_verification_and_current_segment_history(self):
         for path, token in (
+            ('Mac/AIKeyBanner.swift', '@AppStorage("dismissedAIKeyWarning")'),
+            ('Mac/ProjectBrowserPage.swift', 'AIKeyBanner(notice: keyNotice'),
+            ('Mac/ContentView.swift', 'AIKeyBanner(notice: studio.keyNotice(for: project)'),
+            ('Windows/App.xaml.cs', 'window.HideKeyWarning()'),
+            ('Windows/MainWindow.xaml.cs', 'App.KeyWarningDismissed'),
+            ('Mac/AudioSources.swift', 'selection.originalAudioTranscription = false'),
+            ('Mac/AudioSources.swift', 'remove.labelStyle(.iconOnly)'),
+            ('Mac/AudioSources.swift', '.accessibilityLabel("Remove Selection")'),
+            ('Mac/ContentView.swift', 'iconOnlyRemoval: true'),
+            ('Windows/Views/NewProjectDialog.cs', 'iconOnlyRemoval: true'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'if (!iconOnlyRemoval) remove.Content = clearTitle;'),
+            ('Windows/Views/ImportAssetsDialog.cs', 'OriginalAudioTranscription: HasSelectedOriginalAudio'),
+            ('Windows/Views/NewProjectDialog.cs', 'OriginalAudioTranscription = IsYouTube'),
+            ('Mac/OpenAISettings.swift', 'APIKeyCopyButton(provider: "OpenAI"'),
+            ('Mac/GeminiAPISettingsView.swift', 'APIKeyCopyButton(provider: "Gemini"'),
+            ('Mac/OpenAISettings.swift', 'APIKeyClipboard.canCopy(input)'),
+            ('Mac/GeminiAPISettingsView.swift', 'APIKeyClipboard.canCopy(apiKey)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password)'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'copy.Visibility != Visibility.Visible'),
+            ('Windows/Views/SettingsDialog.OpenAI.cs', 'Grid.SetColumn(copy, 2)'),
+            ('Windows/Views/SettingsDialog.Gemini.cs', 'Grid.SetColumn(copy, 2)'),
             ('Mac/OpenAISettings.swift', 'APIKeyStatusIcon(symbol: statusSymbol'),
             ('Mac/GeminiAPISettingsView.swift', 'APIKeyStatusIcon(symbol: keyStatusSymbol'),
             ('Mac/OpenAISettings.swift', 'VStack(alignment: .leading, spacing: 8) { connectionButtons }'),
@@ -691,5 +712,11 @@ static class OnlineRequirements {
                      'SecureField("API key", text: $apiKey) /* "Vertex AI" */',
                      'a retired Google account or provider action')
 
+    def test_metadata_uses_a_publisher_header_instead_of_key_in_url(self):
+        for path in ('Mac/YouTubeService.swift', 'Windows/Services/YouTubeService.cs'):
+            self.assertIn('"X-Goog-Api-Key"', self.source[path])
+            self.assertNotIn('&key=', self.source[path])
+            self.assertNotIn('name: "key"', self.source[path])
+
     def test_public_metadata_does_not_use_account_authorization(self):
-        self.mutated('Windows/Services/YouTubeService.cs', 'http.GetAsync(endpoint, ct)', 'http.GetAsync(Authorization, ct)', 'a retired Google account or provider action')
+        self.mutated('Windows/Services/YouTubeService.cs', 'http.SendAsync(request, ct)', 'http.SendAsync(Authorization, ct)', 'a retired Google account or provider action')

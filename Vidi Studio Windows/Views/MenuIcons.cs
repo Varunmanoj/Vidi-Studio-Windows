@@ -81,7 +81,7 @@ public static class MenuIcons
             "play-original-video" or "play-smaller-ai-copy" or "choose-playback-video" or "use-local-video-player" => "\uE714",
             "remove-playback-video" or "Remove Local Playback Video…" => "\uE74D",
             "remove-original-audio" or "Remove Original Audio…" => "\uE74D",
-            "Clear Local Playback Video Selection" => "\uE711",
+            "Clear Local Playback Video Selection" or "Remove Selection" => "\uE711",
             "Import original audio" or "Import AD audio" => "\uE767",
             "Import Segment Audio…" => "\uE8D6",
             "Sort segments" => "\uE8CB",

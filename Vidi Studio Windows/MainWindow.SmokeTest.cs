@@ -755,6 +755,7 @@ public sealed partial class MainWindow
             if (Environment.GetEnvironmentVariable("VIDISTUDIO_UI_SMOKE_GALLERY_SETTINGS_ONLY") == "1")
             {
                 await VerifyInspectorAIProcessingForSmokeTestAsync();
+                await VerifyApiKeyControlsForSmokeTestAsync();
                 await VerifyGalleryAndSettingsLayoutForSmokeTestAsync(report);
                 await VerifySettingsWindowLifetimeForSmokeTestAsync();
                 if (NativeProvidersOnly)
@@ -2931,6 +2932,56 @@ public sealed partial class MainWindow
         for (var attempt = 0; attempt < 100 && !HasFocus(); attempt++) await Task.Delay(40);
         if (!InspectorSplitView.IsPaneOpen || !panel.IsExpanded || !HasFocus())
             throw new InvalidOperationException("Show Processing History must open, expand and focus the active inspector.");
+    }
+
+    private static async Task VerifyApiKeyControlsForSmokeTestAsync()
+    {
+        foreach (bool needed in new[] { false, true })
+        foreach (bool gemini in new[] { false, true })
+        foreach (bool openAI in new[] { false, true })
+        {
+            var notice = new AIKeyNotice(AIKeyNotice.Status(needed, gemini, gemini),
+                AIKeyNotice.Status(!needed, openAI, openAI));
+            if (notice.Message.Contains("Gemini") != !gemini || notice.Message.Contains("OpenAI") != !openAI ||
+                (string.IsNullOrEmpty(notice.Message) != (gemini && openAI)) || notice.Invalid)
+                throw new InvalidOperationException("Missing API key banner named the wrong providers.");
+        }
+        var mixed = new AIKeyNotice(AIKeyNotice.Status(true, true, false, true), AIKeyNotice.Status(true, true, false));
+        if (!mixed.Invalid || mixed.Message != "Gemini API key invalid. Verify your OpenAI API key.")
+            throw new InvalidOperationException("Key verification status was lost.");
+        // Recreate window and startup preferences against an isolated local container.
+        var local = Windows.Storage.ApplicationData.Current.LocalSettings;
+        var name = "test-key-warning-" + Guid.NewGuid().ToString("N");
+        try
+        {
+            var storage = local.CreateContainer(name, Windows.Storage.ApplicationDataCreateDisposition.Always);
+            var gallery = new App.KeyWarningPreference(storage);
+            var editor = new App.KeyWarningPreference(storage);
+            if (gallery.Dismissed || editor.Dismissed) throw new InvalidOperationException("New profile warning missing.");
+            editor.Dismiss();
+            if (!gallery.Dismissed || !new App.KeyWarningPreference(local.Containers[name]).Dismissed)
+                throw new InvalidOperationException("Dismissal must survive reopening all windows.");
+        }
+        finally { if (local.Containers.ContainsKey(name)) local.DeleteContainer(name); }
+
+        // Check the actual payload and flags without writing to the user's clipboard.
+        var field = new PasswordBox { Password = "  " };
+        Windows.ApplicationModel.DataTransfer.DataPackage? payload = null;
+        bool Capture(Windows.ApplicationModel.DataTransfer.DataPackage data, Windows.ApplicationModel.DataTransfer.ClipboardContentOptions options)
+        {
+            payload = data;
+            return !options.IsAllowedInHistory && !options.IsRoamable;
+        }
+        if (Views.SettingsDialog.TryCopyApiKey(field, Capture) || payload != null)
+            throw new InvalidOperationException("Empty key should leave the clipboard alone.");
+        foreach (var nameToCopy in new[] { "gemini-example", "openai-example" })
+        {
+            field.Password = " " + nameToCopy + " ";
+            if (!Views.SettingsDialog.TryCopyApiKey(field, Capture) || payload == null ||
+                await payload.GetView().GetTextAsync() != nameToCopy ||
+                Views.SettingsDialog.TryCopyApiKey(field, (_, _) => throw new IOException()))
+                throw new InvalidOperationException("Secure API key copy failed.");
+        }
     }
 
     private async Task VerifyGalleryAndSettingsLayoutForSmokeTestAsync(string report)

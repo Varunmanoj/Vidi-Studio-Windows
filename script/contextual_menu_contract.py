@@ -399,13 +399,13 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
                '.disabled(!enabled || !canSelect(item.0))', '.selectionDisabled(!canSelect(option.0))',
                'action: play).disabled(!canPlay)', 'action: stop).disabled(!active)',
                'return speechSlider(title, value: selection', 'if checked { selection.wrappedValue = Double(percent) / 100 }',
-               'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
+               'action: copyKey).disabled(!present)', 'action: delete).disabled(!present || studio.busy)', 'action: check).disabled(!canCheck)',
                'action: manage)', '.contextMenu { connectionMenu }')),
         (windows, ('new ToggleMenuFlyoutItem', 'field.ContextFlyout = menu', 'item.IsEnabled = field.IsEnabled && Allowed(choice)',
                    'slider.ContextFlyout = menu;', 'if (slider.IsEnabled) slider.Value = target;',
                    'item.IsChecked = Math.Abs(slider.Value - target) < .001;',
                    'item.IsChecked = Equals(field.SelectedItem, choice)', 'if (field.IsEnabled && Allowed(choice)) field.SelectedItem = choice',
-                   'verify.IsEnabled = check.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
+                   'verify.IsEnabled = check.IsEnabled', 'copyItem.IsEnabled = copy.IsEnabled', 'delete.IsEnabled = remove.IsEnabled',
                    'verify.Click += async (_, _) => await Check()', 'manage.Click += async (_, _) => await OpenSite()',
                    'delete.Click += async (_, _) => await Delete()', 'check.ContextFlyout = ConnectionMenu()',
                    'site.ContextFlyout = ConnectionMenu()', 'remove.ContextFlyout = ConnectionMenu()')),
@@ -418,7 +418,7 @@ def check_provider_settings(mac, mac_settings, windows, windows_settings):
         for token in required:
             if token not in source:
                 raise ValueError("Provider menu lost shared state or an action: " + token)
-    actions = ('Check API Key & Reload Models', 'Open OpenAI API Keys', 'Delete OpenAI API Key…')
+    actions = ('Check API Key & Reload Models', 'Open OpenAI API Keys', 'Copy OpenAI API Key', 'Delete OpenAI API Key…')
     for action in actions:
         if action not in mac or action not in windows:
             raise ValueError("Connection action differs across desktops: " + action)

@@ -13,7 +13,7 @@
     <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
-    <Version>1.0.553</Version>
+    <Version>1.0.556</Version>
     <Product>Vidi Studio</Product>
     <AssemblyTitle>Vidi Studio</AssemblyTitle>
     <PublishProfile>win-$(Platform).pubxml</PublishProfile>
@@ -213,17 +213,16 @@
       <Content Include="$(PiperRuntimeDir)\**\*" Link="piper\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
   </Target>
-  <ItemGroup Condition="!Exists('..\Config\youtube-release.json')">
-    <Content Include="youtube-config.json" CopyToOutputDirectory="Always" />
-  </ItemGroup>
-
   <Target Name="PrepareGoogleServicesConfig" BeforeTargets="AssignTargetPaths"
-          Condition="Exists('..\Config\youtube-release.json') and '$(DesignTimeBuild)' != 'true'">
+          Condition="'$(DesignTimeBuild)' != 'true'">
     <PropertyGroup>
       <YouTubePackageConfig>$(IntermediateOutputPath)youtube-config.json</YouTubePackageConfig>
+      <YouTubeDebugArg Condition="'$(Configuration)' == 'Debug' and '$(VidiStoreRelease)' != 'true'">--debug</YouTubeDebugArg>
+      <VidiBuildPython Condition="'$(VidiBuildPython)' == '' and Exists('..\.venv-windows\Scripts\python.exe')">$(MSBuildProjectDirectory)\..\.venv-windows\Scripts\python.exe</VidiBuildPython>
+      <VidiBuildPython Condition="'$(VidiBuildPython)' == ''">python</VidiBuildPython>
     </PropertyGroup>
     <MakeDir Directories="$(IntermediateOutputPath)" />
-    <Exec Command="powershell -NoProfile -NonInteractive -Command &quot;$ErrorActionPreference = 'Stop'; if (Test-Path '..\Config\youtube-release.json') { $config = Get-Content -LiteralPath '..\Config\youtube-release.json' -Raw | ConvertFrom-Json }; @{ apiKey = [string]$config.apiKey } | ConvertTo-Json -Compress | Set-Content -LiteralPath '$(YouTubePackageConfig)' -Encoding ASCII&quot;" />
+    <Exec Command="&quot;$(VidiBuildPython)&quot; ..\script\youtube_release.py $(YouTubeDebugArg) --prepare &quot;$(YouTubePackageConfig)&quot;" />
     <ItemGroup>
       <Content Include="$(YouTubePackageConfig)" Link="youtube-config.json" CopyToOutputDirectory="Always" />
     </ItemGroup>

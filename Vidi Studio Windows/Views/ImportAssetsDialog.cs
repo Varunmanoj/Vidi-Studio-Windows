@@ -23,8 +23,8 @@ public sealed class ImportAssetsPicker : UserControl
     private FrameworkElement? originalSection;
     private readonly StackPanel audioPanel = new() { Spacing = 10 };
     private readonly StackPanel originalPanel = new() { Spacing = 10 };
-    private readonly ComboBox originalPlayback = new() { Header = "Use original audio", HorizontalAlignment = HorizontalAlignment.Stretch };
-    private readonly ComboBox originalTranscription = new() { Header = "Transcription source", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly RadioButtons originalPlayback = new() { Margin = new Thickness(12, 0, 12, 12), Header = "Use original audio", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly RadioButtons originalTranscription = new() { Margin = new Thickness(12, 0, 12, 12), Header = "Transcription source", HorizontalAlignment = HorizontalAlignment.Stretch };
     private string? originalAudio, localPlaybackVideo;
     private readonly RadioButtons adTranscriptMode = new() { Header = "AD transcript type", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(12) };
     private readonly RadioButtons adAudioMode = new() { Header = "Audio type", HorizontalAlignment = HorizontalAlignment.Stretch, Margin = new Thickness(12) };
@@ -36,6 +36,7 @@ public sealed class ImportAssetsPicker : UserControl
     private bool youtube;
     private bool hasSavedPlaybackVideo, hasSavedOriginalAudio;
     private bool CanChooseOriginalAudio => !hasSavedPlaybackVideo && localPlaybackVideo == null;
+    private bool HasSelectedOriginalAudio => youtube && CanChooseOriginalAudio && originalAudio != null;
     private bool CanChoosePlaybackVideo => !hasSavedOriginalAudio && originalAudio == null;
     private readonly ImportScope scope;
 
@@ -44,13 +45,14 @@ public sealed class ImportAssetsPicker : UserControl
         adTranscriptMode.SelectedIndex == 0 ? "narration" : "combined",
         adAudioMode.SelectedIndex == 0 ? "narration" : "fullMix",
         OriginalAudioPath: youtube && CanChooseOriginalAudio ? originalAudio : null,
-        OriginalAudioPlayback: originalPlayback.SelectedIndex == 1,
+        OriginalAudioPlayback: HasSelectedOriginalAudio && originalPlayback.SelectedIndex == 1,
+        OriginalAudioTranscription: HasSelectedOriginalAudio && originalTranscription.SelectedIndex == 1,
         Language: (owner as MainWindow)?.SettingsProject?.SelectedLanguage, LocalPlaybackVideoPath: localPlaybackVideo);
     public bool CanCombine => adAudio != null && (!youtube || hasUsablePlaybackVideo || localPlaybackVideo != null);
     private bool hasUsablePlaybackVideo;
     public bool CanImport => Selection.HasAny && (localPlaybackVideo == null || CanChoosePlaybackVideo);
 
-    public ImportAssetsPicker(Window owner, ImportScope scope = ImportScope.All, double width = 640, bool showOriginal = true)
+    public ImportAssetsPicker(Window owner, ImportScope scope = ImportScope.All, double width = 640, bool showOriginal = true, bool iconOnlyRemoval = false)
     {
         this.owner = owner;
         this.scope = scope;
@@ -58,16 +60,15 @@ public sealed class ImportAssetsPicker : UserControl
         Content = panel;
         if (showOriginal && (scope is ImportScope.All or ImportScope.OriginalAudio))
         {
-            originalPanel.Children.Add(Row("Original audio", new[] { ".wav", ".mp3", ".m4a", ".aac", ".flac" }, () => originalAudio, value => originalAudio = value,
+            originalPanel.Children.Add(Row("", new[] { ".wav", ".mp3", ".m4a", ".aac", ".flac" }, () => originalAudio, value => originalAudio = value,
+                chooseTitle: "Choose Audio File…", clearTitle: "Remove Selection", emptyName: "No original audio file selected", iconOnlyRemoval: iconOnlyRemoval,
                 canChoose: () => CanChooseOriginalAudio, blockedMessage: () => hasSavedPlaybackVideo
                     ? "Remove the local playback video to import original audio." : "Clear the local playback video selection to choose audio."));
-            originalPlayback.ItemsSource = new[] { "Keep YouTube playback audio", "Play the imported audio" };
-            originalPlayback.SelectedIndex = 0;
-            originalTranscription.ItemsSource = new[] { "YouTube video", "Chosen original audio file" };
-            originalTranscription.SelectedIndex = 0;
+            AddSourceChoices(originalPlayback, "original-audio-playback", "Keep YouTube playback audio", "Play the imported audio");
+            AddSourceChoices(originalTranscription, "original-audio-transcription", "YouTube video", "Chosen original audio file");
             originalPanel.Children.Add(originalPlayback);
             originalPanel.Children.Add(originalTranscription);
-            originalSection = Section("Original audio", originalPanel);
+            originalSection = Section("Original audio (optional)", originalPanel);
             panel.Children.Add(originalSection);
             originalPlayback.SelectionChanged += (_, _) => UpdateState();
             originalTranscription.SelectionChanged += (_, _) => UpdateState();
@@ -112,6 +113,25 @@ public sealed class ImportAssetsPicker : UserControl
         card.Child = content;
         section.Children.Add(card);
         return section;
+    }
+
+    private void AddSourceChoices(RadioButtons box, string id, string youtubeTitle, string fileTitle)
+    {
+        AddMode(box, youtubeTitle, fileTitle);
+        AutomationProperties.SetAutomationId(box, id);
+        AutomationProperties.SetName(box, (string)box.Header);
+        var menu = MenuAccessKeys.Create();
+        foreach (var (label, index) in new[] { (youtubeTitle, 0), (fileTitle, 1) })
+        {
+            var item = new ToggleMenuFlyoutItem { Text = label, Icon = new SymbolIcon(index == 0 ? Symbol.Video : Symbol.Audio) };
+            menu.Opening += (_, _) => { item.IsEnabled = HasSelectedOriginalAudio; item.IsChecked = box.SelectedIndex == index; };
+            item.Click += (_, _) => {
+                if (HasSelectedOriginalAudio) box.SelectedIndex = index;
+                item.IsChecked = box.SelectedIndex == index;
+            };
+            menu.Items.Add(item);
+        }
+        box.ContextFlyout = menu;
     }
 
     private static void AddMode(RadioButtons box, params string[] options)
@@ -160,13 +180,18 @@ public sealed class ImportAssetsPicker : UserControl
         adTranscriptMode.Visibility = adTranscript != null ? Visibility.Visible : Visibility.Collapsed;
         combineGuidance.Visibility = CanCombine ? Visibility.Visible : Visibility.Collapsed;
         adAudioMode.Visibility = adAudio != null ? Visibility.Visible : Visibility.Collapsed;
-        originalPlayback.IsEnabled = originalTranscription.IsEnabled = CanChooseOriginalAudio && originalAudio != null;
+        originalPlayback.Visibility = originalTranscription.Visibility = HasSelectedOriginalAudio ? Visibility.Visible : Visibility.Collapsed;
+        if (originalAudio == null && originalPlayback.Items.Count > 0)
+        {
+            if (originalPlayback.SelectedIndex != 0) originalPlayback.SelectedIndex = 0;
+            if (originalTranscription.SelectedIndex != 0) originalTranscription.SelectedIndex = 0;
+        }
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private Border Row(string label, string[] extensions, Func<string?> get, Action<string?> set,
         string? chooseTitle = null, string? clearTitle = null, string? savedName = null, Func<Task<StorageFile?>>? pickFile = null,
-        Func<bool>? canChoose = null, Func<string>? blockedMessage = null)
+        Func<bool>? canChoose = null, Func<string>? blockedMessage = null, string? emptyName = null, bool iconOnlyRemoval = false)
     {
         var grid = new Grid { ColumnSpacing = 8 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -176,6 +201,12 @@ public sealed class ImportAssetsPicker : UserControl
         var name = new TextBlock { MaxWidth = 220, Text = savedName ?? (chooseTitle == null ? "None" : "No file selected"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         var choose = new Button { Content = chooseTitle ?? "Choose…", Padding = new Thickness(8, 4, 8, 4) };
         var remove = new Button { Content = new FontIcon { Glyph = "\uE711", FontSize = 12 }, Visibility = Visibility.Collapsed, Padding = new Thickness(7) };
+        if (emptyName != null)
+        {
+            AutomationProperties.SetAutomationId(choose, "choose-original-audio");
+            AutomationProperties.SetAutomationId(remove, "clear-original-audio");
+            if (!iconOnlyRemoval) remove.Content = clearTitle;
+        }
         ToolTipService.SetToolTip(choose, chooseTitle ?? "Choose a " + label.ToLowerInvariant() + " file");
         AutomationProperties.SetName(choose, chooseTitle ?? "Choose " + label);
         ToolTipService.SetToolTip(remove, clearTitle ?? "Remove selected " + label.ToLowerInvariant());
@@ -188,7 +219,7 @@ public sealed class ImportAssetsPicker : UserControl
             if (chooseItem != null) chooseItem.IsEnabled = allowed;
             var message = allowed ? null : blockedMessage?.Invoke();
             var path = get();
-            name.Text = path == null ? message ?? savedName ?? (chooseTitle == null ? "None" : "No file selected") : Path.GetFileName(path);
+            name.Text = path == null ? message ?? savedName ?? emptyName ?? (chooseTitle == null ? "None" : "No file selected") : Path.GetFileName(path);
             ToolTipService.SetToolTip(name, path ?? message ?? savedName ?? "No file selected");
         }
         void Refresh()
@@ -219,7 +250,13 @@ public sealed class ImportAssetsPicker : UserControl
             catch (Exception ex) { validation.Text = "The file chooser could not open: " + ex.Message; validation.Visibility = Visibility.Visible; }
         }
         choose.Click += async (_, _) => await ChooseFileAsync();
-        remove.Click += (_, _) => { set(null); Refresh(); };
+        void ClearSelection()
+        {
+            if (get() == null) return;
+            set(null);
+            Refresh();
+        }
+        remove.Click += (_, _) => ClearSelection();
         refreshRows.Add(Refresh);
         if (canChoose != null) refreshAvailability.Add(RefreshAvailability);
         if (label.Length > 0) grid.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
@@ -230,16 +267,57 @@ public sealed class ImportAssetsPicker : UserControl
         row.Child = grid;
         if (chooseTitle != null && clearTitle != null)
         {
-            chooseItem = new MenuFlyoutItem { Text = chooseTitle, Icon = MenuIcons.Create("choose-playback-video") };
+            chooseItem = new MenuFlyoutItem { Text = chooseTitle, Icon = MenuIcons.Create(emptyName == null ? "choose-playback-video" : "Import original audio") };
             chooseItem.Click += async (_, _) => await ChooseFileAsync();
             clearItem = new MenuFlyoutItem { Text = clearTitle, Icon = MenuIcons.Create(clearTitle), Visibility = Visibility.Collapsed };
-            clearItem.Click += (_, _) => { set(null); Refresh(); };
+            clearItem.Click += (_, _) => ClearSelection();
             row.ContextFlyout = new MenuFlyout { Items = { chooseItem, clearItem } };
         }
         return row;
     }
 
 #if DEBUG
+    internal void VerifyOriginalAudioForSmokeTest(Func<ImportAssetSelection> read)
+    {
+        bool Visible(bool selected) => new[] { originalPlayback, originalTranscription }.All(box =>
+            box.Visibility == (selected ? Visibility.Visible : Visibility.Collapsed) &&
+            box.ContextFlyout is MenuFlyout menu && menu.Items.Count == 2 &&
+            menu.Items.OfType<ToggleMenuFlyoutItem>().Count(item => item.Icon != null) == 2);
+        if (!Visible(false) || read().OriginalAudioPath != null)
+            throw new InvalidOperationException("Source choices appeared before original audio was selected.");
+        try
+        {
+            SetFilesForSmokeTest(new ImportAssetSelection(OriginalAudioPath: "original.wav"));
+            var row = originalPanel.Children.OfType<Border>().Single();
+            var remove = ((Grid)row.Child).Children.OfType<Button>().Single(button =>
+                AutomationProperties.GetAutomationId(button) == "clear-original-audio");
+            if (remove.Content is not FontIcon { Glyph: "\uE711" } || remove.Visibility != Visibility.Visible ||
+                AutomationProperties.GetName(remove) != "Remove Selection" ||
+                ToolTipService.GetToolTip(remove) as string != "Remove Selection" ||
+                row.ContextFlyout is not MenuFlyout audioMenu || !audioMenu.Items.OfType<MenuFlyoutItem>().Any(item =>
+                    item.Icon != null && item.Text == "Remove Selection" && item.Visibility == Visibility.Visible))
+                throw new InvalidOperationException("Original audio needs a named X button and a labeled menu action.");
+            if (!Visible(true) || originalPlayback.SelectedIndex != 0 || originalTranscription.SelectedIndex != 0)
+                throw new InvalidOperationException("Original audio must default to YouTube for playback and transcription.");
+            foreach (var playback in new[] { 0, 1 })
+                foreach (var transcription in new[] { 0, 1 })
+                {
+                    originalPlayback.SelectedIndex = playback;
+                    originalTranscription.SelectedIndex = transcription;
+                    var result = read();
+                    if (result.OriginalAudioPath != "original.wav" || result.OriginalAudioPlayback != (playback == 1) ||
+                        result.OriginalAudioTranscription != (transcription == 1))
+                        throw new InvalidOperationException("Original audio playback and transcription must be independent.");
+                }
+            originalAudio = null;
+            UpdateState();
+            if (!Visible(false) || originalPlayback.SelectedIndex != 0 || originalTranscription.SelectedIndex != 0 ||
+                read().OriginalAudioPlayback || read().OriginalAudioTranscription)
+                throw new InvalidOperationException("Removing original audio must hide and reset both routes.");
+        }
+        finally { SetFilesForSmokeTest(new ImportAssetSelection()); }
+    }
+
     internal void VerifyPlaybackSelectionForSmokeTest()
     {
         var section = panel.Children.OfType<StackPanel>().Single(item => item.Children.OfType<TextBlock>()
@@ -249,7 +327,7 @@ public sealed class ImportAssetsPicker : UserControl
         var videoChooser = ((Grid)row.Child).Children.OfType<Button>()
             .Single(button => AutomationProperties.GetName(button) == "Choose Local Playback Video…");
         var audioChooser = originalPanel.Children.OfType<Border>().Select(item => item.Child).OfType<Grid>()
-            .SelectMany(item => item.Children.OfType<Button>()).Single(button => AutomationProperties.GetName(button) == "Choose Original audio");
+            .SelectMany(item => item.Children.OfType<Button>()).Single(button => AutomationProperties.GetName(button) == "Choose Audio File…");
         if (!ReferenceEquals(panel.Children[0], section) || CanImport ||
             !videoChooser.IsEnabled || !audioChooser.IsEnabled ||
             actions.Items.Count != 2 || actions.Items[1].Visibility != Visibility.Collapsed)
@@ -307,6 +385,11 @@ public sealed class ImportAssetsPicker : UserControl
         transcript = selection.TranscriptPath; summary = selection.SummaryPath;
         adTranscript = selection.ADTranscriptPath; adAudio = selection.ADAudioPath;
         originalAudio = selection.OriginalAudioPath;
+        if (originalPlayback.Items.Count > 0)
+        {
+            originalPlayback.SelectedIndex = selection.OriginalAudioPlayback ? 1 : 0;
+            originalTranscription.SelectedIndex = selection.OriginalAudioTranscription ? 1 : 0;
+        }
         localPlaybackVideo = selection.LocalPlaybackVideoPath;
         adTranscriptMode.SelectedIndex = selection.ADTranscriptMode == "narration" ? 0 : 1;
         adAudioMode.SelectedIndex = selection.ADAudioMode == "narration" ? 0 : 1;

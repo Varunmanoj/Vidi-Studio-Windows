@@ -4,7 +4,7 @@ import argparse
 import re
 from pathlib import Path
 
-MAC_FILES = ('ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
+MAC_FILES = ('AIKeyBanner.swift', 'AudioSources.swift', 'ProviderRouting.swift', 'OnlineRequirements.swift', 'AIModelDisplay.swift', 'StudioModel.swift', 'ProjectIntegrityView.swift', 'OpenAISettings.swift', 'ProcessingHistory.swift', 'ADOverviewView.swift', 'StudioHelp.swift', 'CreatedExportsView.swift', 'LanguageResults.swift', 'YouTubeService.swift', 'ContentView.swift', 'SettingsView.swift', 'ImportAssetsView.swift', 'ImportDecision.swift', 'ExportOptionsMenu.swift',
              'GeminiAPISettingsView.swift', 'GeminiFilesBrowser.swift', 'SarvamVoiceSettingsView.swift', 'SystemVoiceCatalog.swift', 'PiperVoiceCatalog.swift', 'GeminiVoicePreview.swift', 'SarvamVoiceBrowser.swift', 'VoiceSampleSession.swift', 'AboutSettingsView.swift', 'KeyboardShortcuts.swift', 'ProjectBrowserPage.swift', 'ProjectGridView.swift',
              'ProjectSourcesSettingsView.swift', 'ProjectFilterSheet.swift', 'YouTubeViews.swift', 'YouTubeProjectPreview.swift', 'YouTubeInspectorInformationView.swift', 'GeneratedContentDeletionView.swift', 'VidiStudioApp.swift', 'SettingsWindowChrome.swift', 'NativeVideoPlayer.swift', 'PlaybackModel.swift')
 WIN_FILES = ('Services/ProviderRouting.cs', 'Services/OnlineRequirements.cs', 'MainWindow.BulkActions.cs', 'Models/ProjectVideoInformation.cs', 'Models/StudioProject.cs', 'Models/AIModelDisplay.cs', 'Models/ProcessingHistory.cs', 'MainWindow.Inspector.cs', 'ViewModels/StudioViewModel.cs', 'MainWindow.SegmentFilter.cs', 'MainWindow.Commands.cs', 'Views/SettingsDialog.OpenAI.cs', 'Views/SettingsDialog.Gemini.cs', 'Views/GeminiFilesBrowser.cs', 'Views/SettingsDialog.GeminiVoices.cs', 'Views/HelpWindow.xaml', 'Views/HelpWindow.xaml.cs', 'MainWindow.Presentation.cs', 'MainWindow.ProjectSettings.cs', 'MainWindow.LanguageResults.cs', 'Views/ImportAssetsDialog.cs', 'MainWindow.ImportDecision.cs', 'MainWindow.Accessibility.cs', 'MainWindow.xaml', 'Views/CompactDialogLayout.cs', 'Views/WindowAppearance.cs',
@@ -45,6 +45,29 @@ def validate(source):
         if token not in source[path]: raise ValueError(path + ': ' + reason)
 
     for path, tokens in (
+        ('Mac/AIKeyBanner.swift', ('@AppStorage("dismissedAIKeyWarning")', 'Gemini and OpenAI API keys missing.',
+            'if !dismissed && !notice.message.isEmpty', 'Dismiss API Key Warning', 'action: dismiss')),
+        ('Mac/ProjectBrowserPage.swift', ('AIKeyBanner(notice: keyNotice',)),
+        ('Mac/ContentView.swift', ('AIKeyBanner(notice: studio.keyNotice(for: project)', 'OriginalAudioImportFields(selection: $assets, iconOnlyRemoval: true)')),
+        ('Mac/AudioSources.swift', ('remove.labelStyle(.iconOnly)', '.accessibilityLabel("Remove Selection")',
+            '.help("Remove Selection")', 'if canChoose, selection.originalAudio != nil', 'sourceChoices("Use original audio"',
+            'sourceChoices("Transcription source"', 'selection.originalAudioTranscription = false', 'selection.originalAudioPlayback = false')),
+        ('Windows/Views/ImportAssetsDialog.cs', ('if (!iconOnlyRemoval) remove.Content = clearTitle;', 'Original audio (optional)', 'originalPlayback.Visibility = originalTranscription.Visibility = HasSelectedOriginalAudio',
+            'OriginalAudioTranscription: HasSelectedOriginalAudio && originalTranscription.SelectedIndex == 1',
+            'OriginalAudioPlayback: HasSelectedOriginalAudio && originalPlayback.SelectedIndex == 1', 'AddSourceChoices(originalTranscription')),
+        ('Windows/Views/NewProjectDialog.cs', ('ImportScope.OriginalAudio, width: 630, iconOnlyRemoval: true',
+            'OriginalAudioTranscription = IsYouTube && originalAssets.Selection.OriginalAudioTranscription')),
+        ('Windows/Services/ProviderRouting.cs', ('Gemini and OpenAI API keys missing.',)),
+        ('Windows/MainWindow.xaml', ('IsClosable="True" Closing="ApiKeyWarningBar_Closing"',)),
+        ('Windows/App.xaml.cs', ('settings.Values["dismissedAIKeyWarning"] = true', 'window.HideKeyWarning()')),
+        ('Windows/MainWindow.xaml.cs', ('App.KeyWarningDismissed', 'Dismiss API Key Warning', 'App.DismissKeyWarning()')),
+        ('Windows/Views/SettingsDialog.Gemini.cs', ('ApiKeyCopyButton(key, "Gemini")', 'Copy Gemini API Key',
+            'Grid.SetColumn(copy, 2)', 'Grid.SetColumn(deleteKeyButton, 3)', 'copy.ContextFlyout = KeyMenu()')),
+        ('Windows/Views/SettingsDialog.OpenAI.cs', ('ApiKeyCopyButton(field, "OpenAI")',
+            'button.IsEnabled = !string.IsNullOrWhiteSpace(field.Password)', 'copy.Visibility != Visibility.Visible',
+            'IsAllowedInHistory = false, IsRoamable = false', 'copy.ContextFlyout = ConnectionMenu()')),
+        ('Mac/GeminiAPISettingsView.swift', ('APIKeyCopyButton(provider: "Gemini", action: copyKey)\n                    .disabled(!hasApiKey)', 'APIKeyClipboard.canCopy(apiKey)', 'Copy Gemini API Key', '.contextMenu { keyMenu }')),
+        ('Mac/OpenAISettings.swift', ('APIKeyCopyButton(provider: "OpenAI", action: copyKey)\n                    .disabled(!present)', 'APIKeyClipboard.canCopy(input)', '.currentHostOnly', 'org.nspasteboard.ConcealedType')),
         ('Mac/OpenAISettings.swift', ('SecureField("API key", text: $input)', 'APIKeyStatusIcon(symbol: statusSymbol',
             '.accessibilityLabel("OpenAI API key")', 'HStack(spacing: 8) { connectionButtons }',
             'VStack(alignment: .leading, spacing: 8) { connectionButtons }', 'if let catalog = OpenAICatalog.bundled { modelSection(catalog) }',
@@ -63,7 +86,7 @@ def validate(source):
             'mode.IsEnabled && CanSelectNarrationEngine(option.Id)')),
         ('Windows/MainWindow.LanguageResults.cs', ('!selected && CanChoose(provider)',)),
         ('Windows/Views/SettingsDialog.OpenAI.cs', ('PasswordRevealMode.Hidden', 'ApiKeyStatusIcon(verdict, "openai-key-status")',
-            'Grid.SetColumn(icon, 1)', 'Grid.SetColumn(remove, 2)', 'AutomationProperties.SetName(field, "OpenAI API key")',
+            'Grid.SetColumn(icon, 1)', 'Grid.SetColumn(copy, 2)', 'Grid.SetColumn(remove, 3)', 'AutomationProperties.SetName(field, "OpenAI API key")',
             'SpeechActionsRow(group, "openai-key-actions", check, site)', 'OpenAI voices are AI-generated.', '"AI Processing"')),
         ('Windows/Views/SettingsDialog.Gemini.cs', ('ApiKeyStatusIcon(apiKeyStatusText,"gemini-key-status")',)),
         ('Mac/LanguageResults.swift', ('InspectorProcessingHistory(result: result', 'if !overview, let result',

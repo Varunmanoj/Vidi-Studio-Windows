@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 from prepare_windows_media import FILES as FFMPEG_FILES
+from youtube_release import ConfigurationError, msix_key
 
 parser = argparse.ArgumentParser()
 parser.add_argument("package")
@@ -18,6 +19,11 @@ parser.add_argument("--release", action="store_true", help="Require a self-conta
 parser.add_argument("--speech-publish", type=Path, help="Compare packaged files with the self-contained speech publish output")
 args = parser.parse_args()
 with zipfile.ZipFile(args.package) as package:
+    if args.release:
+        try:
+            msix_key(package)
+        except ConfigurationError as error:
+            raise SystemExit(str(error)) from None
     names = {urllib.parse.unquote(name).replace("\\", "/"): name for name in package.namelist()}
     def read(name):
         if name not in names:

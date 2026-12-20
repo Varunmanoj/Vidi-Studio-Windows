@@ -73,8 +73,8 @@ public sealed class NewProjectDialog : ContentDialog
     public ImportAssetSelection AssetSelection => (ImportAssetsAfterCreation ? assets.Selection : new ImportAssetSelection()) with
     {
         OriginalAudioPath = IsYouTube ? originalAssets.Selection.OriginalAudioPath : null,
-        OriginalAudioPlayback = originalAssets.Selection.OriginalAudioPlayback,
-        OriginalAudioTranscription = originalAssets.Selection.OriginalAudioTranscription
+        OriginalAudioPlayback = IsYouTube && originalAssets.Selection.OriginalAudioPlayback,
+        OriginalAudioTranscription = IsYouTube && originalAssets.Selection.OriginalAudioTranscription
     };
     public bool CombineRequested { get; private set; }
     private readonly Border youtubePreview = new() { Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(8), Padding = new Thickness(12), Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)) };
@@ -164,6 +164,7 @@ public sealed class NewProjectDialog : ContentDialog
         {
             choice.IsChecked = true;
             await Task.Delay(150);
+            if (choice == youtube) originalAssets.VerifyOriginalAudioForSmokeTest(() => AssetSelection);
             if (choice == youtube && form.ScrollableHeight <= 0)
                 throw new InvalidOperationException("The YouTube form must scroll in the fixed window.");
             await verifyBounds(name);
@@ -321,7 +322,7 @@ public sealed class NewProjectDialog : ContentDialog
         assets = new ImportAssetsPicker(owner, width: 630, showOriginal: false);
         assetsCard = new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(8), Child = assets };
         contents.Children.Add(assetsCard);
-        originalAssets = new ImportAssetsPicker(owner, ImportScope.OriginalAudio, width: 630);
+        originalAssets = new ImportAssetsPicker(owner, ImportScope.OriginalAudio, width: 630, iconOnlyRemoval: true);
         originalAssets.SetContext(true, false);
         originalAssetsCard = new Border { Padding = new Thickness(14), CornerRadius = new CornerRadius(8), Child = originalAssets };
         contents.Children.Add(originalAssetsCard);
@@ -504,7 +505,7 @@ public sealed class NewProjectDialog : ContentDialog
             ApplyYouTubePreview(video);
         }
         catch (OperationCanceledException) { }
-        catch (YouTubeLinkIssueException ex)
+        catch (Exception ex) when (ex is YouTubeLinkIssueException or YouTubeConfigurationException)
         {
             if (youtubeInspection == request) youtubeStatus.Text = ex.Message;
         }
